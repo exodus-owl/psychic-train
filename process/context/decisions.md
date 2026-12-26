@@ -232,6 +232,7 @@ D-32 and D-33 were each given out twice. Next to D-2, "D-32" means the BTC marke
 
 ### D-23 exchange_activity composite: four venues, blended by change
 - **Decision:** PROPOSAL, unverified: exchange_activity = Binance, Coinbase, Kraken, Hyperliquid with sub-weights 40/25/15/20, blended by each venue's own change, never by summing volumes. The Coinbase and Kraken adapters (W7) are proposed, not approved.
+- **Changed 26-12-26 (owner):** Coinbase is out: no collection, no sub-weight. Its Market Data Terms, clause 3(5), forbid use for an "algorithm" or "automated system", and Binance or Kraken covers all 57 of its coins. Sub-weights are now Binance 53.33, Kraken 20, Hyperliquid 26.67: the old proportions, rescaled to 100. Frozen daily snapshots do not change.
 - **Date:** 18-10-26. **Reason:** a summed volume is dominated by the largest venue. **Alternatives:** summed volume (rejected).
 - **Status:** proposed.
 

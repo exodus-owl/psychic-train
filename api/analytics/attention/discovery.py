@@ -49,9 +49,10 @@ SHADOW_CONFIG_DIR = CONFIG_PATH.with_name("discovery_shadow")
 
 SLOT = "exchange_activity"
 WEIGHTED_SOURCES = source_catalog.V3_SOURCES
-# Exchange member -> registry series. Binance, Coinbase and Kraken are spot volume fetched daily by the PC worker.
-EXCHANGE_SERIES = {"binance": "exchange_volume", "coinbase": "coinbase_volume", "kraken": "kraken_volume",
-                   "hyperliquid": "hyperliquid_volume"}
+# Exchange member -> registry series. Binance and Kraken are spot volume fetched daily by the PC worker.
+EXCHANGE_SERIES = {"binance": "exchange_volume", "kraken": "kraken_volume", "hyperliquid": "hyperliquid_volume"}
+# Coinbase left on 26-12-26 (owner, D-23). Only the frozen v3 config still names it; no live config may.
+REPLAY_EXCHANGE_SERIES = {**EXCHANGE_SERIES, "coinbase": "coinbase_volume"}
 FALLBACK_SERIES = "coingecko"
 WEIGHT_SUM_TOLERANCE = 0.01
 GROUP_RISING_SHARE = 0.5
@@ -194,7 +195,7 @@ def store_owner_map(cfg: dict) -> dict[str, str]:
     for src, stores in source_impls(cfg).items():
         for st in stores:
             owners[st] = src
-    for st in EXCHANGE_SERIES.values():
+    for st in REPLAY_EXCHANGE_SERIES.values():
         owners[st] = SLOT
     owners[FALLBACK_SERIES] = SLOT
     return owners
@@ -276,7 +277,7 @@ def validate_config(cfg: dict) -> dict:
             raise ValueError(f"discovery config: {key} is no longer read ({why})")
     _check_version("", cfg)
     _check_history(cfg)
-    _check_weights("exchange_sub_weights", cfg.get("exchange_sub_weights"), tuple(EXCHANGE_SERIES))
+    _check_weights("exchange_sub_weights", cfg.get("exchange_sub_weights"), tuple(REPLAY_EXCHANGE_SERIES))
     for key, lo, hi in (("rising_threshold_pct", None, None), ("trigger_pct", 0, 100),
                         ("min_covered_weight", 0, 100), ("min_history_days", 1, None)):
         v = cfg.get(key)
@@ -424,7 +425,7 @@ def _exchange_slot(symbol, sub_weights, data, end, recent, window, max_lag) -> D
     """Sub-weighted mean of each exchange's own change over exchanges with data, rescaled; never sums volumes."""
     members = []
     for name, sw in sub_weights.items():
-        m = _series_source(name, data, EXCHANGE_SERIES[name], symbol, end, recent, window, max_lag)
+        m = _series_source(name, data, REPLAY_EXCHANGE_SERIES[name], symbol, end, recent, window, max_lag)
         if m is not None and sw > 0:
             members.append((sw, m))
     if not members:
@@ -771,11 +772,12 @@ def _empty(window, as_of, cats_asof, status, reason, usize=0, esize=0, cats=None
 
 def series_names(cfg: dict) -> set[str]:
     """Stores read for scoring: the `source_impl` stores of every source weighted > 0 in the current or any older
-    weights version, plus the exchange members and the fallback."""
+    weights version, plus the exchange members this config weighs and the fallback."""
     versions = [cfg, *cfg.get("weights_history", [])]
     weighted = {s for v in versions for s, w in v["source_weights"].items() if w > 0 and s != SLOT}
     impls = source_impls(cfg)
-    return {m for s in weighted for m in impls[s]} | set(EXCHANGE_SERIES.values()) | {FALLBACK_SERIES}
+    members = {REPLAY_EXCHANGE_SERIES[m] for m in cfg["exchange_sub_weights"]}
+    return {m for s in weighted for m in impls[s]} | members | {FALLBACK_SERIES}
 
 
 def _onboarding_view(use_ledger: bool, owner_rules: dict | None = None) -> tuple[dict | None, str, int, int, int]:

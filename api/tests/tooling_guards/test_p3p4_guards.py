@@ -12,7 +12,7 @@ from api.tests.network_guard import deny_network
 
 REPO = Path(__file__).resolve().parents[3]
 # Moved by the owner v4 switch (2026-12-20); the v3 bytes stay pinned on api/tests/fixtures/discovery_v3.json.
-DISCOVERY_JSON_SHA256 = "487b8f640603887ac9e4855c994990b7bd0e5656078a50763af5895f2bc86d3f"   # A-VEN-1: EURC, EURCV, SOFID stablecoin; JAAA tokenized fund (owner 2026-12-21)
+DISCOVERY_JSON_SHA256 = "c1c4a2288473618edc547f7a11c5c1e59405f3e5968406bc0bc8643b726697e5"   # Coinbase volume removed (owner 2026-12-26)
 
 FORBIDDEN_VERDICT_RE = re.compile(r"\b(triggered|confirmed|alpha|signal strength)\b", re.IGNORECASE)
 

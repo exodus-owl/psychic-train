@@ -62,7 +62,7 @@ def test_existing_rows_and_their_order_are_unchanged(live):
     ids = [r.id for r in src.build_sources(TODAY).sources]
     assert ids[:-10] == [
         "wikipedia", "trends", "reddit", "xsearch", "exchange_activity", "github_dev", "defillama",
-        "binance", "coinbase", "kraken", "hyperliquid", "coingecko", "universe", "narratives",
+        "binance", "kraken", "hyperliquid", "coingecko", "universe", "narratives",
     ]
 
 
