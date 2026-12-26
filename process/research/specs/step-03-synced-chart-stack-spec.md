@@ -85,6 +85,9 @@ PaneDef = { pane_id, stretch: number (0.5-4, default 1), series: [ { ref_id, kin
 **One chart, N panes.** One `createChart` per stack; pane 0 holds the first `PaneDef`, every other pane is created with
 the v5 pane API (`addSeries(..., paneIndex)`; `panes()[i].setStretchFactor(stretch)`) `[SPIKE: 5.x pane API names and
 per-pane price scales, pinned at PLAN]`. Limits follow Step 2: ≤ 8 panes, ≤ 6 series per pane, ≤ 24 series.
+Pin **5.4.0** and read the library's open issues again at PLAN (26-12-26). A pane is at least 30 px high in the library, so the
+stack has a minimum height at which 8 panes stay readable. To remove a pane, remove the pane only, never its series first (issue
+1938), with a test. No custom series (issue 2257) and no live ticks (issue 2227).
 - **Time.** Catalog `timestamps_ms` are converted once to the library's `UTCTimestamp` (seconds); a series whose cadence
   is below 1 s does not exist in the catalog. All axis and readout text is UTC with the suffix; the readout adds the
   device's local time for the cursor (PT 5.4).
@@ -104,8 +107,7 @@ per-pane price scales, pinned at PLAN]`. Limits follow Step 2: ≤ 8 panes, ≤ 
 - **Scales.** Each pane gets its own right price scale; `default_scale` from `SeriesMeta` picks the mode
   (`log` → logarithmic; `percent`/`bps`/`zscore` → normal with unit suffix). No horizontal reference lines or bands are
   drawn by Step 3 in any scope.
-- **Attribution.** The library's `attributionLogo` option stays at its default, or the licence NOTICE is shown in the
-  site's credits; PLAN picks one and records it with the licence check (S3-G10).
+- **Attribution.** `attributionLogo` stays `true`, and the licence NOTICE text is in the site's credits (S3-G10).
 
 **Data flow.**
 1. On mount and on every committed range change, build one catalog request for the whole stack: `from_ms`/`to_ms` from
@@ -118,10 +120,13 @@ per-pane price scales, pinned at PLAN]`. Limits follow Step 2: ≤ 8 panes, ≤ 
 4. `state` per series is shown, never hidden: `empty`, `unavailable` (reason), `refused_mutable` ("Not recorded as known
    on that date"), `queued`/`failed` (diagnostics, Step 4 only). The pane keeps its slot with the phrase.
 5. Every pane has a `<ChartStatus />` fed by that pane's `chart_health` (worst state of its series) (F9).
+6. **New data under the pointer (issue 2232):** `setData()` on a candlestick series below the crosshair can throw "Value is null".
+   Clear the crosshair before `setData()`, and put an error boundary around the stack.
 
 **Crosshair and readout.**
 - Pointer moves set `cursorMs` on the bus with `source="pointer"` (at most once per frame). Every pane shows the same
-  vertical line at that instant (`CrosshairMode.Magnet` on OHLC panes only `[SPIKE]`).
+  vertical line at that instant. `CrosshairMode.Normal` for the whole chart: the library has one crosshair per chart, so Magnet on
+  some panes only is not possible.
 - The readout strip (PT 6.1 contract: `web/components/pair-trading/shared/ReadoutStrip.tsx` moves to
   `web/components/quant/ReadoutStrip.tsx`, the PT path re-exports it; no copy) has one line per pane: per series, the **latest observation with
   `timestamp ≤ cursorMs`** found by binary search on the series' own arrays (not the library's snapped point), its value
@@ -219,7 +224,7 @@ WebSockets or streaming; any trading or order UI; labels, scores, ranks or backt
 | S3-G1 Bus | `epoch-sync.test.ts` on both import paths | Existing tests green unchanged; `brushMs` integer check; a listener never receives its own `source` echo loop (planted loop terminates after 1 flush). |
 | S3-G2 Request/response | `stack-request.test.ts`, `stack-response.test.ts` | Request matches Step 2's model (validated against the generated OpenAPI schema); ms→s conversion exact; draw grid regular (x of a time is linear within 1 px at 1440 px on a fixture with gaps, weekly points and Min-Max pairs); whitespace inserted before every `gap_flags=true` point; null OHLC bar → whitespace; step lines on non-OHLC panes. |
 | S3-G3 Readout | `readout.test.ts` (property, 500 seeded cases) | For a cursor `c`, each series shows the max timestamp `≤ c` and its own `as_of_dates` entry; never a point after `c`; never a value between two observations. |
-| S3-G4 Sync E2E | `stack-sync.spec.ts` (fixture catalog: 15m OHLC + 1h funding + 1d on-chain + 1w macro, 6 panes) | One pointer move → the same x on every pane (±1 px at 1440 px); readout lines match the fixture; zoom in → one new request, `native_points` honoured; pan of one bucket → no request; 20 fast wheel steps → ≤ 2 requests answered, the last range wins. |
+| S3-G4 Sync E2E | `stack-sync.spec.ts` (fixture catalog: 15m OHLC + 1h funding + 1d on-chain + 1w macro, 6 panes) | One pointer move → the same x on every pane (±1 px at 1440 px); readout lines match the fixture; zoom in → one new request, `native_points` honoured; pan of one bucket → no request; 20 fast wheel steps → ≤ 2 requests answered, the last range wins; a re-fetch while the pointer rests on a candle throws no error and keeps the stack drawn. |
 | S3-G5 Live props | wrapper tests + E2E on `/regime`, `/perp`, `/narrative`, `/pairs/[a]/[b]` (their tests are in no run list today; Step Q E-1 brings them back first) | After a data refresh, a user-zoomed island keeps its zoom; zero unmount calls on update. |
 | S3-G6 Imports | `layerchart-imports-guard.test.ts` | No root `layerchart` import under `web/islands/`; fails red on a planted one. |
 | S3-G7 Freshness | `freshness-coverage-guard.test.ts`, `freshness-all-pages.spec.ts` | Green; `/workbench` mounts `<FreshnessStrip />` and one `<ChartStatus />` per pane. |
