@@ -23,7 +23,7 @@ TODAY_V3_STORES = frozenset({
 })
 TODAY_PROBE_EXEMPT = frozenset({
     "xsearch_web", "reddit_web", "reddit_stream", "reddit_live_browser", "reddit_live_gql",
-    "exchange_volume", "coinbase_volume", "kraken_volume", "defillama",
+    "exchange_volume", "kraken_volume", "defillama",
 })
 
 

@@ -189,10 +189,9 @@
     }
   ],
   "exchange_sub_weights": {
-    "binance": 40,
-    "coinbase": 25,
-    "kraken": 15,
-    "hyperliquid": 20
+    "binance": 53.33,
+    "kraken": 20,
+    "hyperliquid": 26.67
   },
   "rising_threshold_pct": 10,
   "trigger_pct": 60,

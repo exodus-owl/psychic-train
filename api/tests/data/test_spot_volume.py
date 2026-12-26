@@ -1,4 +1,4 @@
-"""Spot volume (Binance, Coinbase, Kraken): parsing, store writes, daily schedule. No network, nothing sleeps."""
+"""Spot volume (Binance, Kraken): parsing, store writes, daily schedule. No network, nothing sleeps."""
 from __future__ import annotations
 
 import threading
@@ -30,11 +30,6 @@ def _handler(request: httpx.Request) -> httpx.Response:
         if url.params["symbol"] != "BTCUSDT":
             return httpx.Response(400, json={"code": -1121, "msg": "Invalid symbol."})
         bars = [[_epoch(d) * 1000, "1", "1", "1", "1", "5", 0, str(1000.0 + i), 7] for i, d in enumerate(_days())]
-        return httpx.Response(200, json=bars)
-    if url.host == "api.exchange.coinbase.com":
-        if "/BTC-USD/" not in url.path:
-            return httpx.Response(404, json={"message": "NotFound"})
-        bars = [[_epoch(d), 1, 1, 1, 10.0, 2.0] for d in reversed(_days())]  # newest first, like the API
         return httpx.Response(200, json=bars)
     if url.host == "api.kraken.com":
         if url.params["pair"] != "XBTUSD":
@@ -85,25 +80,25 @@ def client():
         yield c
 
 
-@pytest.mark.parametrize("venue, per_day", [("binance", None), ("coinbase", 20.0), ("kraken", 12.0)])
+@pytest.mark.parametrize("venue, per_day", [("binance", None), ("kraken", 12.0)])
 def test_each_venue_returns_completed_days_only_with_its_quote_volume(client, venue, per_day):
     s = spot_volume.FETCHERS[venue]("BTC", client, TODAY)
     assert (s.state, s.source) == ("ok", spot_volume.STORES[venue])
     assert len(s.points) == DAYS and s.points[-1][0] == TODAY - timedelta(days=1)  # today's partial bar is dropped
     assert all(d < TODAY for d, _ in s.points)
-    if per_day is not None:  # coinbase: close * base volume; kraken: vwap * base volume
+    if per_day is not None:  # kraken: vwap * base volume
         assert {v for _, v in s.points} == {per_day}
     else:  # binance: the venue's own quote volume column
         assert s.points[0][1] == 1000.0
 
 
-@pytest.mark.parametrize("venue", ["binance", "coinbase", "kraken"])
+@pytest.mark.parametrize("venue", ["binance", "kraken"])
 def test_unlisted_coin_is_not_listed_not_an_outage(client, venue):
     s = spot_volume.FETCHERS[venue]("NOPE", client, TODAY)
     assert (s.state, s.reason, s.points) == ("unavailable", "not listed", [])
 
 
-@pytest.mark.parametrize("venue", ["binance", "coinbase", "kraken"])
+@pytest.mark.parametrize("venue", ["binance", "kraken"])
 def test_provider_failure_is_unavailable_with_class_and_status_never_the_message(venue):
     def boom(request):
         return httpx.Response(451, text="secret-token-in-body")
@@ -124,18 +119,18 @@ def test_short_history_is_insufficient_not_ok(client):
 def test_pass_writes_every_venue_then_skips_coins_already_current(isolated_cache, client):
     sleeps: list[float] = []
     first = spot_volume_refresh.refresh_once(["BTC", "NOPE"], today=TODAY, client=client, sleep=sleeps.append)
-    for venue in ("binance", "coinbase", "kraken", "defillama"):
+    for venue in ("binance", "kraken", "defillama"):
         assert first[venue] == {"written": DAYS, "ok": 1, "skipped": 0, "fact": 1, "failed": 0}
-    assert len(sleeps) == 8  # one paced request per source and coin
+    assert len(sleeps) == 6  # one paced request per source and coin
 
     # The stores now read as ok series without any probe record.
-    for store_name in ("exchange_volume", "coinbase_volume", "kraken_volume", "defillama"):
+    for store_name in ("exchange_volume", "kraken_volume", "defillama"):
         got = registry.read_series(store_name, "BTC", TODAY, probe_path=isolated_cache / "no-probe.json")
         assert got.state == "ok" and len(got.points) == DAYS
 
     sleeps.clear()
     again = spot_volume_refresh.refresh_once(["BTC", "NOPE"], today=TODAY, client=client, sleep=sleeps.append)
-    for venue in ("binance", "coinbase", "kraken", "defillama"):
+    for venue in ("binance", "kraken", "defillama"):
         assert again[venue] == {"written": 0, "ok": 0, "skipped": 1, "fact": 1, "failed": 0}
     assert len(sleeps) == 0  # BTC skipped (fresh) and NOPE remembered as a same-day fact
 

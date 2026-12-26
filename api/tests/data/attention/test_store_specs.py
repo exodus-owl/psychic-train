@@ -10,7 +10,7 @@ from api.tests.network_guard import deny_network
 
 TODAY_PC_STORES = frozenset({"xsearch_web", "reddit_web", "reddit_stream", "reddit_live_browser", "reddit_live_gql",
                              "reddit_monid"})   # Q6 B (owner 20-12-26): Reddit through Monid, PC side
-TODAY_WORKER_STORES = frozenset({"exchange_volume", "coinbase_volume", "kraken_volume", "defillama"})
+TODAY_WORKER_STORES = frozenset({"exchange_volume", "kraken_volume", "defillama"})
 TODAY_PROBE_EXEMPT = TODAY_PC_STORES | TODAY_WORKER_STORES
 P0_NEW_STORES = frozenset({"close_1d"})
 P1A_NEW_STORES = frozenset({

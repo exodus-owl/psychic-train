@@ -16,9 +16,9 @@ END = TODAY - timedelta(days=1)
 CATS = [{"id": "ai", "name": "AI"}, {"id": "defi", "name": "DeFi"}]
 WEIGHTS = {"wikipedia": 25, "trends": 25, "reddit": 15, "xsearch": 10, "exchange_activity": 10,
            "github_dev": 8, "defillama": 7}
-SUB = {"binance": 40, "coinbase": 25, "kraken": 15, "hyperliquid": 20}
+SUB = {"binance": 53.33, "kraken": 20, "hyperliquid": 26.67}
 PROBED = ("wikipedia", "coingecko", "trends", "reddit", "xsearch", "exchange_volume", "hyperliquid_volume",
-          "coinbase_volume", "kraken_volume")
+          "kraken_volume")
 
 
 def put_change(source, symbol, recent, base, days=130, lag=0):
@@ -288,6 +288,26 @@ def test_shipped_config_is_valid():
     assert "min_independent_sources" not in c
 
 
+def test_coinbase_is_out_of_every_live_config_and_reader(isolated_cache, tmp_path, monkeypatch):
+    """Owner 26-12-26: Coinbase volume is no longer collected or scored. Stored files must not move a score."""
+    from api.data.attention import registry, spot_volume
+
+    shipped = [disc.CONFIG_PATH, disc.V4_CONFIG_PATH, *sorted(disc.SHADOW_CONFIG_DIR.glob("*.json"))]
+    assert len(shipped) >= 6
+    for path in shipped:
+        c = disc.load_config(path)
+        assert "coinbase" not in c["exchange_sub_weights"], path.name
+        assert "coinbase_volume" not in disc.series_names(c), path.name
+    assert "coinbase" not in spot_volume.FETCHERS and "coinbase_volume" not in registry.WORKER_FETCHED_STORES
+
+    world(tmp_path, monkeypatch, {"A": 5e7}, cats={"ai": ["A"]})
+    put_change("exchange_volume", "A", 1.5, 1.0)       # +50
+    put_change("coinbase_volume", "A", 9.0, 1.0)       # a file left from before: +800
+    ex = next(s for s in coin(disc.build_discovery(30, today=TODAY), "ai", "A").sources
+              if s.source == "exchange_activity")
+    assert ex.change == pytest.approx(50.0) and [m.source for m in ex.members] == ["binance"]
+
+
 def _sw(**kw):
     return {**WEIGHTS, **kw}
 
@@ -301,7 +321,7 @@ def _sw(**kw):
     {"source_weights": {**WEIGHTS, "hyperliquid_volume": 0}},
     {"source_weights": {**WEIGHTS, "nonsense": 0}},
     {"exchange_sub_weights": {**SUB, "binance": 41}},
-    {"exchange_sub_weights": {"binance": 101, "coinbase": -1}},
+    {"exchange_sub_weights": {"binance": 101, "kraken": -1}},
     {"exchange_sub_weights": {**SUB, "okx": 0}},
     {"min_history_days": 0},
     {"trigger_pct": 101},
@@ -455,20 +475,19 @@ def test_payload_drops_old_fields(isolated_cache, tmp_path, monkeypatch):
 
 def test_exchange_composite_is_sub_weighted_mean_over_present_exchanges(isolated_cache, tmp_path, monkeypatch):
     world(tmp_path, monkeypatch, {"A": 5e7}, cats={"ai": ["A"]})
-    put_change("exchange_volume", "A", 2.0, 1.0)       # binance +100, sub 40
-    put_change("coinbase_volume", "A", 1.0, 1.0)       # coinbase 0, sub 25
-    put_change("hyperliquid_volume", "A", 1.5, 1.0)    # hyperliquid +50, sub 20 (kraken absent)
+    put_change("exchange_volume", "A", 2.0, 1.0)       # binance +100, sub 53.33
+    put_change("hyperliquid_volume", "A", 1.5, 1.0)    # hyperliquid +50, sub 26.67 (kraken absent)
     c = coin(disc.build_discovery(30, today=TODAY), "ai", "A")
     ex = next(s for s in c.sources if s.source == "exchange_activity")
-    assert ex.change == pytest.approx((40 * 100 + 25 * 0 + 20 * 50) / 85)
+    assert ex.change == pytest.approx((53.33 * 100 + 26.67 * 50) / 80)
     assert c.covered_weight == 10 and not any(s.source == "coingecko" for s in c.sources)
     assert {m.source: m.as_of for m in ex.members} == {
-        "binance": END.isoformat(), "coinbase": END.isoformat(), "hyperliquid": END.isoformat()}
+        "binance": END.isoformat(), "hyperliquid": END.isoformat()}
 
 
 def test_dropping_binance_rescales_without_a_jump(isolated_cache, tmp_path, monkeypatch):
     world(tmp_path, monkeypatch, {"A": 5e7}, cats={"ai": ["A"]})
-    put_change("coinbase_volume", "A", 1.5, 1.0)       # +50
+    put_change("hyperliquid_volume", "A", 1.5, 1.0)    # +50
     put_change("kraken_volume", "A", 1.5, 1.0)         # +50
     before = next(s for s in coin(disc.build_discovery(30, today=TODAY), "ai", "A").sources
                   if s.source == "exchange_activity").change
@@ -481,10 +500,10 @@ def test_dropping_binance_rescales_without_a_jump(isolated_cache, tmp_path, monk
 def test_raw_volumes_are_never_summed(isolated_cache, tmp_path, monkeypatch):
     world(tmp_path, monkeypatch, {"A": 5e7}, cats={"ai": ["A"]})
     put_change("exchange_volume", "A", 1e9, 1e9)       # huge, flat
-    put_change("coinbase_volume", "A", 2e6, 1e6)       # tiny, +100
+    put_change("kraken_volume", "A", 2e6, 1e6)         # tiny, +100
     ex = next(s for s in coin(disc.build_discovery(30, today=TODAY), "ai", "A").sources
               if s.source == "exchange_activity")
-    assert ex.change == pytest.approx((40 * 0 + 25 * 100) / 65)    # a summed series would read about +0.1
+    assert ex.change == pytest.approx((53.33 * 0 + 20 * 100) / 73.33)    # a summed series would read about +0.1
 
 
 def test_coingecko_fallback_when_no_exchange_has_data(isolated_cache, tmp_path, monkeypatch):

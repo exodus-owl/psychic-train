@@ -1,8 +1,8 @@
 """Daily attention-store refresh run inside the API process: spot volume for the Discovery exchange slot (Binance,
-Coinbase, Kraken) and DefiLlama fees for the `defillama` source.
+Kraken) and DefiLlama fees for the `defillama` source.
 
 Why here and not in GitHub Actions: Binance refuses GitHub's US runners (HTTP 451). The PC already runs the API, so a
-small daemon thread keeps `attention/{exchange,coinbase,kraken}_volume/` and `attention/defillama/` current on the
+small daemon thread keeps `attention/{exchange,kraken}_volume/` and `attention/defillama/` current on the
 owner's own connection.
 
 * The first pass starts `FIRST_DELAY_SECONDS` after start; later passes run at `RUN_AT_UTC` each day (a completed UTC
