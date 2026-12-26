@@ -32,7 +32,7 @@ Rule: if the current shell CWD differs from the real work context, pass the work
 Agent frontmatter fields (`effort`, `skills`, `disallowedTools`, `hooks`, `background`) are
 documented in `process/development-protocols/implementation-standards.md`
 §Agent Frontmatter Conventions. The `effort:` value aligns with the model selection policy
-(max for opus agents, high for sonnet planners/validators, medium/low for lighter roles).
+(max for building, high for planners, validators and reviewers, medium/low for lighter roles).
 The per-agent `skills:` list preloads context window context for that agent's phase.
 The `disallowedTools:` list is enforced by the harness and must be reconciled against the
 agent's tool grant before applying. The `hooks:` PreToolUse(Write) block is advisory only
@@ -574,7 +574,7 @@ edits within a small bounded scope.
    Under a standing `/goal`, auto-proceed (no user gate) unless the scope guard trips.
 3. **One spawn.** Spawn `vc-quick-fix-agent` (opus) with the exact target (file + line + change). The
    agent re-checks scope, applies the edit, and runs a **scoped check on touched files only** —
-   typecheck of the touched package and/or the single covering test file. It does NOT run the full
+   typecheck of the touched package and the test files that cover the change, with a new test when behavior changes. It does NOT run the full
    suite and the orchestrator does NOT spawn `vc-tester` / run EVL.
 4. **No plan file, no validate-contract, no EVL, no UPDATE PROCESS.** The orchestrator may still
    recommend a commit (via `vc-git-manager`) when the user asks.
@@ -582,7 +582,7 @@ edits within a small bounded scope.
 **Scope guard (mandatory — the lane is VOID otherwise):** abort to full RESEARCH if the change
 touches schema, auth, API contract, billing/credits, or migration surfaces, introduces a new
 dependency/agent/runtime surface, spans multiple feature areas, or exceeds a small bounded size
-(~100 lines). `vc-quick-fix-agent` emits `QUICK_FIX_ABORT: [target] — out of quick-fix scope
+(~30 changed lines of code, tests not counted). `vc-quick-fix-agent` emits `QUICK_FIX_ABORT: [target] — out of quick-fix scope
 ([reason]); route to RESEARCH.` and returns `BLOCKED`; on receipt the orchestrator re-routes to
 `vc-research-agent`. **Exception — active autopilot lane:** under an active autopilot goal block, `QUICK_FIX_ABORT` instead escalates one lane up (quick → fast) per `autopilot.md` §Lanes — clarifications carry over, the orchestrator emits the one-line `escalated to fast: [reason]` notice, and does NOT re-route to RESEARCH. When unsure whether something qualifies, it does not — use RIPER-5.
 
@@ -805,7 +805,7 @@ On receiving vc-validate-agent's V7 verdict, route mechanically:
 | `Gate: BLOCKED` | §BLOCKED Escalation Path below — supplement cycles count toward the same 10-cycle cap. |
 | `VC-FEASIBILITY-PROBE-NEEDED` from Layer 2 (during V2 fan-out) | Wait for ALL Layer 2 agents to complete (or emit probe). Then: resolve cost-class gate (see §VC-FEASIBILITY-PROBE-NEEDED Signal Routing step 0). Spawn `vc-debugger` per probe. Await `VC-FEASIBILITY-VERDICT-READY` for each. Batch multiple probes: re-spawn `vc-validate-agent` ONCE from V1 with all `Prior Feasibility:` blocks. **No TSV row written. No PVL cycle counter incremented.** Validate-contract is NOT written during probe halt; "no contract + VC-FEASIBILITY-PROBE-NEEDED signal" IS the routing signal. |
 
-**Mechanical gate before spawning vc-execute-agent (always run):** `grep -c 'Gate: PASS' <plan-file>` ≥ 1 OR `wc -l < {task_folder}/results.tsv` ≥ 3 (header + baseline + ≥1 cycle row) OR explicit user acceptance of CONDITIONAL gaps quoted in this session. None hold → do NOT spawn vc-execute-agent.
+**Mechanical gate before spawning vc-execute-agent (always run):** `grep -c 'Gate: PASS' <plan-file>` ≥ 1 OR explicit user acceptance, quoted in this session, that names each remaining gap. Neither holds → do NOT spawn vc-execute-agent. A number of fix cycles never opens this gate (D-54).
 
 ### EVL routing (execute-validate-fix)
 

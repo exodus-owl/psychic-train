@@ -65,7 +65,7 @@ Steps 12A and 12B (D-47) wait until the owner trades again. V-0a (option prices)
 
 **Outside facts (owner 25-12-26):** whenever a version, limit, term, API behaviour or method would help, the session writes a Gemini Deep Research prompt itself and hands it to the owner, without waiting to be asked (primary sources, dates, UNVERIFIED marks). The result goes through a change note that the other app judges.
 
-The owner's two approvals stay: one to write the plan, then ENTER EXECUTE MODE. Phases, merge gates and the model policy stay too; the builder skips the strategy comparison, which only chooses between helpers. A reviewer gets the spec, the plan and the PR, not the builder's reasoning, and changes no code.
+The owner's two approvals stay: one to write the plan, then ENTER EXECUTE MODE. Phases and merge gates stay too, and the model policy is D-54; the builder skips the strategy comparison, which only chooses between helpers. A reviewer gets the spec, the plan and the PR, not the builder's reasoning, and changes no code.
 
 ## Every build PR
 
