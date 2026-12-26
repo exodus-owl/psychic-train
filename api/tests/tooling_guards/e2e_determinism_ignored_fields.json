@@ -11,7 +11,7 @@
     },
     {
       "kind": "file_write_timestamp",
-      "fields": ["mtime", "mtime_ns", "file_mtime", "written_at_mtime"]
+      "fields": ["mtime", "mtime_ns", "file_mtime", "written_at_mtime", "index_as_of"]
     }
   ]
 }
