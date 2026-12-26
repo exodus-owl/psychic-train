@@ -45,7 +45,7 @@ const USD = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 test.describe("/pair-trading coin drawer: unlocks and supply", () => {
   test("the four measures show the manifest's values under their names", async ({ page }) => {
-    test.skip(!facts().supply_seeded, "the supply day is seeded only where DPAPI exists (Windows)");
+    expect(facts().supply_seeded, "CoinGecko supply day must be seeded via DEFAULT_CODEC").toBe(true);
     const f = facts().fil;
     await openDrawer(page, f.symbol);
     const cell = (k: string) => page.getByTestId(`pt-supply-m-${f.event}-${k}`);
@@ -84,7 +84,7 @@ test.describe("/pair-trading coin drawer: unlocks and supply", () => {
   });
 
   test("a missing input reads unavailable while its neighbours show numbers", async ({ page }) => {
-    test.skip(!facts().supply_seeded, "the supply day is seeded only where DPAPI exists (Windows)");
+    expect(facts().supply_seeded, "CoinGecko supply day must be seeded via DEFAULT_CODEC").toBe(true);
     const { ids } = facts();
     await openDrawer(page, "SUI");
     await expect(page.getByTestId(`pt-supply-m-${ids.circ_missing}-pct_circulating`))

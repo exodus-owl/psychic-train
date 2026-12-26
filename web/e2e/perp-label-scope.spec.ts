@@ -32,10 +32,26 @@ const allRoutes = createRouteInventory();
 const nonPerpRoutes = allRoutes.filter((route) => route.path !== "/perp");
 
 for (const route of nonPerpRoutes) {
-  test(`${route.name}: rendered labels stay inside approved Perp/direction boundaries`, async ({ page }) => {
-    await visitReady(page, route);
-    expect(await visibleLabelOffenders(page), `${route.path} contains out-of-scope labels`).toEqual([]);
-  });
+  if (route.path === "/pair-trading/timeline") {
+    test.describe(`${route.name} (timeline)`, () => {
+      test.use({
+        allowExpectedErrors: {
+          http: [{ url: /\/api\/catalog\/series\b/, status: 404 }],
+          console: [/Failed to load resource:.*404/],
+          reason: "Step 2 /api/catalog/series is optional on /pair-trading/timeline before Step 2 ships",
+        },
+      });
+      test(`${route.name}: rendered labels stay inside approved Perp/direction boundaries`, async ({ page }) => {
+        await visitReady(page, route);
+        expect(await visibleLabelOffenders(page), `${route.path} contains out-of-scope labels`).toEqual([]);
+      });
+    });
+  } else {
+    test(`${route.name}: rendered labels stay inside approved Perp/direction boundaries`, async ({ page }) => {
+      await visitReady(page, route);
+      expect(await visibleLabelOffenders(page), `${route.path} contains out-of-scope labels`).toEqual([]);
+    });
+  }
 }
 
 test("label guard detects planted visible labels and returns clean after removal", async ({ page }) => {
@@ -84,6 +100,7 @@ test("direction labels are confined to the approved homepage landmark", async ({
   await page.goto("/");
   const direction = page.locator('section[aria-labelledby="direction-title"][data-testid="direction-workbench"]');
   await expect(direction).toBeVisible();
+  await page.waitForLoadState("networkidle");
   const proof = await page.evaluateHandle(() => {
     const element = document.createElement("span");
     element.textContent = "Bullish";

@@ -216,28 +216,38 @@ test("remove ETH with Confirm and add it back: the count, its panel and its spag
   await expect(page.getByTestId("spaghetti-toggle-ETH")).toBeVisible();
 });
 
-test("a 31st coin is refused with the cap message and nothing changes on the board", async ({ page, request }) => {
-  await openRegroup(page);
-  const dialog = page.getByTestId("regroup-dialog");
-  const fillers = Array.from({ length: 30 - manifest.watchlist.length }, (_, i) => `FILL${i + 1}`);
-  try {
-    for (const symbol of fillers) {
-      const res = await request.post(`${API_BASE_URL}/api/watchlist`, { data: { symbol } });
-      expect(res.ok(), `filler ${symbol}`).toBe(true);
+test.describe("31st coin cap", () => {
+  test.use({
+    allowExpectedErrors: {
+      console: [/409 \(Conflict\)/],
+      http: [{ url: /\/api\/watchlist/, status: 409 }],
+      reason: "31st coin cap test intentionally triggers HTTP 409",
+    },
+  });
+
+  test("a 31st coin is refused with the cap message and nothing changes on the board", async ({ page, request }) => {
+    await openRegroup(page);
+    const dialog = page.getByTestId("regroup-dialog");
+    const fillers = Array.from({ length: 30 - manifest.watchlist.length }, (_, i) => `FILL${i + 1}`);
+    try {
+      for (const symbol of fillers) {
+        const res = await request.post(`${API_BASE_URL}/api/watchlist`, { data: { symbol } });
+        expect(res.ok(), `filler ${symbol}`).toBe(true);
+      }
+      expect(await watchlist(request)).toHaveLength(30);
+      await dialog.getByLabel("Coin symbol").fill("SOL");
+      await dialog.getByRole("button", { name: "Add coin" }).click();
+      await expect(dialog.getByTestId("add-coin-error")).toHaveText(CAP_TEXT);
+      await expect(grid(page).locator('[data-testid^="coin-panel-"]')).toHaveCount(manifest.watchlist.length);
+      const coins = await watchlist(request);
+      expect(coins).toHaveLength(30);
+      expect(coins).not.toContain("SOL");
+    } finally {
+      for (const symbol of fillers) {
+        await request.delete(`${API_BASE_URL}/api/watchlist/${symbol}`);
+      }
     }
-    expect(await watchlist(request)).toHaveLength(30);
-    await dialog.getByLabel("Coin symbol").fill("SOL");
-    await dialog.getByRole("button", { name: "Add coin" }).click();
-    await expect(dialog.getByTestId("add-coin-error")).toHaveText(CAP_TEXT);
-    await expect(grid(page).locator('[data-testid^="coin-panel-"]')).toHaveCount(manifest.watchlist.length);
-    const coins = await watchlist(request);
-    expect(coins).toHaveLength(30);
-    expect(coins).not.toContain("SOL");
-  } finally {
-    for (const symbol of fillers) {
-      await request.delete(`${API_BASE_URL}/api/watchlist/${symbol}`);
-    }
-  }
+  });
 });
 
 test("always-visible per-group sort reorders cards outside Regroup and persists across reload", async ({ page, request }) => {

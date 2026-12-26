@@ -115,4 +115,28 @@ describe("perp API GET deduplication and mutation invalidation", () => {
     expect(rBtc.symbol).toBe("BTC");
     expect(rEth.symbol).toBe("ETH");
   });
+
+  it("(e) starts a new GET when a POST has started but not yet settled", async () => {
+    const staleGet = deferred<Response>();
+    const pendingPost = deferred<Response>();
+    const freshGet = deferred<Response>();
+    fetchMock
+      .mockReturnValueOnce(staleGet.promise)
+      .mockReturnValueOnce(pendingPost.promise)
+      .mockReturnValueOnce(freshGet.promise);
+
+    const beforeMutation = fetchPerpModels();
+    const mutation = confirmPerpModel("m1", { model_version: "1", data_day: "2026-11-26", reading: "mora" });
+    const duringMutation = fetchPerpModels();
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    pendingPost.resolve(jsonResponse({ appended: true }));
+    staleGet.resolve(jsonResponse({ history_status: "ok", torn_tail: false, models: [{ id: "m1", state: "pending" }] }));
+    freshGet.resolve(jsonResponse({ history_status: "ok", torn_tail: false, models: [{ id: "m1", state: "confirmed" }] }));
+
+    const [staleRes, freshRes] = await Promise.all([beforeMutation, duringMutation, mutation]);
+    expect(staleRes.models).toEqual([{ id: "m1", state: "pending" }]);
+    expect(freshRes.models).toEqual([{ id: "m1", state: "confirmed" }]);
+  });
 });

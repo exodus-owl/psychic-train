@@ -176,7 +176,17 @@ async function svgStrokeContrastOffenders(page: Page): Promise<{ count: number; 
 
 for (const palette of ["paper", "dusk"] as const) {
   for (const route of createRouteInventory()) {
-    test(`${route.name} (${palette}): all text is legible against what it is painted on`, async ({ page }) => {
+    test.describe(`${route.name} (${palette})`, () => {
+      if (route.name === "pair trading timeline") {
+        test.use({
+          allowExpectedErrors: {
+            console: [/404 \(Not Found\)/],
+            http: [{ url: /\/api\/catalog\/series/, status: 404 }],
+            reason: "/pair-trading/timeline probes optional Step-2 /api/catalog/series endpoint (404 until Step 2)",
+          },
+        });
+      }
+      test(`${route.name} (${palette}): all text is legible against what it is painted on`, async ({ page }) => {
       await page.addInitScript((mode) => localStorage.setItem("justowling.palette", mode), palette);
       const targetPath = route.resolvePath ? route.resolvePath() : route.path;
       await page.goto(targetPath);
@@ -209,6 +219,7 @@ for (const palette of ["paper", "dusk"] as const) {
         });
         expect(unrelatedGround).toBe("#fffdf8");
       }
+      });
     });
   }
 }

@@ -16,7 +16,7 @@ import { BlockFailed, BlockLoading } from "@/components/pair-trading/shared/Bloc
 import { ReadoutStrip, useReadout } from "@/components/pair-trading/shared/ReadoutStrip";
 import { useCrosshair } from "@/components/pair-trading/shared/useCrosshair";
 import { CONTEXT_NAME } from "@/components/pair-trading/timeline/TimelineContextControls";
-import { ContextPaths, contextGeometry, gapLabels } from "@/components/pair-trading/timeline/TimelineContextLayer";
+import { ContextPaths, TICK_COL_W, contextGeometry, gapLabels } from "@/components/pair-trading/timeline/TimelineContextLayer";
 import { useElementWidth } from "@/components/pair-trading/timeline/TimelineSection";
 import { contextTiles, mergeTiles, valueAt, type MergedChannel } from "@/components/pair-trading/timeline/context-tiles";
 import { useTileLoader, type Tile } from "@/components/pair-trading/timeline/useTileLoader";
@@ -67,7 +67,7 @@ function Band({ ch, win, width }: { ch: MergedChannel; win: { from: number; to: 
       {geom.ticks.map((t) => (
         <span key={t.label} className="pt-tl-ctx-tick" style={{ top: t.y - 7 }}>{t.label}</span>
       ))}
-      {gapLabels(geom.gaps).map((g) => (
+      {gapLabels(geom.gaps, TICK_COL_W).map((g) => (
         <span key={`${g.left}-${g.phrase}`} className={g.drawn ? "pt-tl-gap pt-tl-ctx-gap-label" : "visually-hidden"}
               data-testid={`pt-market-series-${ch.key}-gap`} style={g.drawn ? { left: g.left } : undefined}>{g.phrase}</span>
       ))}
@@ -142,7 +142,7 @@ export function MarketSeriesPanel({ fetchContext = getTimelineContext, now = () 
   return (
     <section className="pt-market-series" data-testid="pt-market-series" aria-label="Market series">
       <div className="pt-chart-head">
-        <span className="pt-chart-head__title">Market series, 1d bars, {formatWhen(new Date(win.from).toISOString()).slice(0, 10)} to {formatWhen(new Date(win.to).toISOString())}</span>
+        <span className="pt-chart-head__title" suppressHydrationWarning>Market series, 1d bars, {formatWhen(new Date(win.from).toISOString()).slice(0, 10)} to {formatWhen(new Date(win.to).toISOString())}</span>
         {loaded.length > 0 && (
           <ChartStatus health={health} source="Pair Trading timeline context" asOf={loaded.at(-1)?.generated_at ?? null}
                        testId="pt-market-series-status" />

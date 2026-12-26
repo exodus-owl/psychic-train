@@ -15,6 +15,14 @@ import { expect, test } from "./test-base";
 import type { Page } from "@playwright/test";
 import { describeIssues, seriousIssues } from "./axe";
 
+test.use({
+  allowExpectedErrors: {
+    console: [/404 \(Not Found\)/],
+    http: [{ url: /\/api\/catalog\/series/, status: 404 }],
+    reason: "/pair-trading/timeline probes optional Step-2 /api/catalog/series endpoint (404 until Step 2)",
+  },
+});
+
 interface Facts { long: string; short: string; from: string; to: string }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const manifest = (): any => JSON.parse(fs.readFileSync(path.join(__dirname, ".pair-trading-manifest.json"), "utf-8"));

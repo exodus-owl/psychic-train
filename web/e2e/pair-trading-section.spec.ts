@@ -261,12 +261,21 @@ test.describe("PT-UI-2a tabs", () => {
     await expect(page.getByTestId("pt-conditions")).toBeVisible();
   });
 
-  test("a failed /conditions request: one note per block, no cell repeats it (UI-56)", async ({ page }) => {
-    await page.route("**/api/pair-trading/conditions?**", (r) => r.fulfill({ status: 500, body: "{}" }));
-    await openView(page, "/pair-trading?pt_tab=conditions");
-    await expect(page.getByTestId("pt-context-bar-error")).toHaveCount(1);
-    await expect(page.getByTestId("pt-conditions-error")).toHaveCount(1);
-    await expect(page.locator("main td, main [role='cell']").filter({ hasText: /failed at|did not load/ })).toHaveCount(0);
+  test.describe("failed /conditions error state", () => {
+    test.use({
+      allowExpectedErrors: {
+        http: [{ url: /\/api\/pair-trading\/conditions\b/, status: 500 }],
+        console: [/Failed to load resource:.*500/],
+        reason: "test mocks HTTP 500 on /api/pair-trading/conditions to verify UI-56 single error note per block",
+      },
+    });
+    test("a failed /conditions request: one note per block, no cell repeats it (UI-56)", async ({ page }) => {
+      await page.route("**/api/pair-trading/conditions?**", (r) => r.fulfill({ status: 500, body: "{}" }));
+      await openView(page, "/pair-trading?pt_tab=conditions");
+      await expect(page.getByTestId("pt-context-bar-error")).toHaveCount(1);
+      await expect(page.getByTestId("pt-conditions-error")).toHaveCount(1);
+      await expect(page.locator("main td, main [role='cell']").filter({ hasText: /failed at|did not load/ })).toHaveCount(0);
+    });
   });
 });
 
@@ -307,6 +316,13 @@ test.describe("PT-UI-2c1 Coverage tab", () => {
 });
 
 test.describe("PT-UI-2a as known on", () => {
+  test.use({
+    allowExpectedErrors: {
+      http: [{ url: /\/api\/catalog\/series\b/, status: 404 }],
+      console: [/Failed to load resource:.*404/],
+      reason: "VIEWS includes /pair-trading/timeline which probes optional Step-2 /api/catalog/series (404 until Step 2)",
+    },
+  });
   test("one control on every page writes tl_asof; the banner, the live-only notes, kept by every view link, Live clears it",
     async ({ page }) => {
       await openView(page, "/pair-trading");
@@ -518,7 +534,7 @@ test.describe("Pair Trading section (Phase 09)", () => {
   test("a failed area reads 'source unavailable since' with its last value", async ({ page }) => {
     const seeded = JSON.parse(fs.readFileSync(path.join(__dirname, ".pair-trading-manifest.json"), "utf-8")).conditions
       ?.coingecko_seeded;
-    test.skip(seeded === false, "the CoinGecko market figures (the last value) are seeded only where DPAPI exists (Windows)");
+    expect(seeded, "CoinGecko market figures must be seeded via DEFAULT_CODEC").toBe(true);
     inject("--fail", "coingecko-global");
     await openView(page, "/pair-trading?pt_tab=conditions");          // PT-UI-2a: the strip is on the Conditions tab
     await expect(page.getByTestId("pt-conditions")).toContainText(/source unavailable since \d{4}-\d{2}-\d{2}/);

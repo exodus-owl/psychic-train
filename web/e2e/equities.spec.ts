@@ -144,28 +144,38 @@ test("no equity appears in any crypto group, in the API or on the crypto page", 
   for (const symbol of TICKERS) await expect(page.getByTestId(`coin-panel-${symbol}`)).toHaveCount(0);
 });
 
-test("a 31st ticker is refused with the cap text and a 409, the count stays 30", async ({ page, request }) => {
-  await openRegroup(page);
-  const dialog = page.getByTestId("regroup-dialog");
-  const fillers = Array.from({ length: 30 - TICKERS.length }, (_, i) => `FILL${i + 1}`);
-  for (const symbol of fillers) {
-    const res = await request.post(`${API_BASE_URL}/api/equities`, { data: { symbol } });
-    expect(res.ok(), `filler ${symbol}`).toBe(true);
-  }
-  expect(await tickers(request)).toHaveLength(30);
+test.describe("31st ticker cap", () => {
+  test.use({
+    allowExpectedErrors: {
+      console: [/409 \(Conflict\)/],
+      http: [{ url: /\/api\/equities/, status: 409 }],
+      reason: "31st ticker cap test intentionally triggers HTTP 409",
+    },
+  });
 
-  const refused = await request.post(`${API_BASE_URL}/api/equities`, { data: { symbol: "SYNX" } });
-  expect(refused.status()).toBe(409);
-  expect(((await refused.json()) as { detail: string }).detail).toBe(CAP_TEXT);
+  test("a 31st ticker is refused with the cap text and a 409, the count stays 30", async ({ page, request }) => {
+    await openRegroup(page);
+    const dialog = page.getByTestId("regroup-dialog");
+    const fillers = Array.from({ length: 30 - TICKERS.length }, (_, i) => `FILL${i + 1}`);
+    for (const symbol of fillers) {
+      const res = await request.post(`${API_BASE_URL}/api/equities`, { data: { symbol } });
+      expect(res.ok(), `filler ${symbol}`).toBe(true);
+    }
+    expect(await tickers(request)).toHaveLength(30);
 
-  await dialog.getByLabel("Ticker symbol").fill("SYNY");
-  await dialog.getByRole("button", { name: "Add ticker" }).click();
-  await expect(dialog.getByTestId("add-coin-error")).toHaveText(CAP_TEXT);
-  await expect(page.getByTestId("coin-panel-SYNY")).toHaveCount(0);
-  const after = await tickers(request);
-  expect(after).toHaveLength(30);
-  expect(after).not.toContain("SYNX");
-  expect(after).not.toContain("SYNY");
+    const refused = await request.post(`${API_BASE_URL}/api/equities`, { data: { symbol: "SYNX" } });
+    expect(refused.status()).toBe(409);
+    expect(((await refused.json()) as { detail: string }).detail).toBe(CAP_TEXT);
+
+    await dialog.getByLabel("Ticker symbol").fill("SYNY");
+    await dialog.getByRole("button", { name: "Add ticker" }).click();
+    await expect(dialog.getByTestId("add-coin-error")).toHaveText(CAP_TEXT);
+    await expect(page.getByTestId("coin-panel-SYNY")).toHaveCount(0);
+    const after = await tickers(request);
+    expect(after).toHaveLength(30);
+    expect(after).not.toContain("SYNX");
+    expect(after).not.toContain("SYNY");
+  });
 });
 
 test("new group, rename, move a ticker, reorder groups: all kept after a reload", async ({ page }) => {

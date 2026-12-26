@@ -9,6 +9,14 @@ import { expect, test } from "./test-base";
 import type { Page } from "@playwright/test";
 import { expectContextBarFits } from "./context-bar-fit";
 
+test.use({
+  allowExpectedErrors: {
+    console: [/404 \(Not Found\)/],
+    http: [{ url: /\/api\/catalog\/series/, status: 404 }],
+    reason: "/pair-trading/timeline probes optional Step-2 /api/catalog/series endpoint (404 until Step 2)",
+  },
+});
+
 // Live mode (playwright.live.config.ts, 20-12-26): the same checks on the owner's running site with its real data,
 // on the pair `PT_LIVE_LEGS` ("long=SOL&short=ETH") and in `PT_PALETTE` (paper or dusk).
 const LIVE_LEGS = process.env.PT_LIVE_LEGS;
