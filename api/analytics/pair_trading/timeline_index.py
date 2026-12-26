@@ -27,11 +27,11 @@ from pathlib import Path
 from types import MappingProxyType
 
 import numpy as np
-import orjson
 
 from api.analytics.pair_trading import governance, headlines, supply, timeline_supply, unlock_revisions
 from api.analytics.pair_trading import timeline as v1
 from api.analytics.pair_trading import unlock_measures as um
+from api.analytics.pair_trading.wire_json import dumps
 from api.data import cache
 from api.data.attention import llm_onboarding_overlay as ov
 from api.data.pair_trading import headline_store, identity, sources, supply_archive, unlock_schedules
@@ -68,7 +68,7 @@ MONTH_FILE = re.compile(r"^items-(\d{4}-\d{2})\.json$")
 
 # Splice markers: the request writes the size, the archive day used and the draw scale in their place (4.8.2).
 _SIZE, _REC, _SCALE = "\x00SIZE\x00", "\x00REC\x00", "\x00SCALE\x00"
-SPLIT = (orjson.dumps(_SIZE), orjson.dumps(_REC)[1:-1], orjson.dumps(_SCALE))
+SPLIT = (dumps(_SIZE), dumps(_REC)[1:-1], dumps(_SCALE))
 
 
 def iso_ms(ms: int) -> str:
@@ -219,7 +219,7 @@ class _Rows:
 def _revision_frag(*, rev_seq: int, change: str | None, removed: bool, start: int, end: int, known: int,
                    ann: int | None) -> bytes:
     lag = None if ann is None else (known - ann) // 1000
-    return orjson.dumps({
+    return dumps({
         "rev_seq": rev_seq, "change": change, "removed": removed, "effective_at": iso_ms(start),
         "end_at": None if end in (start, INT64_MAX) else iso_ms(end), "known_at": iso_ms(known),
         "announced_at": None if ann is None else iso_ms(ann), "publish_lag_s": lag,
@@ -240,7 +240,7 @@ def _segments(tev: TimelineEvent, *, start: int, known: int, ann: int | None, en
                 "publish_lag_s": None if ann is None else (known - ann) // 1000,
                 "publish_lag_reason": "instant_not_stated" if ann is None else None,
                 "notice_s": (start - known) // 1000, "known_after_event": known > start})
-    raw = orjson.dumps(doc)[:-1]
+    raw = dumps(doc)[:-1]
     if not unlock:
         return (raw,)
     a, rest = raw.split(SPLIT[0], 1)

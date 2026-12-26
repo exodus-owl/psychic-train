@@ -26,7 +26,6 @@ from datetime import datetime
 from pathlib import Path
 
 import numpy as np
-import orjson
 import pandas as pd
 
 from api.analytics.pair_trading import timeline_footprint as tf
@@ -391,7 +390,7 @@ def build(snap, pos: np.ndarray, *, legs: tuple[str, str] | None, symbols: tuple
     for k in pos.tolist():
         b = timeline_wire.event_item(snap, snap.id[k], asof_ms, now_ms)
         if b is not None:
-            items.append(orjson.loads(b))
+            items.append(json.loads(b))
     events = event_rows(items)
     fps = tf.compute(snap, pos, legs=legs, align_by=align_by, orient=orient, now=now, asof_ms=asof_ms)
     attribution = sorted({f"Prices: {s.prov.source_label if s.prov else s.source_id}"
