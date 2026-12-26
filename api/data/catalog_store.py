@@ -547,9 +547,10 @@ def append_batch(
                         coalesce(k, greatest(TIMESTAMPTZ '{at}', prev_k + INTERVAL 1 MICROSECOND), TIMESTAMPTZ '{at}'),
                         value, quality_flag, ? FROM _new ORDER BY series_id, event_ts_utc""", [version])
             if table_class == "raw_exchange":
+                # Only a good live bar starts the mirror: a flagged or missing row can also come from a backfill.
                 con.execute(
                     """INSERT INTO lake.first_live_mirror SELECT series_id, min(event_ts_utc), ? FROM _new
-                       WHERE new_key AND quality_flag IN ('ok', 'missing', 'provider_flagged')
+                       WHERE new_key AND quality_flag = 'ok'
                          AND series_id NOT IN (SELECT series_id FROM lake.first_live_mirror) GROUP BY 1""", [run_seq])
             result = RunResult(run_seq, committed, len(df), int(inserted), int(withdrawn), refused,
                                "warning" if warned else "ok", tuple(notes))

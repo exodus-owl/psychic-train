@@ -261,6 +261,14 @@ def test_first_live_is_the_first_new_live_key_and_never_moves(lake):
     assert first_live()["first_live_event_ts_utc"].tolist() == [T0 + pd.Timedelta("3h")]
 
 
+def test_a_flagged_or_missing_row_in_a_backfill_does_not_start_the_live_mirror(lake):
+    put(rows(CLOSE, [1.0, None, None, 4.0], flag=["backfill", "provider_flagged", "missing", "backfill"]))
+    assert first_live().empty
+    assert put(rows(CLOSE, [5.0], start=T0 + pd.Timedelta("4h"), flag="backfill")).rows_inserted == 1
+    put(rows(CLOSE, [6.0], start=T0 + pd.Timedelta("5h")))
+    assert first_live()["first_live_event_ts_utc"].tolist() == [T0 + pd.Timedelta("5h")]
+
+
 def test_a_backfill_at_or_after_the_first_live_bar_is_refused_whole(lake):
     put(rows(CLOSE, [3.0], start=T0 + pd.Timedelta("2h")))
     with pytest.raises(cs.BackfillOverlap):
