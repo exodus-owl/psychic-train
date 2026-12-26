@@ -26,11 +26,11 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Mapping, Sequence
 
 import numpy as np
-import orjson
 import pandas as pd
 
 from api.analytics.pair_trading import conditions
 from api.analytics.pair_trading import unlock_measures as um
+from api.analytics.pair_trading.wire_json import dumps
 
 H_MS = 3_600_000
 DAY_MS = 86_400_000
@@ -570,7 +570,7 @@ def compute(snap, pos: np.ndarray, *, legs: tuple[str, str] | None, align_by: st
     answer = _ANSWERS.get(answer_key, lambda: _footprints(snap, pos, legs, align_by, orient, now, newest, retained,
                                                           coin_ids, key0, cache, adv_loader))
     if as_json:                         # each footprint as JSON bytes (the wire's form), kept with the answer
-        return list(_ANSWERS.get(("json", answer_key), lambda: tuple(orjson.dumps(f) for f in answer)))
+        return list(_ANSWERS.get(("json", answer_key), lambda: tuple(dumps(f) for f in answer)))
     return list(answer)
 
 

@@ -1,9 +1,10 @@
-"""Timetable v2 Slice 1a dependencies (T1a-21): `orjson==3.11.9` is a direct runtime dependency with no platform
-marker, `hypothesis==6.173.2` is in the `dev` group only, and the lock adds no runtime package (only the dev-only
+"""Timetable v2 Slice 1a dependencies (T1a-21): no `orjson` (three open advisories and no fixed release, owner
+26-12-26), `hypothesis==6.173.2` is in the `dev` group only, and the lock adds no runtime package (only the dev-only
 `hypothesis` and its dev dependency `sortedcontainers`)."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tomllib
@@ -20,12 +21,14 @@ def _pkg(name: str) -> dict:
     return next(p for p in LOCK["package"] if p["name"] == name)
 
 
-def test_orjson_is_a_direct_runtime_dependency_pinned_to_the_locked_version():
-    assert "orjson==3.11.9" in PYPROJECT["project"]["dependencies"]
-    assert _pkg("orjson")["version"] == "3.11.9"
-    api = _pkg("api")
-    edge = next(d for d in api["dependencies"] if d["name"] == "orjson")
-    assert "marker" not in edge                                  # no platform marker on the direct edge
+def test_orjson_is_neither_a_dependency_nor_imported():
+    """GHSA-x24x-6cph-g679 (critical), GHSA-8w9h-qcf8-jg86, GHSA-xx49-6mph-j9xm: every release up to 3.13.0."""
+    assert not any(d.startswith("orjson") for d in PYPROJECT["project"]["dependencies"])
+    assert not any(d["name"] == "orjson" for d in _pkg("api")["dependencies"])
+    uses = [p.relative_to(API).as_posix() for d in ("analytics", "data", "models", "routers", "scripts")
+            for p in (API / d).rglob("*.py")
+            if re.search(r"^\s*(import|from) orjson", p.read_text(encoding="utf-8"), re.M)]
+    assert uses == []
 
 
 def test_hypothesis_is_dev_only():
@@ -52,11 +55,11 @@ def test_hypothesis_and_sortedcontainers_are_reachable_only_from_the_dev_group()
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not on PATH")
-def test_uv_export_without_dev_lists_orjson_without_a_marker_and_no_hypothesis():
+def test_uv_export_without_dev_installs_neither_orjson_nor_hypothesis():
     env = {**os.environ, "UV_FROZEN": "1", "UV_OFFLINE": "1"}
     out = subprocess.run(["uv", "export", "--project", str(API), "--frozen", "--no-dev", "--no-hashes"],
                          capture_output=True, text=True, env=env, timeout=120, check=True).stdout
     lines = [ln.strip() for ln in out.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-    orjson = [ln for ln in lines if ln.startswith("orjson")]
-    assert orjson == ["orjson==3.11.9"]
+    # ccxt names orjson as a dependency; the override leaves a line no platform can satisfy, or none.
+    assert all("sys_platform == 'never'" in ln for ln in lines if ln.startswith("orjson"))
     assert not any(ln.startswith(("hypothesis", "sortedcontainers")) for ln in lines)
