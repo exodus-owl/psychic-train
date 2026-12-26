@@ -37,7 +37,7 @@ supplies the lake interface. Where sources disagree, the higher one wins:
 |---|---|---|---|
 | C1 | Direction "readings" are replayed (§2.1). | `direction.evaluate` aggregates **owner-confirmed** readings; threshold suggestions are optional (`suggestion: null` allowed, `direction.py:39-45`); D-33/D-34: nothing is auto-accepted. | Replay uses an explicit **auto-accept replay policy** (b) that exists only in the worker and is never written to `history.sqlite3`. Every contributing input must carry a suggestion rule, else `missing-suggestion-rule`. |
 | C2 | Tier 1 is "wired to skfolio / purgedcv" (§2.4, §8.3). | Request: no CPCV/DSR/PBO/trial ledger in Step 5. | skfolio and purgedcv are not added. |
-| C3 | Funding includes "a 0.01%/8h interest component paid to shorts" (§2.4). | Hyperliquid docs: the interest component is part of the funding rate (0.00125%/h), and the cap is 0.5%/h. | Archived rates are used as paid; interest is **never added separately** (no double count). |
+| C3 | Funding includes "a 0.01%/8h interest component paid to shorts" (§2.4). | Hyperliquid docs: the interest component is part of the funding rate (0.00125%/h), and the cap is 0.5%/h today (higher before, d2). | Archived rates are used as paid; interest is **never added separately** (no double count). |
 | C4 | Funding uses `oracle_price` (§2.4). | `main` archives no hourly oracle price: `perp/hl_snapshot.py` stores daily BTC/ETH `metaAndAssetCtxs` only. | Hourly `oracle_px` proxy = open of the Hyperliquid perp 1h bar at the funding instant, labelled `oracle-proxy` (d2). |
 | C5 | Impact notional $20k for BTC/ETH and $6k for other perps (§2.4). | `hl_impact_spread` exists only for BTC/ETH (`perp/paths.py` `SYMBOLS`, `snapshot_scan.py:32`), one value per closed UTC day, forward-only. | Slippage needs a covered spread; other coins are rejected (`impact-spread-gap`) until data exists. No extrapolation. |
 | C6 | ALFRED knowledge = `realtime_start` (§2.1). | Step 1: `realtime_start + 1 day 00:00 UTC`. | Step 1 rule (it is the interface). |
@@ -251,10 +251,11 @@ ledger's own equity.
 - Source chain per hour: Hyperliquid event (hourly from `2023-06-08`) → `fallback_order` venues → else
   `funding-gap`. An event with interval `Δ` hours (derived from consecutive event instants, must be in `{1, 4, 8}`,
   else `FundingIntegrityError`) is spread evenly: `r_h = rate / Δ` for each hour in `(t − Δ, t]`. This covers
-  Hyperliquid's pre-2023-06-08 3/day schedule and Binance/Bybit 8h events.
-- Cap `|r_h| ≤ 0.005`: an archived **Hyperliquid** rate above it raises `FundingIntegrityError` (paid rates are
-  already capped). Fallback-derived `r_h` is clamped and the clamp count reported. The interest component is never
-  added (C3).
+  Hyperliquid's pre-2023-06-08 3/day schedule and Binance/Bybit events of 1, 4 or 8 hours.
+- **Dated cap (26-12-26):** `|r_h|` may not exceed the cap of its date, from the constants of Step 1 A3-1: 0.04 before the
+  switch, 0.005 after it. An archived **Hyperliquid** rate above it raises `FundingIntegrityError`. Hours in the range where the
+  switch is not proven use 0.04, and a run that holds a position in them carries `funding-cap-unconfirmed`. Fallback-derived `r_h`
+  is clamped to the same dated cap and the clamp count reported. The interest component is never added (C3).
 - Diagnostic only (not a gate): on days with a `perp:hyperliquid:<COIN>:-:oracle_px` snapshot, report
   `|snapshot / proxy − 1|`.
 - `FundingPnL` is split into `funding_hl` and `funding_fallback` sub-buckets, with hour counts.
@@ -265,7 +266,9 @@ ledger's own equity.
   `(lower_notional, max_leverage)`. Verified 08-12-26: BTC `[0, 150M) → 40x`, `≥150M → 20x`; ETH `[0, 100M) → 25x`,
   `≥100M → 15x`. `mmr_n = 0.5 / max_leverage_n` (BTC 1.25 %, ETH 2.0 %); `ded_0 = 0`,
   `ded_n = ded_{n−1} + lower_n · (mmr_n − mmr_{n−1})`; `MM = notional · mmr_n − ded_n`. Periods before the earliest
-  `effective_from` use the earliest table, flagged `tier-table-backdated`.
+  `effective_from` use the earliest table, flagged `tier-table-backdated`. The table is filled from the venue's own dated answers
+  (`marginTables` with each coin's `marginTableId`; hourly archive `lake_hl_ctx_hourly` since 21-12-26, later Step 1 b4), not from
+  the docs page, which was out of date for XPL and FARTCOIN on 26-12-26.
 - **Leg state** `(q, p_avg, M)`: signed size, volume-weighted **reference** entry price (built from `open(h)`, never
   `p_fill`), and isolated margin balance. Account state adds free collateral `F`. Leg equity at price `p`:
   `E_leg(p) = M + q · (p − p_avg)`. Slippage and fees are debited from `M` once, as cash; unrealized PnL is marked
@@ -414,7 +417,7 @@ under test; clean `main` baseline (D-28).
 | G8 Canaries | `test_backtest_canary.py` | 7 cutoffs `c` (Step 1 selection). **Decision canary:** under Step 1 perturbations P1–P6 (knowledge `> c`), catalogue entries, lane JSON, targets and fill times for every `t_k < c` have **zero diff**. **Future-bar canary:** perturbing every row with `event_ts > c` (×1e6+1, NULL, deleted, duplicated) leaves every ledger row with `ts < c` bit-identical (`max |Δ| == 0`). Non-vacuity, each must fail red: N1 fill at the signal-forming close; N2 a reader that ignores knowledge; N3 `<` instead of `≤` on period end; N4 a centered rolling transform falsely marked `causal=True`. Never skipped; ≤ 90 s. |
 | G9 Entry timing | `test_clock.py` | 10 000 randomized `(decision_time, latency, twap)` cases: every fill `f > t_k` and `f ≥` every used knowledge time; N1 raises `LookaheadError`. |
 | G10 Accounting identity | `test_ledger.py` | ≥ 500 randomized runs (long/short, TWAP, liquidations, fallback funding, baskets): integer `E_T − E_0 == Price + Funding + Drag` per leg and in total, 0 exceptions. Golden: long 1 BTC for 3 h with fixed opens and rates matches hand-computed micro-USDC exactly. Golden slippage: one round trip with `ψ > 0` books slippage exactly once (Price PnL equals the zero-slippage reference run; Drag grows by exactly `Σ|Δq|·open·ψ` plus the fee difference). Margin-state cross-check holds at every hour of every run. Golden TWAP: 4 slices from `q_start = 0` to `N` give 4 equal `Δq` and final `q = N / open(h₀)`; scale-in, partial reduce and flip each match hand-computed `(q, p_avg, M, F)`. |
-| G11 Funding | `test_funding.py` | Golden Hyperliquid hourly replay exact; one 8h event spread over 8 hours sums to the event amount (designed values, integer-exact); a Hyperliquid rate of 0.0051 raises; an interval of 3 h raises; no interest added (golden); an open position across a missing hour ⇒ `funding-gap`; flat across it ⇒ no error. |
+| G11 Funding | `test_funding.py` | Golden Hyperliquid hourly replay exact; one 8h event spread over 8 hours sums to the event amount (designed values, integer-exact); a Hyperliquid rate of -0.0132 on 2026-02-13 is accepted as paid, 0.0051 after the switch raises, 0.041 before it raises; an interval of 3 h raises; no interest added (golden); an open position across a missing hour ⇒ `funding-gap`; flat across it ⇒ no error. |
 | G12 Liquidation | `test_margin.py` | 10 000 random cases: the docs formula and the closed form agree within relative error ≤ 1e-12 in tier 0 and tier 1 (with deduction); the tier chosen is consistent; trigger is inclusive at `low == liq` / `high == liq`; gap-open liquidation fills at the open; flat after; `backstop_forfeit` books exactly `max(0, M + R)`. Golden beyond-bankruptcy: a gap open past the bankruptcy price gives `liquidation_penalty = 0`, `bankruptcy_credit = −(M + R) > 0`, `F` bit-identical to its pre-bar value, the account's loss on that bar exactly the leg's `M` at the bar open (in a two-leg basket the other leg's own close is booked separately and draws nothing from the shortfall), and the integer identity still holds; a planted unclamped variant fails red. Golden funding sign: a long paying positive funding over 24 h has `M` lowered by exactly `Σ q·ô·r` and its `liq` strictly **higher** (closer to the market) than with zero funding; a short paying negative funding moves its `liq` strictly lower. |
 | G13 Ladder and breakeven | `test_costs.py` | All 6 cells present; with no liquidation, net PnL is monotone (taker 1x ≥ 1.5x ≥ 2x; maker ≥ taker at equal `m`); breakeven is tested on a **`fixed_notional`, no-liquidation** fixture: rerunning with `ψ = 0` and `φ = c*_bps / 2 / 10⁴` per side gives `|net| ≤` (ledger rows) micro-USDC; a `compounding` run reports `c*_bps` flagged `first-order`. |
 | G14 Basket | `test_basket.py` | BTC hedge notional equals `−b · G_eff · E_k` with `G_eff = G/(1+|b|)`; total gross notional equals `G · E_k` and total isolated margin `≤ E_k` at `G = L` with `|b| > 0` (no `margin-capped` fills); `β_i` equals the Pair Trading definition on the fixture `[SYNCED 22-12-26]`; any missing `β_i` ⇒ flat; one leg liquidated ⇒ all legs closed in that bar. |

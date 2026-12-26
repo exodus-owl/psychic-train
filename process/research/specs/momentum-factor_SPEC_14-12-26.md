@@ -86,7 +86,7 @@ upload. Code read: `api/data/pair_trading/{universe,bar_store}.py`, `api/analyti
 
 | # | Fact | Source | Consequence |
 |---|---|---|---|
-| V1 | HL funding: `F = P_avg + clamp(I − P_avg, −0.0005, 0.0005)`, interest 0.01 % per 8 h (0.00125 %/h), premium sampled every 5 s, paid hourly at 1/8 of the 8 h rate, **cap 0.5 %/hour**, payment `size × oracle_px × rate` | HL docs, Funding | Matches Step 5 d2 (`|r_h| ≤ 0.005`). Funding is booked against the oracle, not the mark. |
+| V1 | HL funding: `F = P_avg + clamp(I − P_avg, −0.0005, 0.0005)`, interest 0.01 % per 8 h (0.00125 %/h), premium sampled every 5 s, paid hourly at 1/8 of the 8 h rate, **cap 0.5 %/hour today, higher before (dated cap, Step 1 A3-1)**, payment `size × oracle_px × rate` | HL docs, Funding; `fundingHistory` read live 26-12-26 | Matches Step 5 d2 (dated cap). Funding is booked against the oracle, not the mark. |
 | V2 | HL perp fees (base, 14-day weighted volume): Tier 0 taker 0.045 % / maker 0.015 %; Tier 1 (>$5M) 0.040 / 0.012; Tier 2 (>$25M) 0.035 / 0.008; one tier across perps, HIP-3 and spot; HIP-3 deployers may add 0–300 % fee share | HL docs, Fees | Cost ladder (8.7) uses Tier 0 (Step 5 d1 constants). HIP-3 fees are per-deployer: equity research must read the market's own fee, else `fee-unknown`. |
 | V3 | `candleSnapshot`: "Only the most recent 5000 candles are available"; intervals 1m…1M incl. 1h, 2h, 4h, 1d | HL docs, Info endpoint | 1h ≈ 208 d, 4h ≈ 833 d, 1d ≈ full history. |
 | V4 | Time-range responses return at most 500 elements; paginate by last timestamp | HL docs, Info endpoint; repo `hyperliquid_funding.py` (19-day windows) | Funding backfill = ⌈hours / 500⌉ calls per coin. |
@@ -237,9 +237,9 @@ At each decision instant `t` (knowledge `≤ t`):
 
 | Rule | Definition | Source |
 |---|---|---|
-| U1 listed | Name present in the default-DEX `metaAndAssetCtxs` universe at the last daily capture `≤ t` and `listed = 1`, or (before lake go-live) a closed 4h bar exists for `t − 4h` and the name's last bar is later than `t` **in the archived candle set** `[SPIKE: candleSnapshot still serves delisted names]` | Step 1 b4; MF-1 bars |
+| U1 listed | Name present in the default-DEX `metaAndAssetCtxs` universe at the last daily capture `≤ t` and `listed = 1`, or (before lake go-live) a closed 4h bar exists for `t − 4h` and the name's last bar is later than `t` **in the archived candle set**. Answered 26-12-26: `candleSnapshot` serves daily bars of all 58 delisted names up to their end; 1h and 4h stay limited to the newest 5,000 candles | Step 1 b4; MF-1 bars |
 | U2 not delisted | Not delisted at `t`; a name delisted inside a holding period stays held until settlement (8.9) | b4 `listed`, `absent` |
-| U3 age | `days_listed(t) ≥ 60`, where `days_listed` counts from the first closed 1d bar | MF-1 1d bars |
+| U3 age | `days_listed(t) ≥ 60`, where `days_listed` counts from the first closed 1d bar **with volume above 0** (some series start before the coin can have been listed, e.g. MATIC and RNDR in early 2023) | MF-1 1d bars |
 | U4 activity | 30-day mean daily notional `> 0` with ≥ 24 of the last 30 days having a closed 1d bar | 5.3 |
 | U5 no Hyperp | Not a Hyperp at `t` `[SPIKE: identification. Candidates: a meta field, an oracle-source flag, or HL's published list; fallback: an owner-curated `hyperps.json` with dated entries, like the D-30 keyword file]` | MF-0 |
 | U6 not HIP-3 | Default DEX only; HIP-3 DEXes are separate universes (3.3) | b4 (default DEX) |
@@ -287,7 +287,7 @@ same write rules W1–W6, read rules and canary. New provider calls live in new 
 | `lake_hl_perp_bars` | `api/data/hl_perp_bars_adapter.py` | every 4 h at :01 (4h, then 1h, 4-hour windows), daily 00:30 (1d) | `ohlcv:hyperliquid-perp-all:<name>:{1h,4h,1d}:{open,high,low,close,volume}` for every U1 name incl. delisted (`volume` = HL candle base volume, the b2 field name) | `raw_exchange` |
 | `lake_hl_funding_all` | `api/data/hl_funding_all_adapter.py` | every 4 h, right after the 4h bars | `funding:hyperliquid-perp-all:<name>:1h:rate` (see 4.2) | `raw_exchange` |
 | `lake_hl_ctx_hourly` | `api/data/hl_ctx_hourly_adapter.py` | hourly at :03 (one `metaAndAssetCtxs` call per DEX) | `perp:hyperliquid-ctx:<name>:1h:{impact_spread_bps,open_interest_usd,premium,oracle_px,mark_px,funding_pred,max_leverage}` | `immutable_snapshot` |
-| `lake_xv_binance_usdm` | `api/data/binance_usdm_xv_adapter.py` | daily 00:20 | `ohlcv:binance-usdm:<SYM>:1d:{open,high,low,close,volume_quote,volume,taker_buy_volume}` (the last two for Step V, 23-12-26), `funding:binance-usdm:<SYM>:8h:rate` | `raw_exchange` |
+| `lake_xv_binance_usdm` | `api/data/binance_usdm_xv_adapter.py` | daily 00:20 | `ohlcv:binance-usdm:<SYM>:1d:{open,high,low,close,volume_quote,volume,taker_buy_volume}` (the last two for Step V, 23-12-26), `funding:binance-usdm:<SYM>:{1h,4h,8h}:rate` by the period really paid (Step 1 A3-7) | `raw_exchange` |
 
 **Series ownership (one series, one dataset).** b2's `lake_ohlcv_mirror` keeps `ohlcv:hyperliquid-perp:*` for the
 screener tickers; b5 keeps `funding:{hyperliquid,binance,bybit}:<COIN>:-:rate` and `perp:hyperliquid:<COIN>:*`. MF
@@ -319,7 +319,7 @@ Step 1 read rule 4, a `backfill` row is then known at `h + 60 s`; a live row at 
 - Pre-2023-06-08 events (3 per day) are spread to hours with `r_h = rate / Δ` (Δ from event spacing, Step 5 d2),
   flagged `quality_flag = 'backfill'`; the spread hour ranges are listed in `ingest_runs.meta_json.spread_ranges`, so
   they stay distinguishable from genuinely hourly backfill.
-- An archived rate with `|r| > 0.005` raises `FundingIntegrityError` (V1).
+- Rates are stored as received; a rate above the dated cap of Step 1 A3-1 is recorded and never stops the run. The reader refuses it (Step 5 d2).
 - Step 5 keeps reading the b5 `'-'` series for BTC/ETH outcome funding; MF-4 reads the `1h` series for all names
   (4.1 ownership test).
 
@@ -352,13 +352,14 @@ later**, North Star Invariant 5 applies. MF-1 therefore splits:
 - U1/U2 come from b4 (`listed`, `absent`) after go-live; before it, from the archived candle set: the last closed bar
   defines `last_bar_ts`, and `delisted_by(t)` is true when `t > last_bar_ts + 1 day` and the name is absent or
   `isDelisted` in the first b4 capture `[SPIKE]`.
-- Settlement price: the research cites settlement at the contract TWAP; `[SPIKE: confirm from HL docs which price
-  closes positions at delisting and whether it is retrievable afterwards]`. Until confirmed the engine settles at the
+- Settlement price (answered 26-12-26): the HL docs say perps "settle to the 1 hour time weighted spot oracle price before the
+  scheduled delisting voting time". That average is not in the candles, so the engine settles at the
   **last closed 1h (else 4h) bar close** and flags `settlement-proxy` per affected trial; a ladder cell re-settles at
   ±(one day's realised range) to bound the effect.
-- If MF-0 finds that `candleSnapshot` does not serve delisted names, the Hyperliquid history before the day-one candle
-  backfill (4.3) is survivorship-incomplete: stage-2 reports carry the `survivorship-incomplete` badge, as Binance
-  stage 1 does (3.4), until the archive covers the evaluation window.
+- Daily bars of delisted names are served (U1), so a study on **1d** bars is complete. On **1h and 4h** bars the Hyperliquid
+  history before the day-one candle backfill (4.3) is survivorship-incomplete: those stage-2 reports carry the
+  `survivorship-incomplete` badge, as Binance stage 1 does (3.4), until the archive covers the evaluation window. Bars with
+  zero volume before the listing are not trading history (U3).
 
 ### 4.5 Storage (estimated; Step 1 is not built, so no measured row cost exists)
 
@@ -1028,7 +1029,9 @@ campaign with its own `N`).
 - AC-MF-3. Archives are write-once (`not path.exists()` + `cache._atomic_write_bytes` + sha256 sidecar); a re-run writes
   nothing new.
 - AC-MF-4. Funding `1h` series: `event_ts` = period open, `exchange_close` knowledge = payment hour + 60 s (4.2, 5.1); pre-2023-06-08
-  spreading reproduces the event sum exactly; `|r| > 0.005` raises; BTC/ETH agree with the b5 mirror hour by hour.
+  spreading reproduces the event sum exactly; a backfilled rate of -0.0132 on 2026-02-13 is stored, keeps the flag `backfill` and is
+  visible under `exchange_close`; the row after it still loads; a rate above the cap of its date is listed in `meta_json.over_cap`
+  and the run ends normally; BTC/ETH agree with the b5 mirror hour by hour.
 - AC-MF-5. Delisted names are ingested (bars and funding) until their last bar; a name absent from today's universe
   keeps its history; the causal canary passes with `max diff = 0.0` on every new series.
 - AC-MF-6. Backfill resumes from its cursor after a kill at any point with no duplicate and no gap (W2).
@@ -1087,7 +1090,7 @@ campaign with its own `N`).
 - AC-MF-34. Concentration view counts match the snapshot exactly.
 
 **MF-7**
-- AC-MF-37. Calendar entries for `funding:*:*:{1h,8h}:*` resolve through Step 7's leaf calendar; a daily `sum` over
+- AC-MF-37. Calendar entries for `funding:*:*:{1h,4h,8h}:*` resolve through Step 7's leaf calendar; a daily `sum` over
   a partial day is null, never a partial sum.
 - AC-MF-38. A discovery trial on the momentum universe is appended to the momentum campaign and counted in its
   `N_eff`, never in a fresh campaign.
