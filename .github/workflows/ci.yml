@@ -138,7 +138,6 @@ jobs:
           SCREENER_CACHE_ROOT: ${{ env.E2E_SEED_DIR }}
           SCREENER_PERP_ROOT: ${{ env.E2E_SEED_DIR }}/perp
           SCREENER_PERP_LOG_PATH: ${{ env.E2E_SEED_DIR }}/perp-local/confirmations.jsonl
-          SCREENER_PERP_MODEL_MODULES: api.tests.perp.fixture_models
           PAIR_TRADING_GOVERNANCE_SPACES_PATH: ${{ env.E2E_SEED_DIR }}/pair_trading_governance_spaces.json
           PAIR_TRADING_COLLECTOR: "0"
           UV_FROZEN: "1"
