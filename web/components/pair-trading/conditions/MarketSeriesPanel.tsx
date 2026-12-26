@@ -142,6 +142,7 @@ export function MarketSeriesPanel({ fetchContext = getTimelineContext, now = () 
   return (
     <section className="pt-market-series" data-testid="pt-market-series" aria-label="Market series">
       <div className="pt-chart-head">
+        {/* Dev SSR uses wall clock while E2E freezes the browser clock; remove in PR 3 if production build does not need it. */}
         <span className="pt-chart-head__title" suppressHydrationWarning>Market series, 1d bars, {formatWhen(new Date(win.from).toISOString()).slice(0, 10)} to {formatWhen(new Date(win.to).toISOString())}</span>
         {loaded.length > 0 && (
           <ChartStatus health={health} source="Pair Trading timeline context" asOf={loaded.at(-1)?.generated_at ?? null}

@@ -304,7 +304,7 @@ dev = [
     { name = "hypothesis", specifier = "==6.173.2" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-xdist", specifier = "==3.8.0" },
-    { name = "time-machine", specifier = ">=3.6.0" },
+    { name = "time-machine", specifier = "==3.6.0" },
 ]
 xreader = [
     { name = "aiosqlite", specifier = "==0.22.1" },
