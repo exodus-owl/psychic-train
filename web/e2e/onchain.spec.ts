@@ -509,8 +509,9 @@ test("21. AC-11: modifier-gated wheel zoom, independent scopes, drag-pan, and do
 
   // Ctrl+wheel on ethereum panel zooms all chain panels without changing comparison
   const compAfterReset = await compChart.getAttribute("data-visible-range");
-  await ethChart.scrollIntoViewIfNeeded();
-  const ebox = await ethChart.boundingBox();
+  const ethPlot = ethChart.locator('[role="img"]').first();
+  await ethPlot.scrollIntoViewIfNeeded();
+  const ebox = await ethPlot.boundingBox();
   expect(ebox).not.toBeNull();
   await page.mouse.move(ebox!.x + ebox!.width * 0.5, ebox!.y + ebox!.height * 0.5);
   await page.keyboard.down("Control");

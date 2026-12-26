@@ -120,7 +120,8 @@ test.describe("PT-UI-5 discovery layer", () => {
     const link = await page.getByTestId("pt-tl-permalink-link").textContent();
     expect(link).toMatch(/tl_asof=\d{4}-\d{2}-\d{2}T\d{2}%3A\d{2}%3A00Z/);
     await page.goto(link!);
-    await expect(page.getByTestId("pt-asof-banner").or(page.getByTestId("pt-tl-window"))).toBeVisible();
+    await expect(page.getByTestId("pt-asof-banner")).toBeVisible();
+    await expect(page.getByTestId("pt-tl-window")).toBeVisible();
   });
 
   test("small multiples ask one study per pair and show each panel's counts (UI-38)", async ({ page }) => {

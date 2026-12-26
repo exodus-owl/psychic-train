@@ -149,7 +149,7 @@ jobs:
         run: |
           mkdir -p "${E2E_SEED_DIR}"
           uv run --project api python -m api.tests.comparison_e2e seed
-          tar -C /tmp -cf e2e-seed-cache.tar comparison-e2e-ci-preseed
+          tar -C /tmp -cf e2e-seed-cache.tar comparison-e2e-ci-preseed state
           tar -C web -cf web-prod-build.tar .next public/islands
 
       - name: Upload production web build artifact
