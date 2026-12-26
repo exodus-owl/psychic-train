@@ -32,7 +32,7 @@ def test_row_set_is_every_configured_source(live):
     # Pin move (P1a, P1b, P1c, P2 step 2): append P2 keyed helper rows.
     ids = [r.id for r in src.build_sources(TODAY).sources]
     assert ids == ["wikipedia", "trends", "reddit", "xsearch", "exchange_activity", "github_dev", "defillama",
-                   "binance", "coinbase", "kraken", "hyperliquid", "coingecko", "universe", "narratives",
+                   "binance", "kraken", "hyperliquid", "coingecko", "universe", "narratives",
                    "perp_oi", "dex_activity", "telegram_channels", "news_gov", "dex_volume_ctx",
                    "github_dev_ev", "youtube_channels", "farcaster", "tiktok_rotated", "reddit_monid"]
 
@@ -91,7 +91,7 @@ def test_exchange_slot_uses_members_then_coingecko_fallback(live):
     put_change("exchange_volume", "B", 2.0, 1.0)
     res = src.build_sources(TODAY)
     assert row(res, "exchange_activity").coins_with_data == 2
-    assert (row(res, "binance").state, row(res, "binance").weight) == ("ok", 40)
+    assert (row(res, "binance").state, row(res, "binance").weight) == ("ok", 53.33)
 
 
 def test_summary_counts_weighted_sources_only(live):

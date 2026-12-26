@@ -113,26 +113,6 @@ def test_binance_451_is_blocked():
     assert vc.classify("binance", s) == (vc.BLOCKED, vc.EFFECT_VENUE_STOP)
 
 
-def test_coinbase_404_is_not_listed():
-    with _client(lambda r: httpx.Response(404, json={"message": "NotFound"})) as c:
-        s = spot_volume.fetch_coinbase("NOPE", c, TODAY)
-    assert s.reason == "not listed"
-    assert vc.classify("coinbase", s) == (vc.NOT_LISTED, vc.EFFECT_FACT)
-
-
-def test_coinbase_400_is_a_named_failure():
-    with _client(lambda r: httpx.Response(400, json={"message": "bad param"})) as c:
-        s = spot_volume.fetch_coinbase("BTC", c, TODAY)
-    assert s.reason == "fetch-failed: HTTPStatusError HTTP 400"
-    assert vc.classify("coinbase", s)[1] == vc.EFFECT_COIN_FAILURE
-
-
-def test_coinbase_429_is_rate_limited():
-    with _client(lambda r: httpx.Response(429, text="slow down")) as c:
-        s = spot_volume.fetch_coinbase("BTC", c, TODAY)
-    assert vc.classify("coinbase", s) == (vc.RATE_LIMITED, vc.EFFECT_VENUE_STOP)
-
-
 @pytest.mark.parametrize("status", [500, 502, 503, 504])
 def test_5xx_is_server_error(status):
     s = SourceSeries("exchange_volume", "BTC", [], "unavailable", f"fetch-failed: HTTPStatusError HTTP {status}")
@@ -194,7 +174,5 @@ def test_no_reason_or_sample_ever_contains_a_raw_provider_message():
     secret = "SUPER_SECRET_PROVIDER_BODY_999"
     with _client(lambda r: httpx.Response(400, json={"code": -9999, "msg": secret})) as c:
         assert secret not in spot_volume.fetch_binance("BTC", c, TODAY).reason
-    with _client(lambda r: httpx.Response(400, text=secret)) as c:
-        assert secret not in spot_volume.fetch_coinbase("BTC", c, TODAY).reason
     with _client(lambda r: httpx.Response(200, json={"error": [f"EGeneral:{secret}"]})) as c:
         assert secret not in spot_volume.fetch_kraken("BTC", c, TODAY).reason

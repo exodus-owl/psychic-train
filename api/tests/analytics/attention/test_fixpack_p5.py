@@ -24,7 +24,7 @@ def test_shipped_files_use_registry_source_names():
 
 
 def test_exchange_members_and_fallback_use_registry_names_where_a_fetcher_exists():
-    # coinbase_volume / kraken_volume have no fetcher yet (W7); they read as not-probed and drop out.
+    # kraken_volume is fetched by the PC worker, not by a registry fetcher.
     assert {disc.EXCHANGE_SERIES["binance"], disc.EXCHANGE_SERIES["hyperliquid"], disc.FALLBACK_SERIES} <= set(
         registry.FETCHERS)
 

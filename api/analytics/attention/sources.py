@@ -56,7 +56,7 @@ from api.models.discovery import (SAFE_CODE, DiscoveryAccountHealth, DiscoveryBr
 LABELS = {
     "wikipedia": "Wikipedia pageviews", "trends": "Google Trends", "reddit": "Reddit", "xsearch": "X search",
     "github_dev": "GitHub dev activity", "defillama": "DefiLlama", SLOT: "Exchange activity",
-    "binance": "Binance volume", "coinbase": "Coinbase volume", "kraken": "Kraken volume",
+    "binance": "Binance volume", "kraken": "Kraken volume",
     "hyperliquid": "Hyperliquid volume", FALLBACK_SERIES: "CoinGecko (volume fallback)",
     "universe": "Top-100 universe", "narratives": "Narratives file",
     "perp_oi": "Perp open interest (Binance, Bybit, OKX, Hyperliquid)",

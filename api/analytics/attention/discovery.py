@@ -49,9 +49,10 @@ SHADOW_CONFIG_DIR = CONFIG_PATH.with_name("discovery_shadow")
 
 SLOT = "exchange_activity"
 WEIGHTED_SOURCES = source_catalog.V3_SOURCES
-# Exchange member -> registry series. Binance, Coinbase and Kraken are spot volume fetched daily by the PC worker.
-EXCHANGE_SERIES = {"binance": "exchange_volume", "coinbase": "coinbase_volume", "kraken": "kraken_volume",
-                   "hyperliquid": "hyperliquid_volume"}
+# Exchange member -> registry series. Binance and Kraken are spot volume fetched daily by the PC worker.
+EXCHANGE_SERIES = {"binance": "exchange_volume", "kraken": "kraken_volume", "hyperliquid": "hyperliquid_volume"}
+# Coinbase left on 26-12-26 (owner, D-23). Only the frozen v3 config still names it; no live config may.
+REPLAY_EXCHANGE_SERIES = {**EXCHANGE_SERIES, "coinbase": "coinbase_volume"}
 FALLBACK_SERIES = "coingecko"
 WEIGHT_SUM_TOLERANCE = 0.01
 GROUP_RISING_SHARE = 0.5
@@ -276,7 +277,7 @@ def validate_config(cfg: dict) -> dict:
             raise ValueError(f"discovery config: {key} is no longer read ({why})")
     _check_version("", cfg)
     _check_history(cfg)
-    _check_weights("exchange_sub_weights", cfg.get("exchange_sub_weights"), tuple(EXCHANGE_SERIES))
+    _check_weights("exchange_sub_weights", cfg.get("exchange_sub_weights"), tuple(REPLAY_EXCHANGE_SERIES))
     for key, lo, hi in (("rising_threshold_pct", None, None), ("trigger_pct", 0, 100),
                         ("min_covered_weight", 0, 100), ("min_history_days", 1, None)):
         v = cfg.get(key)
@@ -424,7 +425,7 @@ def _exchange_slot(symbol, sub_weights, data, end, recent, window, max_lag) -> D
     """Sub-weighted mean of each exchange's own change over exchanges with data, rescaled; never sums volumes."""
     members = []
     for name, sw in sub_weights.items():
-        m = _series_source(name, data, EXCHANGE_SERIES[name], symbol, end, recent, window, max_lag)
+        m = _series_source(name, data, REPLAY_EXCHANGE_SERIES[name], symbol, end, recent, window, max_lag)
         if m is not None and sw > 0:
             members.append((sw, m))
     if not members:

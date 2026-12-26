@@ -42,7 +42,6 @@ STORE_SPECS: tuple[StoreSpec, ...] = (
     StoreSpec("hyperliquid_volume", kind="registry"),
     StoreSpec("github_dev", kind="registry"),
     StoreSpec("exchange_volume", probe_exempt=True, kind="worker"),
-    StoreSpec("coinbase_volume", probe_exempt=True, kind="worker"),
     StoreSpec("kraken_volume", probe_exempt=True, kind="worker"),
     StoreSpec("defillama", probe_exempt=True, kind="worker"),
     StoreSpec("xsearch_web", probe_exempt=True, kind="pc"),
