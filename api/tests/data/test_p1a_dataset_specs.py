@@ -88,7 +88,7 @@ def test_freshness_payload_adds_rows_only():
         # Pin move (Step V V-0a, 25-12-26): Binance option marks archive.
         "direction_option_marks",
         # Pin move (Step 1 PR 2, 26-12-26): the research store, off by default.
-        "lake_ohlcv_mirror", "lake_snapshot_archive", "lake_hl_universe", "lake_perp_mirror", "lake_maintenance",
+        "lake_ohlcv_mirror", "lake_snapshot_archive", "lake_hl_universe", "lake_fred_alfred", "lake_perp_mirror", "lake_maintenance",
     }
     assert dr.REGISTRY.get("perp_positioning").domain == "perp"
     assert dr.REGISTRY.get("attention_perp_oi").domain == "attention"
