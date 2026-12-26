@@ -226,7 +226,7 @@ is rejected at parse time (`unknown-calendar`). Entries cover every family Step 
 | Calendar class | Prefixes (Step 1 registry) | Mode | Rule |
 |---|---|---|---|
 | `daily_native` | `ohlcv:*:*:1d:*`, `perp:*:*:1d:*` (e.g. `impact_spread_bps`), `stablecoins:*:*:1d:*`, `onchain:*:*:1d:*` | `native` | One value per UTC day; a missing day stays **null** (never carried: an exchange outage or a missed snapshot is a gap). |
-| `exchange_24x7` sub-daily | `ohlcv:*:*:{15m,1h,4h}:*`, `perp:*:*:{15m,1h,4h}:*`, `funding:*:*:{1h,8h}:*` (MF-7a) | `reduce(how)` | Bars with `event_ts ∈ [D, D+1)`. `how="sum"` requires **100%** of the expected bars for the interval (96 / 24 / 6; `8h`: 3), else null. `how="mean"` requires **≥ 80%**, else null. `how="last"` takes the last bar that closes at or before `D+1 00:00 UTC` and lies inside `[D, D+1)`, else null. Zero bars ⇒ null. |
+| `exchange_24x7` sub-daily | `ohlcv:*:*:{15m,1h,4h}:*`, `perp:*:*:{15m,1h,4h}:*`, `funding:*:*:{1h,4h,8h}:*` (MF-7a; a day on which a symbol changes its funding period has no full set in any one series, so `sum` is null) | `reduce(how)` | Bars with `event_ts ∈ [D, D+1)`. `how="sum"` requires **100%** of the expected bars for the interval (96 / 24 / 6; `8h`: 3), else null. `how="mean"` requires **≥ 80%**, else null. `how="last"` takes the last bar that closes at or before `D+1 00:00 UTC` and lies inside `[D, D+1)`, else null. Zero bars ⇒ null. |
 | `exchange_events` | `funding:*:*:-:*`, `perp:*:*:-:*` (e.g. `oracle_px`) | `reduce(how)` | `how ∈ {"mean", "last"}` with ≥ 1 event in `[D, D+1)`, else null. `how="sum"` is refused at parse time (`daily-sum-unsupported`): the expected event count is not registered, so a partial day could not be detected. |
 | `release_business_daily` | `flows:farside:*`, `macro:fred:{RRPONTSYD,VIXCLS,VXVCLS,BAA10Y,T10Y2Y,DGS10,BAMLH0A0HYM2,SP500,NASDAQ100,DTB3}:-:value` (all but the first for Step V) | `carry(limit=5)` | See carry rule. |
 | `release_weekly` | `macro:fred:{WALCL,WDTGAL,WTREGEN,WRESBAL}:-:value`, and `macro:fred:DTWEXBGS:-:value` (daily observation dates, published weekly on Mondays with a 3–10 day lag) | `carry(limit=10)` | See carry rule. |
@@ -345,6 +345,11 @@ target instrument and horizons `h ∈ {1, 7, 30}` days, and ≤ 200 candidate fe
 leaves, and/or DSL ASTs that pass (b)). Domains: every lake domain readable through the gateway; Narrative and Pair
 Trading factors are not candidates in the first release (no lake domain holds them) `[SYNCED 22-12-26]` `[SYNCED 14-12-26 (slice B, 1c6bb9fd): no lake domain for them; attention/universe_pit is forward-only from its first day and venue lists carry volume_24h, log S7-01]`.
 
+0. **Data that may not feed an AI model (26-12-26, owner and judge).** OKX's API Agreement 9.4 forbids using its data to train, tune
+   or evaluate an AI model. Refused as a leaf, as a candidate and in every prompt of Steps 7, 8 and 8A: each series from OKX
+   (`okx-activity`, `provider = "okx"`), **and** each value derived from it, such as `perp_oi` or a Narrative score that used OKX open
+   interest. When Narrative data enters the lake, its AI inputs are calculated with `provider != "okx"`, or the coin-days with OKX
+   are left out. Coinbase data is not used at all. A test plants one direct and one derived series, and both are refused.
 1. **Panel (diagonal, point-in-time).** Each feature's Zone-1 daily panel is `panel_dag(feature_dag, instants = [D +
    1d 00:00 UTC for D in Zone 1], as_of_fn = gateway.as_of, …)` (a raw series is a one-leaf DAG), so day `D` uses only
    what was known at `D + 1d`, for every vintage class (`bitemporal_alfred` and `immutable_snapshot` revisions

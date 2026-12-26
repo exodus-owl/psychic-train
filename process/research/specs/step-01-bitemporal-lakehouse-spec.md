@@ -407,7 +407,8 @@ This is a documented, accepted gap for Step 1, recorded in every on-chain run's 
   `cache._atomic_write_bytes` + `.sha256.json`.
 - One batch per run, `event_ts_utc` = capture time, `knowledge_ts_utc` = commit time (W6), for every universe entry
   including delisted: `universe:hyperliquid-perp:<name>:-:listed` (1.0 listed, 0.0 when `isDelisted` is true),
-  `…:max_leverage`, `…:sz_decimals`, and from the context `…:mark_px`, `…:open_interest`, `…:day_ntl_vlm` (`NULL` +
+  `…:max_leverage`, `…:sz_decimals`, `…:margin_table_id` (from `marginTableId`; the answer's `marginTables` stay in the raw
+  archive, Step 5 d3), and from the context `…:mark_px`, `…:open_interest`, `…:day_ntl_vlm` (`NULL` +
   `missing` when null). A name present before and missing today gets `listed = NULL, quality_flag = 'absent'`,
   unless the answer was cut off (W3, counted over names).
 - Listing/delisting timestamps are derived (first knowledge of `listed=1`, first of `listed=0`/`absent`) with daily
@@ -799,7 +800,7 @@ changes no earlier gate and weakens no invariant; W1–W6, the read rules and th
 | `lake_hl_perp_bars` | `api/data/hl_perp_bars_adapter.py` | `ohlcv:hyperliquid-perp-all:<name>:{1h,4h,1d}:{open,high,low,close,volume}`, every default-DEX name incl. delisted (`volume` = HL base volume, the b2 field name) | `raw_exchange` |
 | `lake_hl_funding_all` | `api/data/hl_funding_all_adapter.py` | `funding:hyperliquid-perp-all:<name>:1h:rate` | `raw_exchange` |
 | `lake_hl_ctx_hourly` | `api/data/hl_ctx_hourly_adapter.py` | `perp:hyperliquid-ctx:<name>:1h:{impact_spread_bps,open_interest_usd,premium,oracle_px,mark_px,funding_pred,max_leverage}` | `immutable_snapshot` |
-| `lake_xv_binance_usdm` | `api/data/binance_usdm_xv_adapter.py` | `ohlcv:binance-usdm:<SYM>:1d:{open,high,low,close,volume_quote}`, `funding:binance-usdm:<SYM>:8h:rate` | `raw_exchange` |
+| `lake_xv_binance_usdm` | `api/data/binance_usdm_xv_adapter.py` | `ohlcv:binance-usdm:<SYM>:1d:{open,high,low,close,volume_quote}`, `funding:binance-usdm:<SYM>:{1h,4h,8h}:rate` (A3-7) | `raw_exchange` |
 
 Amendments to this spec:
 - **A3-0 One series, one dataset.** b2's `lake_ohlcv_mirror` keeps `ohlcv:hyperliquid-perp:*` (screener tickers); b5
@@ -812,7 +813,16 @@ Amendments to this spec:
   uses `event_ts_utc` = the hour opening the funding period `(h − 1h, h]`, so a `backfill` row is known at `h + 60 s`
   (read rule 4) and a live row at commit time. Events before 2023-06-08 are spread `r_h = rate / Δ` (Δ from event
   spacing, Step 5 d2) with `quality_flag = 'backfill'`, the spread hour ranges listed in
-  `ingest_runs.meta_json.spread_ranges`; `|r| > 0.005` raises.
+  `ingest_runs.meta_json.spread_ranges`.
+  **Dated cap (26-12-26).** The rate is stored as received; a high rate never stops the run. Hyperliquid's cap is 0.5 %/hour
+  today, but higher rates were really paid earlier (OM −0.0132 on 2026-02-13 to 19, CANTO 0.0104 on 2024-08-12, IP −0.0055 on
+  2026-06-29 08:00 UTC; read live on 26-12-26). Versioned constants hold the cap by date: **0.04 before the switch, 0.005 after
+  it**. The switch lies after the last archived hour above 0.005 over all names and no later than the first proven 0.005 cap
+  (2026-12-16 18:00 UTC); between the two the cap is 0.04 and the range is listed as `funding-cap-unconfirmed` in `meta_json`.
+  A live rate above the cap of its date gets `quality_flag = 'provider_flagged'` and keeps its value. A `backfill` row **keeps
+  the flag `backfill`**, and its hour goes to `meta_json.over_cap`: a row holds one flag, and without `backfill` read rule 4
+  would hide the rate from history and the row would count as the start of the live mirror. The same holds for a payment more
+  than 60 s away from its hour. Refusing a rate above its cap is the reader's job (Step 5 d2).
 - **A3-2 HIP-3 instruments.** The three HL datasets also run for the `xyz` DEX restricted to the equities list (≤ 30);
   `normalize_instrument` maps `xyz:AAPL` → `xyz.AAPL` (no `:` in instruments).
 - **A3-3 Archive first (MF-1a).** On day one a one-off candle backfill (1d, 4h, 1h, every name the endpoint serves) is
@@ -832,8 +842,11 @@ Amendments to this spec:
   to **≤ 2 GB/year plus ≤ 1 GB one-off**; the 5 GB maintenance warning is unchanged. Measured by MF AC-MF-7.
 - **A3-6 Memory.** Each MF ingest job ≤ 150 MB RSS, one MF job at a time, deferred (`low-memory-deferred`) below
   512 MB available RAM (lowered from 1.5 GB in PR #340: the owner's 8 GB PC had 0.6 to 1.0 GB free on 24-12-26, two looks).
-- **A3-7 `8h` interval.** `8h` joins the `series_id` regex, the registry's `interval` set and `bar_step`, for
-  `funding:binance-usdm:<SYM>:8h:rate`: `event_ts_utc` = period open, `exchange_close` knowledge = period close + 60 s.
+- **A3-7 Binance funding by its real period (26-12-26).** Not every contract pays every 8 hours: of 854 symbols 465 pay every
+  4 hours, 376 every 8 and 13 every hour (`fapi/v1/fundingInfo`, 26-12-26), and a symbol can change. `8h` joins the
+  `series_id` regex, the registry's `interval` set and `bar_step`. Each payment goes to `funding:binance-usdm:<SYM>:{1h,4h,8h}:rate`
+  for the period it really paid: `event_ts_utc` = payment hour minus that period, `exchange_close` knowledge = period close
+  + 60 s. An unknown period gives no row and is counted. Readers join the three series of a symbol.
 - **A3-8 Step V's data (V-0, approved 23-12-26).** Two PRs beside MF-1b, same writer, same rules W1 to W6. The table is section (c) of the Step V spec:
   - New dataset `lake_xv_binance_hourly` (`raw_exchange`, `api/data/binance_usdm_xv_hourly_adapter.py`, every 4 hours at :05; archive for the past, REST forward):
     `ohlcv:binance-usdm-hourly:{BTC,ETH,SOL}USDT:1h:{open,high,low,close,volume,taker_buy_volume}`,

@@ -171,7 +171,7 @@ There is no Q-D6; it was withdrawn.
 | Say "go" for the build | R1, then each step's PLAN and EXECUTE | that step |
 | Run the DuckDB extension install once on the PC (ducklake, sqlite, parquet) | Step 1 going live (not its build) | the lake on the PC |
 | Free FRED key (terms line and the notice on every page approved 25-12-26) | Step 1's FRED history dataset | that one dataset |
-| Read the CoinGecko, Gate and Coinbase terms, and those of the open interest venues that pass probe S9 (Bitget, Bitfinex, WhiteBIT, Gate); one card for all of them, after the probe (Step O A13b) | O-2 | hourly prices for the few coins those venues serve (they keep a daily price), and open interest for the coins that no other venue has |
+| Read the CoinGecko and Gate terms (Coinbase is no longer used, 26-12-26), and those of the open interest venues that pass probe S9 (Bitget, Bitfinex, WhiteBIT, Gate); one card for all of them, after the probe (Step O A13b) | O-2 | hourly prices for the few coins those venues serve (they keep a daily price), and open interest for the coins that no other venue has |
 | Buy the laptop, NVMe drive and router mini-UPS with cable; router and Tailscale settings; heartbeat accounts | ops cutover | 8A, R4b, R5, O-4, Step 11 |
 | Create the signing key and approve the rule set | Step 9 dry-run | running it, not building it |
 | Hyperliquid testnet deposit and test keys | Step 10 | the test soak, not the build |
@@ -486,3 +486,21 @@ their evidence are in the project file `briefs/deep-check-corrections_24-12-26.m
   campaign of each kind goes through the whole chain (project file `briefs/step-6-h1-text_24-12-26.md`).
 - **Step 7.** Its Zone 2 report named Step 6's hurdle; it now says which part of it holds there.
 - **Step 2.** `build_etf_flows` needs an `EtfFlowsResult`; `read_cached()` gives only the table.
+
+## 19. Addendum 26-12-26: Hyperliquid facts, charts library, exchange terms
+
+From three research reports, checked against the sources and the live API, and judged by the other app (AGREE on all items, the OKX rule made stricter).
+
+| Where | What changed |
+|---|---|
+| **Step 1 A3-1, Step 5 d2 and G11, momentum V1, 4.2, AC-MF-4** | Funding above 0.5 % an hour was really paid before the cap changed in 2026. The old rule would have stopped the backfill and refused correct data. Now a cap by date |
+| Step 1 A3-7, Step 7 calendars | Binance funding is stored by the period really paid: 1, 4 or 8 hours |
+| Step 1 b4, Step 5 d3 | Margin tiers come from the venue's dated answers, not from its docs page |
+| Momentum U1, U3, 4.4 | Delisted names keep daily bars; days without volume are not history; the settlement price is known |
+| Step 3 | Lightweight Charts 5.4.0: one crosshair mode for the whole chart, and guards for four known faults |
+| Step 7 (c), Step 8 | Nothing from OKX, direct or derived, reaches an AI model |
+| Step R c4 | Coinbase dropped; nothing depends on Bybit alone |
+
+- **OKX (owner 26-12-26):** open interest stays, only for coins that neither Binance nor Bybit serves, never shown to others. A coin moves over once one of them serves it, without mixing venues inside one history.
+- **Binance Vision** is the preferred source for long backtests (Steps 5 and 6, momentum stage 1). Step 1's Binance PR updates its approval record in `sources.json` to Terms v1.1 (21-12-2026).
+- **Made more exact while writing it in, for the judge to confirm:** the judged text gave every rate above its cap the flag `provider_flagged`. A row holds one flag, so an old rate would have lost `backfill`; it would then be hidden from history and count as the start of the live mirror. Backfilled rows keep `backfill`, and their hours are listed in `meta_json.over_cap`.
