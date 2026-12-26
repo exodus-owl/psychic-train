@@ -152,7 +152,7 @@ def test_exchange_activity_rescales_when_an_exchange_appears_later(isolated_cach
 
     solo_day, both_day = END - timedelta(days=6), END
     assert res[solo_day.isoformat()].score == pytest.approx(binance(solo_day))
-    assert res[both_day.isoformat()].score == pytest.approx(40 * binance(both_day) / 55)
+    assert res[both_day.isoformat()].score == pytest.approx(53.33 * binance(both_day) / 73.33)
     assert res[solo_day.isoformat()].covered_weight == res[both_day.isoformat()].covered_weight == 10
 
 
