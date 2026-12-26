@@ -143,7 +143,7 @@ r2.1 (`962d3079`); (4) roadmap §5.2, §5.3, §5.4, §8.3 only.
 
 1. **Context (Zone 1 only, deterministic, ≤ `prompt_char_cap`).** Built from `Zone1LedgerView`; truncation order is
    fixed and logged, and the context's `sha256` is stored. Zone-2/3 rows, reports, DSR, PBO, RW p-values and dossier
-   content never enter it. Contents:
+   content never enter it, and neither does OKX data or anything derived from it (Step 7 (c) item 0). Contents:
    - the DSL grammar card (operators, types, windows, constants, caps, threshold table, `LEAF_CALENDARS` classes);
    - the campaign contract (instrument or legs, kind, hedge, cadence; the period is omitted);
    - up to 30 prescreen leaders (id or `ast_canonical`, horizon, `|IC|`, ICIR, dCor, MI ranks, cluster);
