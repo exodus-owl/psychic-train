@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
-import { API_BASE_URL, API_PORT, B2, D18, E2E_CACHE_ROOT, REPO_ROOT, WEB_PORT, fixtureEnv } from "./e2e/fixture-config";
+import {
+  API_BASE_URL, API_PORT, B2, D18, E2E_CACHE_ROOT, E2E_PREBUILT, E2E_PRESEEDED, REPO_ROOT, WEB_PORT, fixtureEnv,
+} from "./e2e/fixture-config";
 
 const CHROMIUM_PATH = process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined;
 const apiEnv = {
@@ -43,9 +45,6 @@ export default defineConfig({
   retries: 0,
   fullyParallel: false,
   workers: 1,
-  // 60 s per-test timeout (up from 30 s default) so cold `next dev` route
-  // compilation on Windows does not abort a test mid-navigation; retries stay 0.
-  timeout: 60_000,
   // 15 s, not the 5 s default: the screener board takes 2-5 s on a cold local
   // backend and flaked at 5 s both here and at the pre-feature commit 35e646f
   // (pair-screener RFC-005 report). Assertion logic is unchanged.
@@ -88,7 +87,10 @@ export default defineConfig({
       // Seed, then serve. Chained rather than run from `globalSetup` because
       // Playwright's ordering of globalSetup vs. webServer has changed between
       // versions; chaining makes the dependency explicit and version-proof.
-      command: `uv run --project api python -m ${apiModule} seed && uv run --project api python -m ${apiModule} serve`,
+      // When CI unpacks the pre-seeded artifact (`E2E_PRESEEDED=1`), skip seeding.
+      command: E2E_PRESEEDED
+        ? `uv run --project api python -m ${apiModule} serve`
+        : `uv run --project api python -m ${apiModule} seed && uv run --project api python -m ${apiModule} serve`,
       cwd: REPO_ROOT,
       url: `${API_BASE_URL}/api/health`,
       env: apiEnv,
@@ -98,10 +100,12 @@ export default defineConfig({
       stderr: "pipe",
     },
     {
-      // The Svelte/LayerChart island is built by Vite, not by Next, and
-      // `next dev` does not build it. Without this the pair detail view
-      // would 404 on /islands/spread-chart.js in a clean checkout.
-      command: `pnpm build:islands && pnpm dev --hostname 127.0.0.1 --port ${WEB_PORT}`,
+      // Production-build CI (`E2E_PREBUILT=1`) serves the pre-built `.next` +
+      // `public/islands` via `next start` (`pnpm start`), never `next dev`.
+      // Local runs build the Svelte/LayerChart islands then launch `next dev`.
+      command: E2E_PREBUILT
+        ? `pnpm start --hostname 127.0.0.1 --port ${WEB_PORT}`
+        : `pnpm build:islands && pnpm dev --hostname 127.0.0.1 --port ${WEB_PORT}`,
       cwd: __dirname,
       url: `http://localhost:${WEB_PORT}/${B2 ? "system" : "screener"}`,
       env: { ...fixtureEnv, NEXT_PUBLIC_API_BASE_URL: API_BASE_URL },

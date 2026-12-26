@@ -16,7 +16,7 @@ date: 24-12-26
 ## Repository (read)
 
 - Step 12A (#339, Hyperliquid account archive) is merged. It has nothing to archive until the owner writes an `accounts.json`; the `/portfolio` page is not built.
-- One workflow, `ci.yml`, with three checks: `api — pytest (1/2)`, `api — pytest (2/2)`, `web — vitest, tsc, island build`. All three passed on `8fa7200b`. Code scanning runs through GitHub's own default setup, without a file.
+- One workflow, `ci.yml`, with five jobs: `api` (pytest 1/2, 2/2), `web` (vitest, tsc, island build), `e2e-build` (production Next.js + islands + single seed), `e2e` (8 Playwright shards on `next start`, `retries: 0`), and `e2e-isolated` (`D18_E2E` + `B2_E2E`). Code scanning runs through GitHub's own default setup, without a file.
 - No data job runs on GitHub (D-36).
 - Next.js is 15.5.31 since #345. `web/next-env.d.ts` is no longer tracked; `web/next-types.d.ts` must stay, CI's type check needs it.
 - `decisions.md` holds D-0 to D-38, D-48, D-50, D-51 and D-53 (D-48 and D-50 added by R1; D-51 by Step Q E-1 PR 1). The other approved upgrade decisions are added by the first build PR that needs each (`planning/big-upgrade-map.md`). The next free number is D-54. Temporary items: `retirement-ledger.md`.
@@ -39,13 +39,13 @@ date: 24-12-26
 
 ## Big upgrade
 
-Specs final, checked against each other and against `f6bd9a94` on 23-12-26. Built early: Hyperliquid archive, Step 12A archive, V-0a Binance option marks (`direction_option_marks`, 4 h). **Step R R1** (`claude/step-r-r1-audit`): write audit (`api/data/reliability/`), `audit_results`/`dataset_subsources` tables, `unit-shift`/`jump`/`shrunk` in shadow, Pandera 0.37.1. DuckDB pinned to 2.0.1 LTS (`test_duckdb_2_rules.py`). **Step Q E-1 PR 1** (#363): `test-base.ts`, `humanClick`/`humanHover`, `Anchor here` fix, 5 unlisted specs, `B2_E2E`, `e2e-inventory-guard`, D-51, `TQ-0`. **PR 2** (`agy/step-q-e1-pr2-codec-clock-flakes`): CoinGecko E2E codec (`TQ-0` retired, `TQ-1` open, 0 skips), `time-machine` clock (`test_e2e_determinism.py`), flake fixes: not yet proven by full runs (3-run proof moved to PR 3 CI, owner 26-12-26). No other step starts before the owner says go. Order: `process/context/planning/big-upgrade-map.md`.
+Specs final, checked against each other and against `f6bd9a94` on 23-12-26. Built early: Hyperliquid archive, Step 12A archive, V-0a Binance option marks (`direction_option_marks`, 4 h). **Step R R1** (#362, #369): write audit (`api/data/reliability/`), `audit_results`/`dataset_subsources` tables, `unit-shift`/`jump`/`shrunk` in shadow, Pandera 0.37.1. DuckDB pinned to 2.0.1 LTS (#370, `test_duckdb_2_rules.py`). **Step Q E-1** (#363, #373, PR 3): `test-base.ts`, `humanClick`/`humanHover`, `Anchor here` fix, 5 unlisted specs, `B2_E2E`, `e2e-inventory-guard`, CoinGecko E2E codec (`TQ-0`/`TQ-2` retired, `TQ-1` open, 0 skips), `time-machine` clock (`test_e2e_determinism.py`), sharded production-build Playwright CI (`test_ci_workflow_guard.py`, Q-G1 closed). No other step starts before the owner says go. Order: `process/context/planning/big-upgrade-map.md`.
 
 ## Tests and validators
 
 - **Ready to merge** = full api and web suites on the exact head, and all three checks green. A flaky test is fixed, never just run again.
 - In the cloud container the full api suite takes about 29 minutes. Two tests fail there because of the container, not the code: `test_supply_archive::test_members_are_read_only...` and `test_fixture_seams::test_fake_x_cookie_recorder_reports_duplicate_ct0`.
-- E2E, not part of CI: `cd web && COMPARISON_E2E=1 SCREENER_REFRESH_WORKER=0 pnpm test:e2e --trace off <name>`. All 30 `web/e2e/*.spec.ts` files are listed (`e2e-inventory-guard` enforces inventory, skips, `retries: 0`, and `./test-base`); `pnpm --dir web test:e2e-selftest` verifies `test-base.ts`.
+- E2E in CI (`ci.yml`: `e2e-build`, 8 `e2e` shards, `e2e-isolated` on production build, `retries: 0`; guarded by `test_ci_workflow_guard.py` and `e2e-inventory-guard`). Local run: `cd web && COMPARISON_E2E=1 SCREENER_REFRESH_WORKER=0 pnpm test:e2e --trace off <name>`; `pnpm --dir web test:e2e-selftest` verifies `test-base.ts`.
 - Harness validators (22-12-26): 14 of 23 pass; the nine failures are older: `validate-context-discovery` (now only the `.agents/skills` copy, declined in T17), `-backlog-notes`, `-eval-coverage`, `-phase-plan-completeness`, `-phase-reports`, `-umbrella-state`, `-guide-sync`, `-skills`, `-risk-artifacts`.
 - Planner entry set: every file is within D-12 since 24-12-26.
 
