@@ -193,7 +193,19 @@ describe("OnchainDashboard", () => {
     expect(screen.getByTestId("onchain-panel-base-crosscheck-redistribution")).toHaveAttribute("data-redistributable", "false");
   });
 
-  it("renders the L2BEAT cross-check as display-only text, only when present", async () => {
+  it("says it when the cross-check has no recent data", async () => {
+    await renderLoaded(
+      fetcher((m, s) => {
+        const resp = makeResponse("transactions", s);
+        const base = resp.chains.find((c) => c.id === "base")!;
+        base.cross_check = { ...base.cross_check!, latest_common_date: null, latest_divergence_pct: null, median_abs_divergence_pct_90d: null };
+        return resp;
+      }),
+    );
+    expect(screen.getByTestId("onchain-panel-base-crosscheck")).toHaveTextContent("Cross-check unavailable (ETHBEAT)");
+  });
+
+  it("renders the cross-check as display-only text, only when present", async () => {
     await renderLoaded(fetcher((m, s) => makeResponse("transactions", s)));
     const note = screen.getByTestId("onchain-panel-base-crosscheck");
     expect(note).toHaveTextContent("display only");

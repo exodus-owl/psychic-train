@@ -752,8 +752,8 @@ ONCHAIN_STALE_DAYS = 10
 ONCHAIN_GAP = ("base", "2026-05-10", "2026-05-14")  # missing days, inclusive
 ONCHAIN_SPIKE = ("base", "2026-01-15", 1_500_000.0)  # single-day spike (in-place)
 ONCHAIN_TX_SCALE = 10.0  # transactions = active_addresses * 10 (same shape)
-ONCHAIN_L2BEAT_FACTOR = 1.02  # l2beat tx = growthepie tx / 1.02 -> +2.0 % divergence
-ONCHAIN_L2BEAT_DAYS = 120
+ONCHAIN_CHECK_FACTOR = 1.02  # ethbeat tx = growthepie tx / 1.02 -> +2.0 % divergence
+ONCHAIN_CHECK_DAYS = 120
 ONCHAIN_NO_TX_ARCHIVE = "polygon"  # D3: forced per-source failure on the tx metric
 
 # (chain, first seeded date, [(end date inclusive, from, to), ...]) — piecewise
@@ -834,8 +834,8 @@ def build_onchain_fixture(seed_today: str = ONCHAIN_SEED_TODAY) -> dict:
     cross_check = [cid for cid in ("base", "arbitrum")]
     for cid in cross_check:
         tx = next(r[3] for r in rows if r[1] == cid and r[2] == "transactions")
-        rows.append(("l2beat", cid, "transactions",
-                     [(d, v / ONCHAIN_L2BEAT_FACTOR) for d, v in tx[-ONCHAIN_L2BEAT_DAYS:]], False))
+        rows.append(("ethbeat", cid, "transactions",
+                     [(d, v / ONCHAIN_CHECK_FACTOR) for d, v in tx[-ONCHAIN_CHECK_DAYS:]], False))
 
     today = pd.Timestamp(seed_today)
     facts = {
@@ -850,7 +850,7 @@ def build_onchain_fixture(seed_today: str = ONCHAIN_SEED_TODAY) -> dict:
         "stale": {"chain": ONCHAIN_STALE_CHAIN, "days": ONCHAIN_STALE_DAYS},
         "limited": {"chain": "robinhood", "gate_met_on": "2027-01-10", "history_days": 88,
                     "rebase_date": chains["robinhood"].launch_date},
-        "cross_check": {"chains": cross_check, "divergence_pct": round((ONCHAIN_L2BEAT_FACTOR - 1) * 100, 4)},
+        "cross_check": {"chains": cross_check, "divergence_pct": round((ONCHAIN_CHECK_FACTOR - 1) * 100, 4)},
         "no_tx_archive": {"chain": ONCHAIN_NO_TX_ARCHIVE, "reason": "no-archived-data"},
         "spike": {
             "chain": ONCHAIN_SPIKE[0],

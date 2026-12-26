@@ -209,7 +209,7 @@ test("9. range picker re-fetches with ?start= and moves the visible range", asyn
   expect(visible.toDate).toBe(facts.seed_today);
 });
 
-test("10. metric switch re-fetches transactions, updates shared provenance, and shows L2BEAT cross-check", async ({ page }) => {
+test("10. metric switch re-fetches transactions, updates shared provenance, and shows ETHBEAT cross-check", async ({ page }) => {
   const facts = getFacts();
   await openOnchain(page);
   for (const id of facts.cross_check.chains) {
@@ -222,7 +222,7 @@ test("10. metric switch re-fetches transactions, updates shared provenance, and 
   await expect(page.getByTestId("onchain-shared-provenance")).toContainText("Method: transactions per UTC day");
   for (const id of facts.cross_check.chains) {
     const note = page.getByTestId(`onchain-panel-${id}-crosscheck`);
-    await expect(note).toContainText("Cross-check vs L2BEAT (display only)");
+    await expect(note).toContainText("Cross-check vs ETHBEAT (display only)");
     await expect(note).toContainText(`${facts.cross_check.divergence_pct.toFixed(1)}`);
     await expect(note).toContainText(`on ${facts.seed_today}`);
   }

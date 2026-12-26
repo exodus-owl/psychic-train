@@ -32,7 +32,7 @@ def _now() -> datetime:
 def test_fixture_is_pure_bounded_and_skips_config_unavailable_chains():
     fixture = build_onchain_fixture()
     facts = fixture["facts"]
-    assert {src for src, *_ in fixture["rows"]} == {"growthepie", "l2beat"}
+    assert {src for src, *_ in fixture["rows"]} == {"growthepie", "ethbeat"}
     assert all(d <= ONCHAIN_SEED_TODAY for *_, pts, _ in fixture["rows"] for d, _ in pts)
     seeded = {cid for _, cid, *_ in fixture["rows"]}
     assert seeded == set(facts["live_ids"])
@@ -60,7 +60,7 @@ def test_seed_round_trips_through_the_real_reader(isolated_cache):
     fresh_df = cache.read_onchain_series("growthepie", "ethereum", "active_addresses")
     assert not is_stale(fresh_df["as_of_utc"].max(), _now())
     for cid in facts["cross_check"]["chains"]:
-        assert not cache.read_onchain_series("l2beat", cid, "transactions").empty
+        assert not cache.read_onchain_series("ethbeat", cid, "transactions").empty
 
 
 @pytest.mark.parametrize("metric", ["active_addresses", "transactions"])

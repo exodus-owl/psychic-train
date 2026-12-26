@@ -31,7 +31,9 @@ def test_shipped_config_loads_all_nine(caplog):
     assert ids == ["ethereum", "base", "arbitrum", "optimism", "polygon", "robinhood", "solana", "bnb", "tron"]
     by = {c.id: c for c in chains}
     assert by["polygon"].metric("active_addresses").source_key == "polygon_pos"
-    assert by["optimism"].cross_check.source_key == "op-mainnet"
+    assert {c.id: c.cross_check.source_key for c in chains if c.cross_check} == {
+        "ethereum": "ethereum", "base": "base", "arbitrum": "arbitrum", "optimism": "optimism",
+        "polygon": "polygon-pos", "robinhood": "robinhood"}
     assert by["robinhood"].launch_date == "2026-07-01" and by["robinhood"].limited_history is True
     for cid in ("solana", "bnb", "tron"):
         for m in cfg.METRICS:

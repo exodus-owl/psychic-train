@@ -2,7 +2,7 @@
 
 Run once a day on the owner PC by the API's freshness supervisor (dataset `onchain_growth`). For every
 live chain in `api/data/chains.json` it fetches the FULL history from
-growthepie (active_addresses, transactions) and, where configured, the L2BEAT
+growthepie (active_addresses, transactions) and, where configured, the ETHBEAT
 `range=max` transactions cross-check, then merges each series into
 `api/data/cache/onchain/{source}/{chain_id}/{metric}.parquet` with the
 revision window in `cache.merge_onchain_series`. Because every run fetches the
@@ -10,8 +10,8 @@ full series, the first run is the backfill; there is no separate backfill
 script (`--only` refills chosen chains by hand).
 
 Chains whose metrics have `source: "none"` (solana, bnb, tron) are skipped
-before any fetch and never get a file. Requests are spaced by
-REQUEST_SPACING_SECONDS (injectable `sleep`, stubbed in tests). Each
+before any fetch and never get a file. Two requests to the same provider are at
+least REQUEST_SPACING_SECONDS apart, in the scheduled run too. Each
 (source, chain, metric) series is isolated: a failure prints its own line and
 never aborts the run.
 
@@ -33,14 +33,14 @@ from typing import Callable
 import httpx
 import pandas as pd
 
-from api.data import cache, growthepie_adapter, l2beat_adapter
+from api.data import cache, ethbeat_adapter, growthepie_adapter
 from api.data.chain_growth_config import load_chains
 from api.data.reliability import audit
 
-REQUEST_SPACING_SECONDS = 6.0
-DEFAULT_MAX_WALL_SECONDS = 120.0
+REQUEST_SPACING_SECONDS = 6.0  # growthepie asks for fair use; its API reference named 10 requests a minute (26-12-26)
+DEFAULT_MAX_WALL_SECONDS = 240.0  # the pauses alone take 66 seconds
 GROWTHEPIE_METRICS = ("active_addresses", "transactions")
-L2BEAT_METRIC = "transactions"
+CROSS_CHECK_METRIC = "transactions"
 
 
 @dataclass
@@ -117,14 +117,15 @@ def run_snapshot(*, now: datetime | None = None, only: set[str] | None = None,
     now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     summaries: list[SeriesSummary] = []
     skipped: list[str] = []
-    requests_made = 0
+    last_request: dict[str, float] = {}
     started_mono = monotonic()
 
-    def spaced() -> None:
-        nonlocal requests_made
-        if requests_made:
-            sleep(spacing)
-        requests_made += 1
+    def spaced(source: str) -> None:
+        if source in last_request:
+            pause = last_request[source] + spacing - monotonic()
+            if pause > 0:
+                sleep(pause)
+        last_request[source] = monotonic()
 
     def budget_exhausted() -> bool:
         return max_wall_seconds is not None and (monotonic() - started_mono) > max_wall_seconds
@@ -151,7 +152,7 @@ def run_snapshot(*, now: datetime | None = None, only: set[str] | None = None,
                     summaries.append(SeriesSummary("growthepie", chain.id, metric, ok=False, reason="wall-budget-exceeded"))
                     continue
                 try:
-                    spaced()
+                    spaced("growthepie")
                     series = growthepie_adapter.fetch_chain_metric(spec.source_key, metric, client=client)
                     if series.status != "ok" or not series.points:
                         summaries.append(SeriesSummary("growthepie", chain.id, metric, ok=False,
@@ -161,20 +162,19 @@ def run_snapshot(*, now: datetime | None = None, only: set[str] | None = None,
                 except Exception as exc:  # per-series isolation
                     summaries.append(SeriesSummary("growthepie", chain.id, metric, ok=False, reason=f"error: {exc!r}"))
             if chain.cross_check is not None and live:
+                source = chain.cross_check.source
                 if budget_exhausted():
-                    summaries.append(SeriesSummary("l2beat", chain.id, L2BEAT_METRIC, ok=False, reason="wall-budget-exceeded"))
+                    summaries.append(SeriesSummary(source, chain.id, CROSS_CHECK_METRIC, ok=False, reason="wall-budget-exceeded"))
                     continue
                 try:
-                    spaced()
-                    act = l2beat_adapter.fetch_activity(chain.cross_check.source_key, "max", client=client)
-                    if act.status != "ok" or not act.points:
-                        summaries.append(SeriesSummary("l2beat", chain.id, L2BEAT_METRIC, ok=False,
-                                                       reason=act.reason or act.status))
+                    spaced(source)
+                    act = ethbeat_adapter.fetch_activity(chain.cross_check.source_key, client)
+                    if act.status != "ok":
+                        summaries.append(SeriesSummary(source, chain.id, CROSS_CHECK_METRIC, ok=False, reason=act.reason))
                     else:
-                        pts = [(p.date, float(p.count)) for p in act.points]
-                        summaries.append(_merge("l2beat", chain.id, L2BEAT_METRIC, pts, today, now_iso, window_days))
+                        summaries.append(_merge(source, chain.id, CROSS_CHECK_METRIC, act.points, today, now_iso, window_days))
                 except Exception as exc:
-                    summaries.append(SeriesSummary("l2beat", chain.id, L2BEAT_METRIC, ok=False, reason=f"error: {exc!r}"))
+                    summaries.append(SeriesSummary(source, chain.id, CROSS_CHECK_METRIC, ok=False, reason=f"error: {exc!r}"))
     return summaries, skipped
 
 

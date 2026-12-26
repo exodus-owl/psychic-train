@@ -20,7 +20,7 @@ from api.analytics.onchain.comparison import (
     STATISTICAL_METHOD,
     build_comparison_series,
 )
-from api.data import cache, growthepie_adapter, l2beat_adapter
+from api.data import cache, ethbeat_adapter, growthepie_adapter
 from api.data.chain_growth_config import ChainConfig, load_chains
 from api.models.onchain_activity import (
     ChainGrowth,
@@ -48,7 +48,7 @@ METHODS = {
     "active_addresses": "unique addresses active per UTC day (growthepie daa)",
     "transactions": "transactions per UTC day (growthepie txcount)",
 }
-# L2BEAT only publishes transaction counts.
+# ETHBEAT only publishes transaction counts.
 CROSS_CHECK_METRICS = frozenset({"transactions"})
 
 
@@ -106,12 +106,12 @@ def _points(raw: pd.Series, launch_date: str | None) -> list[GrowthPoint]:
     return out
 
 
-def cross_check_summary(primary: pd.Series, check: pd.Series) -> CrossCheck:
-    """(primary - check) / check, in %. Display-only."""
-    base = CrossCheck(source="l2beat", redistributable=l2beat_adapter.REDISTRIBUTABLE)
+def cross_check_summary(source: str, primary: pd.Series, check: pd.Series) -> CrossCheck:
+    """(primary - check) / check, in %. Display-only. A check that stopped days ago says nothing about today's values."""
+    base = CrossCheck(source=source, redistributable=ethbeat_adapter.REDISTRIBUTABLE)
     j = pd.concat([primary, check], axis=1, join="inner").dropna()
     j = j[j.iloc[:, 1] > 0]
-    if j.empty:
+    if j.empty or primary.index.max() - j.index.max() > pd.Timedelta(days=STALE_AFTER_DAYS):
         return base
     j = j[j.index >= j.index.max() - pd.Timedelta(days=CROSS_CHECK_WINDOW_DAYS - 1)]
     div = (j.iloc[:, 0] - j.iloc[:, 1]) / j.iloc[:, 1] * 100.0
@@ -164,7 +164,7 @@ def build_growth_response(
         cc = None
         if chain.cross_check is not None and metric in CROSS_CHECK_METRICS:
             cdf = cache.read_onchain_series(chain.cross_check.source, chain.id, metric)
-            cc = cross_check_summary(raw, _series(cdf).dropna())
+            cc = cross_check_summary(chain.cross_check.source, raw, _series(cdf).dropna())
         obs_post = post.dropna()
         e28_post = growth.ema(post, growth.EMA_SPAN)
         spike_bounds = growth.compute_spike_bounds(post, e28_post)

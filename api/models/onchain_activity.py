@@ -54,7 +54,7 @@ class FloorRamp(BaseModel):
 
 
 class CrossCheck(BaseModel):
-    """Display-only (verdict: L2BEAT is never a series, never redistributed)."""
+    """Display-only: never a series, never redistributed. Without `latest_common_date` it has no recent data."""
     source: str
     redistributable: bool
     display_only: bool = True
