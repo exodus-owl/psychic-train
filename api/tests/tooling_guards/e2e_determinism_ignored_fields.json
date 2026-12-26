@@ -1,0 +1,17 @@
+{
+  "description": "Permitted varying field kinds in E2E determinism checks (Step Q spec L534, F30 / E-1 #5). Only these three kinds may differ between two independent E2E runs at different real wall-clock instants.",
+  "kinds": [
+    {
+      "kind": "pid",
+      "fields": ["pid", "worker_pid"]
+    },
+    {
+      "kind": "log_file_size",
+      "fields": ["log_size_bytes", "log_bytes", "size_bytes"]
+    },
+    {
+      "kind": "file_write_timestamp",
+      "fields": ["mtime", "mtime_ns", "file_mtime", "written_at_mtime", "index_as_of"]
+    }
+  ]
+}

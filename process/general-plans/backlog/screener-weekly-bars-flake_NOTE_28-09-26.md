@@ -42,3 +42,13 @@ future session to actually do that proof and root-cause it.
   Playwright worker parallelism, or profile cold-start latency during the full-suite run) and decide
   whether a config-only fix (like the `pair-screener_25-09-26` `expect.timeout` bump) is sufficient,
   or whether the underlying weekly-bar-anchoring test needs a more robust wait condition.
+
+## Update (26-12-26, Step Q E-1 PR 2)
+
+- **Status:** flake fixes: not yet proven by full runs (owner 26-12-26 moved the 3-run full browser proof from PR 2 to PR 3 on GitHub CI to avoid stalling the 8 GB PC).
+- **Fixes applied in E-1 PR 2 (`agy/step-q-e1-pr2-codec-clock-flakes`):**
+  - Froze server & seeder wall clock at `E2E_EPOCH` (`2026-11-27T17:30:00Z`) via `time-machine==3.6.0` in `comparison_e2e.py`, non-cycle `collector_status_e2e.py`, `pair_trading_seed/section.py`, and `pair_trading_seed/headlines.py`, plus `os.utime` mtime pinning (`test_e2e_determinism.py` 3/3 passed).
+  - Replaced remaining wall-clock `Date.now()` / `new Date()` in `pair-trading-screen.spec.ts` and `pair-trading-timeline.spec.ts` with `resolveBrowserEpoch()`.
+  - Fixed real E2E races surfaced under strict `test-base.ts`: `MarketSeriesPanel.tsx` SSR header date hydration + `TICK_COL_W` gap-label clearance, `onchain-overlay.svelte` negative `<rect>` clamp, `onchain.spec.ts` wheel-zoom wait, `pair-trading-screen.spec.ts` loading/scroll/sort waits, `perp-label-scope.spec.ts` pre-hydration DOM injection, and explicit `allowExpectedErrors` for intentional 409/500/optional-404 tests.
+  - Bumped `playwright.config.ts` per-test `timeout` to `60_000` ms while keeping `retries: 0`.
+  - Local proof for `screener.spec.ts` (`--repeat-each=5`) and CoinGecko specs recorded in E-1 PR 2; full 3-run proof across 2 times of day (>= 1 crossing an hour boundary) runs on GitHub CI in E-1 PR 3.

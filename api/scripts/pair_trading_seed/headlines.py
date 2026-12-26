@@ -241,7 +241,27 @@ def append_new_item() -> str:
     return title
 
 
+def _e2e_clock_epoch() -> datetime | None:
+    if os.environ.get("COMPARISON_E2E") != "1":
+        return None
+    cache_root = os.environ.get("E2E_CACHE_ROOT") or os.environ.get("SCREENER_CACHE_ROOT")
+    epoch_raw: str | None = None
+    if cache_root:
+        clock_file = Path(cache_root) / "clock.json"
+        if clock_file.exists():
+            epoch_raw = json.loads(clock_file.read_text(encoding="utf-8")).get("epoch")
+    if not epoch_raw:
+        epoch_raw = os.environ.get("E2E_EPOCH", "2026-11-27T17:30:00Z")
+    return datetime.fromisoformat(epoch_raw.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] not in (["append"], ["restore"]):
         sys.exit("usage: python -m api.scripts.pair_trading_seed.headlines append|restore")
-    print(append_new_item() if sys.argv[1] == "append" else restore())
+    epoch = _e2e_clock_epoch()
+    if epoch is not None:
+        import time_machine
+        with time_machine.travel(epoch, tick=False):
+            print(append_new_item() if sys.argv[1] == "append" else restore())
+    else:
+        print(append_new_item() if sys.argv[1] == "append" else restore())

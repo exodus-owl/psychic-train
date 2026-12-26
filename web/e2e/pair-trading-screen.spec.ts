@@ -6,7 +6,7 @@
  * analytics and refuses to start the server if a designed state did not come out. Counts and dates are read from
  * its manifest (web/e2e/.pair-trading-manifest.json, generated, never committed).
  */
-import { expect, humanHover, test } from "./test-base";
+import { expect, humanHover, resolveBrowserEpoch, test } from "./test-base";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -45,7 +45,7 @@ test.describe("/pair-trading", () => {
     const nav = page.getByRole("navigation", { name: "Main" });
     await expect(nav.getByRole("link", { name: "Pairs", exact: true })).toHaveAttribute("aria-current", "page");
     await nav.getByRole("link", { name: "Pair Trading" }).click();
-    await expect(page).toHaveURL(/\/pair-trading$/);
+    await expect(page).toHaveURL(/\/pair-trading$/, { timeout: 30_000 });
     await expect(page.getByRole("heading", { level: 1, name: "Pair Trading" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Pair Trading" })).toHaveAttribute("aria-current", "page");
     await expect(nav.getByRole("link", { name: "Pairs", exact: true })).not.toHaveAttribute("aria-current", "page");
@@ -113,7 +113,8 @@ test.describe("/pair-trading", () => {
 
   test("the coin drawer opens and closes without losing scroll or sort; focus returns (UI-19)", async ({ page }) => {
     await page.goto("/pair-trading");
-    await expect(page.getByTestId("pt-since-TRX")).toBeVisible();   // the screen has loaded: the sort has values
+    await expect(page.getByTestId("pt-since-TRX")).not.toHaveText("loading");   // the screen has loaded: the sort has values
+    await expect(page.getByTestId("pt-cm-list-span")).toBeVisible();            // above-table metadata settled before measuring scrollY
     await page.getByTestId("pt-sort-since").click();
     await expect(page.getByTestId("pt-list-order")).toContainText("sorted by Since anchor");
     const order = () => page.getByTestId("pt-coin-table").locator("tbody tr")
@@ -242,12 +243,13 @@ test.describe("/pair-trading Screen (Phase 03)", () => {
     await page.goto("/pair-trading");
     await page.getByTestId("pt-anchor-week").click();
     await expect(page).toHaveURL(/anchor=week/);
-    const monday = new Date();
+    const epochNow = new Date(resolveBrowserEpoch());
+    const monday = new Date(epochNow.getTime());
     monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
     await expect(page.getByTestId("pt-anchor-resolved")).toHaveText(`= ${monday.toISOString().slice(0, 10)} 00:00 UTC`);
     await page.getByTestId("pt-anchor-day").click();
     await expect(page).toHaveURL(/anchor=day/);
-    await expect(page.getByTestId("pt-anchor-resolved")).toHaveText(`= ${new Date().toISOString().slice(0, 10)} 00:00 UTC`);
+    await expect(page.getByTestId("pt-anchor-resolved")).toHaveText(`= ${epochNow.toISOString().slice(0, 10)} 00:00 UTC`);
     await page.getByTestId("pt-anchor-more").locator("summary").click();    // PT-UI-2b2: "Last n bars" is behind More
     await page.getByTestId("pt-anchor-bars-n").fill("6");
     await page.getByTestId("pt-anchor-bars").click();
@@ -453,7 +455,7 @@ test.describe("/pair-trading market measures (Phase 08)", () => {
 
   test("CoinGecko figures are dated and the aggregate price is shown for the no-market coin only", async ({ page }) => {
     const f = conditionsFacts();
-    test.skip(!f.coingecko_seeded, "CoinGecko copies are seeded only where DPAPI exists (Windows)");
+    expect(f.coingecko_seeded, "CoinGecko copies must be seeded via DEFAULT_CODEC").toBe(true);
     await page.goto("/pair-trading?pt_tab=conditions");
     await expect(page.getByTestId("pt-cg-global")).toContainText("via CoinGecko");
     await page.getByTestId("pt-tab-screen").click();                     // the aggregate price is a coin-table cell
@@ -475,7 +477,7 @@ const shownRows = (page: import("@playwright/test").Page) =>
 test.describe("/pair-trading Screen table (PT-UI-2b2)", () => {
   test("column groups by chip and key write pt_cols; the pinned columns and the sort stay (UI-11)", async ({ page }) => {
     await page.goto("/pair-trading");
-    await expect(page.getByTestId("pt-since-TRX")).toBeVisible();
+    await expect(page.getByTestId("pt-since-TRX")).not.toHaveText("loading");
     await page.getByTestId("pt-sort-since").click();
     await expect(page.getByTestId("pt-list-order")).toContainText("sorted by Since anchor");
     const sorted = await shownRows(page);

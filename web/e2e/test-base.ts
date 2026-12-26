@@ -41,9 +41,6 @@ let currentTestHandles: BaseHookHandle[] | null = null;
 function shouldInstallClock(): boolean {
   if (process.env.E2E_FORCE_BROWSER_CLOCK === "1") return true;
   if (process.env.CYCLE_E2E_ROOT) return false;
-  // In E-1 PR 1, collector_status_e2e.py still seeds with real datetime.now(UTC);
-  // PR 2 freezes non-cycle B2_E2E with time-machine and enables browser clock for B2_E2E too.
-  if (process.env.B2_E2E === "1") return false;
   return true;
 }
 

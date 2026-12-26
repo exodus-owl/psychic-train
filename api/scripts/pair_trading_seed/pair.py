@@ -206,7 +206,7 @@ def seed(today, facts: dict) -> dict:
         _coingecko(now)
         coingecko_seeded = True
     except OSError:
-        if os.name == "nt":
+        if os.name == "nt" or coingecko_store.DEFAULT_CODEC is not None:
             raise
         coingecko_seeded = False
     screen.clear_cache()
