@@ -19,7 +19,7 @@ const PAD_Y = 10;
 export const L1_PLOT_TOP = 26;
 export const L1_PLOT_BOTTOM = 22;
 /** Gap phrases start right of the axis labels (at most "100.00 %"), so the two never meet. */
-const TICK_COL_W = 56;
+export const TICK_COL_W = 56;
 
 export interface ContextGeom {
   paths: { key: string; d: string; dashed: boolean }[];

@@ -50,11 +50,12 @@ def test_existing_account_reason_is_not_reclassified_as_proxy_state():
 def test_actual_status_get_is_read_only_and_uses_only_safe_pool_projection(
         isolated_cache, monkeypatch, scenario, malformed):
     import shutil
+    import time_machine
     from fastapi.testclient import TestClient
     from api.analytics.attention import discovery
     from api.data.attention import web_queries, x_pool
     from api.main import app
-    from api.tests.collector_status_e2e import SECRET, seed
+    from api.tests.collector_status_e2e import SECRET, _epoch_dt, seed
 
     monkeypatch.setenv("SCREENER_CACHE_ROOT", str(isolated_cache))
     seed()
@@ -82,7 +83,8 @@ def test_actual_status_get_is_read_only_and_uses_only_safe_pool_projection(
 
     from api.tests.network_guard import deny_network
     deny_network(monkeypatch)
-    response = TestClient(app).get("/api/narrative/sources")
+    with time_machine.travel(_epoch_dt(), tick=False):
+        response = TestClient(app).get("/api/narrative/sources")
     assert response.status_code == 200
     payload = response.json()
     health = next(r for r in payload["sources"] if r["id"] == "xsearch")["health"]

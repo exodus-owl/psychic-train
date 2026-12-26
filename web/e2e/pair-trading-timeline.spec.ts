@@ -3,7 +3,7 @@
  * `/api/pair-trading/timeline` on the fixture `seed_e2e_pair_trading.py` writes (timeline seed:
  * `api/scripts/pair_trading_seed/timeline.py`, no DPAPI). Expected ids and counts come from its manifest.
  */
-import { expect, humanClick, test } from "./test-base";
+import { expect, humanClick, resolveBrowserEpoch, test } from "./test-base";
 import type { Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
@@ -158,7 +158,7 @@ test.describe("/pair-trading/timeline (Phase 07)", () => {
 });
 
 function isoAdd(days: number): string {
-  return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  return new Date(Date.parse(resolveBrowserEpoch()) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 test.describe("Timetable v2 Slice 3: look and interaction (Bundle B)", () => {

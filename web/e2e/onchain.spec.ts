@@ -490,8 +490,8 @@ test("21. AC-11: modifier-gated wheel zoom, independent scopes, drag-pan, and do
   await page.mouse.wheel(0, -350);
   await page.keyboard.up("Control");
 
+  await expect(compChart).not.toHaveAttribute("data-visible-range", initialCompRange!);
   const zoomedCompRange = await compChart.getAttribute("data-visible-range");
-  expect(zoomedCompRange).not.toBe(initialCompRange);
   expect(await ethChart.getAttribute("data-visible-range")).toBe(initialEthRange);
 
   // Drag-pan shifts comparison range, dblclick resets it
@@ -517,10 +517,9 @@ test("21. AC-11: modifier-gated wheel zoom, independent scopes, drag-pan, and do
   await page.mouse.wheel(0, -350);
   await page.keyboard.up("Control");
 
-  expect(await ethChart.getAttribute("data-visible-range")).not.toBe(initialEthRange);
-  expect(await page.getByTestId("onchain-chart-base").getAttribute("data-visible-range")).toBe(
-    await ethChart.getAttribute("data-visible-range"),
-  );
+  await expect(ethChart).not.toHaveAttribute("data-visible-range", initialEthRange!);
+  const zoomedEthRange = await ethChart.getAttribute("data-visible-range");
+  await expect(page.getByTestId("onchain-chart-base")).toHaveAttribute("data-visible-range", zoomedEthRange!);
   expect(await compChart.getAttribute("data-visible-range")).toBe(compAfterReset);
 });
 
