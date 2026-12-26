@@ -20,8 +20,9 @@ from api.analytics.onchain.comparison import (
     STATISTICAL_METHOD,
     build_comparison_series,
 )
-from api.data import cache, ethbeat_adapter, growthepie_adapter
+from api.data import cache, ethbeat_adapter
 from api.data.chain_growth_config import ChainConfig, load_chains
+from api.data.onchain_sources import SOURCES
 from api.models.onchain_activity import (
     ChainGrowth,
     ChainInfo,
@@ -44,10 +45,6 @@ MAX_GAP_DAYS = 1  # daily series: any missing day breaks the line
 CROSS_CHECK_WINDOW_DAYS = 90
 NO_ARCHIVE_REASON = "no-archived-data"
 
-METHODS = {
-    "active_addresses": "unique addresses active per UTC day (growthepie daa)",
-    "transactions": "transactions per UTC day (growthepie txcount)",
-}
 # ETHBEAT only publishes transaction counts.
 CROSS_CHECK_METRICS = frozenset({"transactions"})
 
@@ -122,13 +119,13 @@ def cross_check_summary(source: str, primary: pd.Series, check: pd.Series) -> Cr
     })
 
 
-def _unavailable(chain: ChainConfig, reason: str) -> ChainGrowth:
+def _unavailable(chain: ChainConfig, reason: str, source: str | None = None) -> ChainGrowth:
     return ChainGrowth(
         id=chain.id, label=chain.label, launch_date=chain.launch_date,
         limited_history=chain.limited_history, status="unavailable", unavailable_reason=reason,
         chart_health=chart_health_for_status(
             "unavailable",
-            source="growthepie",
+            source=source,
             reason=reason,
             dataset_id="onchain_growth",
         ),
@@ -148,15 +145,16 @@ def build_growth_response(
     grid: set[str] = set()
     for chain in chains:
         src = chain.metric(metric)
-        if src is None or src.source != "growthepie":
+        if src is None or src.source not in SOURCES:
             reason = (src.unavailable_reason if src else None) or "source-unavailable"
             entries.append((chain, None, _unavailable(chain, reason)))
             continue
-        df = cache.read_onchain_series("growthepie", chain.id, metric)
+        df = cache.read_onchain_series(src.source, chain.id, metric)
         raw = _series(df).dropna()
         if raw.empty:
-            entries.append((chain, None, _unavailable(chain, NO_ARCHIVE_REASON)))
+            entries.append((chain, None, _unavailable(chain, NO_ARCHIVE_REASON, src.source)))
             continue
+        provider = SOURCES[src.source]
         grid.update(d.date().isoformat() for d in raw.index)
         post = growth.post_launch(growth.to_daily(raw), chain.launch_date)
         fr = growth.detect_floor_ramp(post)
@@ -176,9 +174,10 @@ def build_growth_response(
             status=chain_status,
             history_start_date=obs_post.index[0].date().isoformat() if not obs_post.empty else None,
             series=GrowthSeries(
-                source="growthepie", method=METHODS[metric],
-                attribution=growthepie_adapter.ATTRIBUTION,
-                redistributable=growthepie_adapter.REDISTRIBUTABLE,
+                source=src.source, method=provider.methods[metric],
+                definition_note=provider.notes.get(metric),
+                attribution=provider.attribution,
+                redistributable=provider.redistributable,
                 max_gap_days=MAX_GAP_DAYS, last_as_of_utc=last_as_of,
                 y_cap=_round(spike_bounds.y_cap),
                 peak_value=_round(spike_bounds.peak_value),
@@ -196,7 +195,7 @@ def build_growth_response(
             cross_check=cc,
             chart_health=chart_health_for_status(
                 chain_status,
-                source="growthepie",
+                source=src.source,
                 as_of=chain_last_day,
                 fetched_at=last_as_of,
                 reason="stale-data" if chain_status == "stale" else None,
@@ -224,6 +223,7 @@ def build_growth_response(
 
     generated_utc = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     chain_items = [item for _, _, item in entries]
+    on_page = {item.series.source for item in chain_items if item.series is not None}
     if not chain_items or all(c.status == "unavailable" for c in chain_items):
         agg_status = "unavailable"
     elif any(c.status != "ok" for c in chain_items):
@@ -234,7 +234,7 @@ def build_growth_response(
         generated_utc=generated_utc,
         metric=metric,
         grid_dates=grid_dates,
-        attribution=growthepie_adapter.ATTRIBUTION,
+        attributions=[s.attribution for name, s in SOURCES.items() if name in on_page],
         params=GrowthParams(
             ema_span=growth.EMA_SPAN, ema_fast_span=growth.EMA_FAST_SPAN,
             window_days=growth.WINDOW_DAYS, recovery_pct=growth.RECOVERY_PCT,
@@ -250,7 +250,7 @@ def build_growth_response(
         ),
         chart_health=chart_health_for_status(
             agg_status,
-            source="growthepie",
+            source=", ".join(name for name in SOURCES if name in on_page) or None,
             as_of=grid_dates[-1] if grid_dates else None,
             fetched_at=generated_utc,
             dataset_id="onchain_growth",

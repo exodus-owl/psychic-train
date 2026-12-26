@@ -778,12 +778,14 @@ _ONCHAIN_SHAPES: dict[str, tuple[str, list[tuple[str, float, float]]]] = {
                                ("2026-09-26", 800_000, 800_000)]),
     # Short series, under the 194-day gate.
     "robinhood": ("2026-06-20", [("2026-06-30", 100, 100), ("2026-09-26", 1_000, 5_000)]),
+    # The chain with another provider (Coin Metrics).
+    "tron": ("2018-06-01", [("2018-06-24", 2_000, 2_000), ("2026-09-26", 3_000_000, 3_000_000)]),
 }
 # Hand-derived from the shapes above, then confirmed against the real
 # detector by api/tests/scripts/test_seed_onchain_fixture.py.
 _ONCHAIN_EXPECTED_STATES = {
     "ethereum": "neutral", "base": "floor", "arbitrum": "ramping",
-    "optimism": "floor", "polygon": "floor", "robinhood": "not-enough-history",
+    "optimism": "floor", "polygon": "floor", "robinhood": "not-enough-history", "tron": "floor",
 }
 
 
@@ -818,12 +820,14 @@ def build_onchain_fixture(seed_today: str = ONCHAIN_SEED_TODAY) -> dict:
             pts = [(d, spike_value if d == spike_date else v) for d, v in pts]
         stale = cid == ONCHAIN_STALE_CHAIN
         tx = [(d, v * ONCHAIN_TX_SCALE) for d, v in pts]
-        rows.append(("growthepie", cid, "active_addresses", pts, stale))
+        source = chains[cid].metric("active_addresses").source
+        rows.append((source, cid, "active_addresses", pts, stale))
         if cid != ONCHAIN_NO_TX_ARCHIVE:
-            rows.append(("growthepie", cid, "transactions", tx, stale))
+            rows.append((source, cid, "transactions", tx, stale))
         launch = chains[cid].launch_date
         facts_chains[cid] = {
             "label": chains[cid].label,
+            "source": source,
             "launch_date": launch,
             "first_date": pts[0][0],
             "points": len(pts),
@@ -858,8 +862,8 @@ def build_onchain_fixture(seed_today: str = ONCHAIN_SEED_TODAY) -> dict:
             "peak_value": ONCHAIN_SPIKE[2],
             "peak_value_tx": ONCHAIN_SPIKE[2] * ONCHAIN_TX_SCALE,
         },
-        "attribution": "Source: growthepie, https://www.growthepie.com.",
-        "attribution_url": "https://www.growthepie.com",
+        "attributions": ["Source: growthepie, https://www.growthepie.com.",
+                         "Source: Coin Metrics Community, https://coinmetrics.io/."],
     }
     return {"rows": rows, "facts": facts}
 

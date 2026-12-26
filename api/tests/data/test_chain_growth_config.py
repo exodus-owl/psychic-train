@@ -35,7 +35,8 @@ def test_shipped_config_loads_all_nine(caplog):
         "ethereum": "ethereum", "base": "base", "arbitrum": "arbitrum", "optimism": "optimism",
         "polygon": "polygon-pos", "robinhood": "robinhood"}
     assert by["robinhood"].launch_date == "2026-07-01" and by["robinhood"].limited_history is True
-    for cid in ("solana", "bnb", "tron"):
+    assert [by["tron"].metric(m) for m in cfg.METRICS] == [cfg.MetricSource(source="coinmetrics", source_key="trx")] * 2
+    for cid in ("solana", "bnb"):
         for m in cfg.METRICS:
             ms = by[cid].metric(m)
             assert ms.source == "none" and ms.unavailable_reason == "source-unavailable"
