@@ -13,6 +13,16 @@ function hang() {
   });
 }
 
+/** Fake timers that also drive `AbortSignal.timeout`, which runs on Node's own clock. */
+function fakeClock() {
+  vi.useFakeTimers();
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const c = new AbortController();
+    setTimeout(() => c.abort(new DOMException("The operation timed out.", "TimeoutError")), ms);
+    return c.signal;
+  });
+}
+
 async function caught(p: Promise<unknown>): Promise<unknown> {
   try {
     await p;
@@ -25,6 +35,7 @@ async function caught(p: Promise<unknown>): Promise<unknown> {
 describe("getJson typed errors (UI-55, D-P1-4, D-P1-5)", () => {
   afterEach(() => {
     fetchMock.mockReset();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -58,7 +69,7 @@ describe("getJson typed errors (UI-55, D-P1-4, D-P1-5)", () => {
   });
 
   it("the default time limit is still 10 s, and a timeout is kind timeout", async () => {
-    vi.useFakeTimers();
+    fakeClock();
     hang();
     const p = caught(getJson("/api/slow"));
     await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS - 1);
@@ -71,7 +82,7 @@ describe("getJson typed errors (UI-55, D-P1-4, D-P1-5)", () => {
   });
 
   it("takes a per-call time limit in the options form", async () => {
-    vi.useFakeTimers();
+    fakeClock();
     hang();
     const p = caught(getJson("/api/slow", { timeoutMs: 2000 }));
     await vi.advanceTimersByTimeAsync(2000);

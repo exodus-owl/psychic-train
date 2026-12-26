@@ -2,7 +2,7 @@ import { SOURCE_FACTS, BOARD_FACTS } from "@/lib/__tests__/comparison-facts";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { render } from "./comparison-fixture";
 import { StrictMode, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { BtcLegChart } from "@/components/screener/BtcLegChart";
 import { FreshnessStrip } from "@/components/screener/FreshnessStrip";
 import { LiveProvider } from "@/components/screener/LiveProvider";
@@ -19,8 +19,8 @@ const island = vi.hoisted(() => {
   type Mount = {
     target: HTMLElement;
     props: unknown;
-    update: ReturnType<typeof vi.fn>;
-    dispose: ReturnType<typeof vi.fn>;
+    update: Mock<(props: unknown) => void>;
+    dispose: Mock<() => void>;
   };
   const mounts: Mount[] = [];
   const mountSimpleLines = vi.fn((target: HTMLElement, props: unknown) => {
