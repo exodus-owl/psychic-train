@@ -45,7 +45,7 @@ future session to actually do that proof and root-cause it.
 
 ## Update (26-12-26, Step Q E-1 PR 2 & PR 3)
 
-- **Status:** Fixed and moved to GitHub Actions production-build CI in E-1 PR 3 (`retries: 0`, 30 s default per-test timeout, `TQ-2` retired). 3 consecutive green CI runs across 2 times of day (>= 1 crossing an hour boundary) are recorded in the E-1 PR 3 report (Q-G1 closed).
+- **Status:** Fixed and moved to GitHub Actions production-build CI in E-1 PR 3 (`retries: 0`, 30 s default per-test timeout, `TQ-2` retired). The Q-G1 3-run CI proof (3 consecutive green runs <= 15 min across 2 times of day, >= 1 crossing a full hour boundary) is required before merge; its run IDs, attempt numbers, timestamps, and durations are recorded in the PR #376 description.
 - **Fixes applied in E-1 PR 2 (#373) & PR 3 (`agy/step-q-e1-pr3-ci-playwright`):**
   - Froze server & seeder wall clock at `E2E_EPOCH` (`2026-11-27T17:30:00Z`) via `time-machine==3.6.0` in `comparison_e2e.py`, non-cycle `collector_status_e2e.py`, `pair_trading_seed/section.py`, and `pair_trading_seed/headlines.py`, plus `os.utime` mtime pinning (`test_e2e_determinism.py` 3/3 passed).
   - Replaced remaining wall-clock `Date.now()` / `new Date()` in `pair-trading-screen.spec.ts` and `pair-trading-timeline.spec.ts` with `resolveBrowserEpoch()`.
