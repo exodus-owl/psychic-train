@@ -12,6 +12,8 @@ metadata:
 
 # Orchestration Protocol
 
+**Scope (D-54):** these rules bind a PLANNER session, which dispatches work to others. They do not bind a DIRECT session (every session the owner opens, unless he asks it to dispatch) or a WORKER. One rule here binds every role: a build or merge never opens on a number of rounds, only on solved findings or on the owner accepting each open one by name.
+
 ## Delegation Context
 
 When spawning subagents, always include:
@@ -799,9 +801,9 @@ On receiving vc-validate-agent's V7 verdict, route mechanically:
 | Verdict received | Orchestrator action |
 |---|---|
 | `Gate: PASS` | Verify `grep -c 'Gate: PASS' <plan-file>` ≥ 1 → proceed toward EXECUTE (emit /goal block first). Append final TSV row (`loop_status: HALTED_SUCCESS`). |
-| `Gate: CONDITIONAL`, first pass (no cycle row in `results.tsv` beyond baseline, or no TSV yet) | NOT terminal — never route to EXECUTE. Run bookkeeping Step 0 if needed (create task-folder `results.tsv` with header + baseline). Spawn vc-plan-agent (PVL-supplement mode) passing the SUPPLEMENT REQUEST block. **`PHASE_COMPLETE: VALIDATE` MUST NOT be emitted here — a first-pass `Gate: CONDITIONAL` (or `Gate: BLOCKED`) is never terminal. `PHASE_COMPLETE: VALIDATE` is only valid after `Gate: PASS` or after explicit user/known-gap acceptance of a CONDITIONAL that has completed at least one supplement cycle.** |
+| `Gate: CONDITIONAL`, first pass (no cycle row in `results.tsv` beyond baseline, or no TSV yet) | NOT terminal — never route to EXECUTE. Run bookkeeping Step 0 if needed (create task-folder `results.tsv` with header + baseline). Spawn vc-plan-agent (PVL-supplement mode) passing the SUPPLEMENT REQUEST block. **`PHASE_COMPLETE: VALIDATE` MUST NOT be emitted here — a first-pass `Gate: CONDITIONAL` (or `Gate: BLOCKED`) is never terminal. `PHASE_COMPLETE: VALIDATE` is only valid after `Gate: PASS` or after the owner accepted each remaining gap by name (D-54).** |
 | `SUPPLEMENT_APPLIED: [plan path] — [N] gap(s) addressed` (from vc-plan-agent) | One PVL cycle completes: increment cycle counter; write `{plan-slug}-pvl-iteration-{NNN}_REPORT_{dd-mm-yy}.md`; append TSV row; re-spawn vc-validate-agent from V1 with the updated plan. |
-| `Gate: CONDITIONAL` after N≥1 cycles | Check plateau (3 cycles without gap-count improvement) and cap (10 cycles). Neither hit → run another supplement cycle. Plateau/cap hit → surface to user (non-/goal) or accept remaining gaps as known-gaps (/goal); only then is EXECUTE legal. |
+| `Gate: CONDITIONAL` after N≥1 cycles | Check plateau (3 cycles without gap-count improvement) and cap (10 cycles). Neither hit → run another supplement cycle. Plateau/cap hit → stop and surface the open gaps to the owner, also under /goal. EXECUTE is legal only after `Gate: PASS` or his acceptance of each gap by name (D-54). |
 | `Gate: BLOCKED` | §BLOCKED Escalation Path below — supplement cycles count toward the same 10-cycle cap. |
 | `VC-FEASIBILITY-PROBE-NEEDED` from Layer 2 (during V2 fan-out) | Wait for ALL Layer 2 agents to complete (or emit probe). Then: resolve cost-class gate (see §VC-FEASIBILITY-PROBE-NEEDED Signal Routing step 0). Spawn `vc-debugger` per probe. Await `VC-FEASIBILITY-VERDICT-READY` for each. Batch multiple probes: re-spawn `vc-validate-agent` ONCE from V1 with all `Prior Feasibility:` blocks. **No TSV row written. No PVL cycle counter incremented.** Validate-contract is NOT written during probe halt; "no contract + VC-FEASIBILITY-PROBE-NEEDED signal" IS the routing signal. |
 
@@ -816,9 +818,9 @@ On receiving `PHASE_COMPLETE: EXECUTE` (under /goal) or DONE/DONE_WITH_CONCERNS 
 | EXECUTE reports done — gates claimed green or not | ALWAYS spawn vc-tester for the EVL confirmation run: re-run the EXACT validate-contract gate commands. Execute-agent's internal iterate-until-green loop NEVER substitutes for this independent confirmation. Run bookkeeping Step 0 (ensure `results.tsv` baseline exists). |
 | vc-tester: all gates pass | Append TSV row (`HALTED_SUCCESS`); continue EVL Steps → EVL HANDOFF SUMMARY → vc-update-process-agent. |
 | vc-tester: ≥1 gate fails | One EVL cycle begins: increment cycle counter; **write `{plan-slug}-evl-iteration-{NNN}_REPORT_{dd-mm-yy}.md` FIRST — a TSV cycle row append is valid ONLY AFTER the matching iteration report file has been written (report first, TSV row second; a TSV row without its report is a bookkeeping violation)**; append TSV row; spawn vc-execute-agent (supplement mode) scoped to exactly the failing gate(s) — parallel fix agents when failing gates touch disjoint file groups; then re-spawn vc-tester to confirm. |
-| 10 cycles reached or plateau | Under /goal: accept as known-gap, record in the phase report's `## Test Infra Gaps Found`, continue. Interactive: surface to user. |
+| 10 cycles reached or plateau | Stop and surface the failing gates to the owner, also under /goal; record them in the phase report's `## Test Infra Gaps Found`. A failing gate is never accepted because the rounds ran out (D-54). |
 
-**Exception (D-53):** the session that builds a big upgrade step edits and tests inline, and a fresh session does the plan check and the EVL run instead of spawned agents (`process/context/planning/big-upgrade-map.md`, "How a step is built").
+**Exception (D-53, D-54):** a DIRECT session edits and tests inline, and a fresh session does the plan check and the EVL run instead of spawned agents (`process/context/planning/big-upgrade-map.md`, "How a step is built").
 
 **No inline execution (mechanical rule):** under `ENTER EXECUTE MODE` and throughout EVL, the orchestrator NEVER edits source files and NEVER runs validate-contract gate commands in its own shell. The gate run is valid ONLY when performed by a spawned vc-tester agent; the fix is valid ONLY when performed by a spawned vc-execute-agent. This holds regardless of change size — a one-line fix still requires the spawns. The trivial-fix inline path is VOID the moment a plan file with a validate-contract exists: "ENTER EXECUTE MODE for [plan]" ALWAYS means spawn vc-execute-agent with the plan path. An EXECUTE/EVL pass with zero Agent tool spawns is a protocol violation even if every gate ends green and all bookkeeping artifacts are correct — correct artifacts do not retroactively legitimize inline execution.
 
@@ -843,7 +845,7 @@ Under /goal: canonical detection trigger is the `PHASE_COMPLETE: EXECUTE — ...
 1. Run EVL Steps 1–6 in the main thread.
 2. At Step 6: write the EVL HANDOFF SUMMARY yaml block (6 fields: gates_green, known_gaps, follow_up_stubs, context_partial, preliminary_packet_path, closeout_classification).
 3. Route to vc-update-process-agent with the EVL HANDOFF SUMMARY block in the handoff prompt.
-4. Under /goal: all EVL steps are autonomous (no user gate) unless a EVL gate cannot be resolved after 10 execute-validate-fix loops — matching the behavior-reference Section 6 canonical cap. After 10 cycles: accept the gap as a known-gap, record in the phase report's ## Test Infra Gaps Found section, and continue.
+4. Under /goal: all EVL steps are autonomous (no user gate) unless a EVL gate cannot be resolved after 10 execute-validate-fix loops — matching the behavior-reference Section 6 canonical cap. After 10 cycles: stop, record the gap in the phase report's ## Test Infra Gaps Found section, and surface it to the owner (D-54).
 
 **Loop bookkeeping (vc-autoresearch):** the execute-validate-fix loop is run by the `vc-autoresearch` skill (`domain: tests`) as its shared bookkeeper — it owns the iteration counter, plateau/regression detection, the TSV log, and the 10-cycle cap. vc-tester owns which validate-contract gate commands to run; orchestrator owns routing. When multiple independent gates fail across non-overlapping file groups, the orchestrator spawns **multiple parallel execute-fix agents** (vc-execute-agent in supplement mode), one per failing gate / file group, partitioned so no two agents edit the same file; when failing gates share files or a single root cause, fall back to a single execute-fix agent. See `.claude/skills/vc-autoresearch/SKILL.md` §EVL Wiring. **The ORCHESTRATOR executes this bookkeeping itself at every cycle boundary — no agent runs it implicitly; per-event routing table: §PVL/EVL Loop Routing.**
 
@@ -886,8 +888,8 @@ For VPS host or per-instance Docker operations specifically, inspect `WorkerNode
 
 ## Intent Routing
 
-The orchestrator's full request-routing logic. CLAUDE.md `## Routing` is a terse pointer to this
-section; the authoritative detail lives here.
+The orchestrator's full request-routing logic, for PLANNER sessions. A DIRECT session needs no skill
+search for every request and no `[MODE:]` label (D-54).
 
 ### Auto-Detection Patterns (summary)
 

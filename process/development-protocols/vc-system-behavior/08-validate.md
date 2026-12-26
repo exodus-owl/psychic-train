@@ -309,9 +309,9 @@ The agent self-decides:
 
 ### 10-Cycle Cap
 
-10 CONDITIONAL cycles maximum. After 10 cycles without reaching PASS: accept remaining CONCERNs as known-gaps (write a backlog note for each), write the validate-contract with CONDITIONAL status listing all accepted CONCERNs, and proceed to EXECUTE.
+10 CONDITIONAL cycles maximum. After 10 cycles without reaching PASS: write the validate-contract with CONDITIONAL status listing every open CONCERN and stop. EXECUTE opens only when the owner accepts each one by name (D-54).
 
-Record in phase report: `Inner PVL CONDITIONAL cap reached at 10 cycles — [N] concerns accepted.`
+Record in phase report: `Inner PVL CONDITIONAL cap reached at 10 cycles — [N] concerns open, waiting for the owner.`
 
 ### BLOCKED Gap Class Rule (under /goal inner loop)
 

@@ -175,7 +175,7 @@ If either condition fails → create a follow-up plan stub instead.
 
 Exception: renaming import paths to match a new file location is always within scope, regardless of how many files reference it. This is mechanical repair, not scope expansion.
 
-**Cycle limit:** 10 execute-validate-fix loop iterations maximum. After 10 cycles on the same gate: create a follow-up plan stub, classify the gap, and accept it as a known-gap. Under /goal, no user approval is needed at the 10-cycle limit.
+**Cycle limit:** 10 execute-validate-fix loop iterations maximum. After 10 cycles on the same gate: create a follow-up plan stub, classify the gap, and stop for the owner, also under /goal (D-54).
 
 ### EVL Mode Selection
 
@@ -236,7 +236,7 @@ EVL Steps:
      b. Supplement is scoped to failing gate ONLY — no broader changes
      c. If root cause broader than gate → create follow-up plan stub instead
      d. Re-run failing test gate
-     e. Loop until green OR gap accepted as known-gap. Under /goal: the orchestrator auto-accepts after 10 cycles, records in phase report, and writes a backlog note. Outside /goal: requires user approval.
+     e. Loop until green OR gap accepted as known-gap. Only the owner accepts a known-gap, by name, also under /goal (D-54); record it in the phase report and write a backlog note.
 
   5. Classify plan for closeout. Use exactly one of:
      - "Ready for UPDATE PROCESS archival"

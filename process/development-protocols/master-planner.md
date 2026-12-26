@@ -36,7 +36,7 @@ These rules apply to a session in planner or orchestrator posture. They do not a
 - **Model policy (D-54).** The strongest available model for plans, plan checks, reviews, debugging and code; a lighter one only for searching, mechanical edits and formatting.
 - **/goal block** after every VALIDATE; PVL and EVL loop rules, intent routing and the QUICK FIX lane: `orchestration.md`.
 - **Only this session spawns and archives sessions** (`create_session`, `archive_session`, `send_message`, `list_sessions`, `list_events`, `set_session_tags`, `subscribe_pr_activity`, `get_session`, `interrupt_session`; GitHub merge tools). vc-* subagents do not see these tools. Names and behaviour are re-checked at Gate 2 step R4 (vii).
-- **One registry writer.** Only the Master Planner edits the registry and current-state.md.
+- **One registry writer.** In dispatched work only the Master Planner edits the registry and current-state.md, never a WORKER. A DIRECT session updates its own row and current-state.md in its build PR (`process/context/planning/big-upgrade-map.md`, "Every build PR").
 
 ## 3. Task lifecycle
 
