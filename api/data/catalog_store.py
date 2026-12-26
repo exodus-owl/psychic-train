@@ -681,7 +681,8 @@ def _checkpoint_and_backup(catalog: Path) -> list[str]:
     notes: list[str] = []
     db = sqlite3.connect(catalog, timeout=15)
     try:
-        if db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()[0]:
+        # The default mode never waits for the readers of other processes; the others would.
+        if db.execute("PRAGMA wal_checkpoint").fetchone()[0]:
             notes.append("checkpoint_busy")
         copy = sqlite3.connect(part)
         try:
@@ -691,7 +692,7 @@ def _checkpoint_and_backup(catalog: Path) -> list[str]:
             copy.close()
     finally:
         db.close()
-    os.replace(part, target)
+    cache._replace_atomic(part, target)
     for old in sorted(folder.glob("catalog-*.sqlite3"))[:-BACKUPS_KEPT]:
         try:
             old.unlink()
