@@ -35,6 +35,7 @@ E2E_EPOCH_DATE = "2026-11-27"
 # Every entry must exist in `app.openapi()` and state a non-empty reason; any new GET route without
 # path parameters is automatically tested unless explicitly listed here.
 EXCLUDED_GET_ROUTES: dict[str, str] = {
+    "/api/narrative/discovery/history": "requires exactly one of query parameters: symbol or category",
     "/api/narrative/discovery/price": "requires query parameter: symbol",
     "/api/pair-trading/evidence": "requires query parameters: long, short",
     "/api/pair-trading/export": "requires query parameter: view (returns binary zip)",
@@ -51,6 +52,8 @@ EXCLUDED_GET_ROUTES: dict[str, str] = {
     "/api/pair-trading/timeline/context": "requires query parameters: channels, tf, tile",
     "/api/pair-trading/timeline/events": "requires query parameter: ids",
     "/api/pair-trading/timeline/export": "returns binary zip download (non-JSON; zip headers embed timestamps)",
+    "/api/perp/markers": "requires query parameters: symbol, venue, series_id, rule",
+    "/api/perp/series": "requires query parameter: symbol",
     "/api/symbols/suggest": "requires query parameter: kind",
 }
 
