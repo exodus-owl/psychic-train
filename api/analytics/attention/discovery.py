@@ -772,11 +772,12 @@ def _empty(window, as_of, cats_asof, status, reason, usize=0, esize=0, cats=None
 
 def series_names(cfg: dict) -> set[str]:
     """Stores read for scoring: the `source_impl` stores of every source weighted > 0 in the current or any older
-    weights version, plus the exchange members and the fallback."""
+    weights version, plus the exchange members this config weighs and the fallback."""
     versions = [cfg, *cfg.get("weights_history", [])]
     weighted = {s for v in versions for s, w in v["source_weights"].items() if w > 0 and s != SLOT}
     impls = source_impls(cfg)
-    return {m for s in weighted for m in impls[s]} | set(EXCHANGE_SERIES.values()) | {FALLBACK_SERIES}
+    members = {REPLAY_EXCHANGE_SERIES[m] for m in cfg["exchange_sub_weights"]}
+    return {m for s in weighted for m in impls[s]} | members | {FALLBACK_SERIES}
 
 
 def _onboarding_view(use_ledger: bool, owner_rules: dict | None = None) -> tuple[dict | None, str, int, int, int]:
