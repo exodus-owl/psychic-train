@@ -274,7 +274,7 @@ def _layer(func: tuple[str, int, str]) -> str:
         return "duckdb"
     if "/pandas/" in p or "/numpy/" in p or "pandas." in name or "numpy." in name:
         return "pandas-numpy"
-    if p.endswith(("json/decoder.py", "json/__init__.py")) or "_json." in name or "orjson" in name \
+    if p.endswith(("json/decoder.py", "json/__init__.py")) or "_json." in name \
             or name == "<method 'decode' of 'bytes' objects>":
         return "decode"
     if p == "~" and any(k in name for k in ("io.open", "posix.stat", "nt.stat", "scandir", "listdir",

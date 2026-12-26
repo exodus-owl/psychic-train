@@ -1,6 +1,6 @@
 """Timetable v2 Slice 1a wire layer (TT-4 detail half, T1a-10, T1a-11, T1a-16, T1a-17, T1a-20): event detail
 from the store equals the v1 `compose` content field by field and is strict JSON; per-request projection changes only
-the query-dependent columns; the `orjson` bytes decode equal to Pydantic's dump of the same model; `/timeline/events`
+the query-dependent columns; the wire bytes decode equal to Pydantic's dump of the same model; `/timeline/events`
 dedupes in order, names missing ids and honours `asof`; no banned encoder in the timeline modules."""
 from __future__ import annotations
 
@@ -197,7 +197,7 @@ def test_stub_sizes_follow_asof(world):
 
 # --- T1a-17: encoder equivalence ----------------------------------------------------------------------------------
 
-def test_orjson_bytes_decode_equal_to_the_pydantic_dump_of_the_same_model(world):
+def test_wire_bytes_decode_equal_to_the_pydantic_dump_of_the_same_model(world):
     m = world
     cases = [
         (TimelineResponseV2, wire.timeline_payload(m.current, m.status, _params(long="pepe", short="shiba-inu"), NOW)),
@@ -220,6 +220,23 @@ def test_the_encoder_refuses_unknown_types():
     with pytest.raises(TypeError):
         wire.encode({"x": np.array([object()], dtype=object)})
     assert wire.encode({"x": np.array([1.0, np.nan])}) == b'{"x":[1.0,null]}'
+
+
+def test_the_encoder_refuses_columns_whose_text_would_be_a_guess():
+    # float32 would print its float64 expansion; dates and strings have no agreed wire form as a column.
+    for bad in (np.array([0.1], dtype=np.float32), np.float32(0.1), np.array(["2026-12-26"], dtype="datetime64[D]"),
+                np.array(["a"]), np.array([1], dtype=object)):
+        with pytest.raises(TypeError):
+            wire.encode({"x": bad})
+
+
+def test_the_encoder_keeps_the_wire_form():
+    """Compact, UTF-8 unescaped, whole floats with `.0`, integer keys as text, NaN and infinities as null."""
+    doc = {"i": np.array([1, -2], dtype=np.int64), "u": np.array([7], dtype=np.uint8), "b": np.array([True, False]),
+           "f": [100.0, 0.1, 1e16, 1e-7, -0.0, float("nan"), float("inf")], "s": "é\"\\\n\u2028<",
+           "k": {1: None}, "n": np.int64(5), "e": np.array([], dtype=np.int64), "nest": [[[1], []], [[]]]}
+    assert wire.encode(doc) == ('{"i":[1,-2],"u":[7],"b":[true,false],"f":[100.0,0.1,1e+16,1e-7,-0.0,null,null],'
+                                '"s":"é\\"\\\\\\n\u2028<","k":{"1":null},"n":5,"e":[],"nest":[[[1],[]],[[]]]}').encode()
 
 
 def test_no_banned_encoder_in_the_timeline_modules():

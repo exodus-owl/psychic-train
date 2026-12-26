@@ -1,6 +1,6 @@
 """Timetable v2 Slice 1a wire layer (slice spec 4.8, 4.9): the per-request projection of the stub columns, the v1
 rows and coverage notes without their events, event detail assembled from the pre-encoded segments, and the
-`orjson` encoder. Everything reads one pinned `IndexSnapshot` and the `StatusOverlay`; nothing reads a file, parses
+`wire_json` encoder. Everything reads one pinned `IndexSnapshot` and the `StatusOverlay`; nothing reads a file, parses
 JSON or builds a model per event.
 """
 from __future__ import annotations
@@ -13,7 +13,6 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import numpy as np
-import orjson
 
 from api.analytics.chart_health import chart_health_for_status
 from api.analytics.pair_trading import (governance, headlines, timeline_footprint, timeline_select, timeline_study,
@@ -22,26 +21,17 @@ from api.analytics.pair_trading import timeline as v1
 from api.analytics.pair_trading.screen import narrative_filter
 from api.analytics.pair_trading.timeline_index import (INT64_MAX, KINDS, PRECS, UKIND, IndexSnapshot, StatusOverlay,
                                                        iso_ms)
+from api.analytics.pair_trading.wire_json import dumps as encode
 from api.data.pair_trading import headline_store, sources
 from api.models.pair_trading.headlines import CoverageGap, LaneCoverage
 from api.models.pair_trading.timeline import EVENT_KINDS, FAMILY_KINDS, LANE_KINDS, KindCoverage, STUB_FLAGS
 
-OPTIONS = orjson.OPT_SERIALIZE_NUMPY | orjson.OPT_NON_STR_KEYS
 BAR_MS = {"1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}
 _ITEMS = "\x00ITEMS\x00"
-_ITEMS_JSON = orjson.dumps(_ITEMS)
+_ITEMS_JSON = encode(_ITEMS)
 _KIND = {k: i for i, k in enumerate(KINDS)}
 _UNLOCK = _KIND["unlock"]
 MARKET_PREFIX = "market-wide:"
-
-
-def _refuse(obj):
-    raise TypeError(f"timeline wire: refusing to encode {type(obj).__name__}")
-
-
-def encode(payload) -> bytes:
-    """`orjson` with NumPy columns and integer dictionary keys; any type it does not know raises (4.9)."""
-    return orjson.dumps(payload, option=OPTIONS, default=_refuse)
 
 
 def _iso(t: datetime) -> str:
@@ -539,8 +529,8 @@ def _item_at(snap: IndexSnapshot, rows: tuple[int, ...], k: int | None, asof_ms:
     size = timeline_supply.sourced(snap.supply_archive, snap.supply.get(coin), part.amount[i], at, live=live)
     ends, days = snap.recorded[coin]
     j = len(days) - 1 if live else int(np.searchsorted(ends, asof_ms, "right")) - 1
-    return (segs[0] + orjson.dumps(size) + segs[1] + days[j].encode() + segs[2]
-            + orjson.dumps(timeline_supply.draw_scale(size)) + segs[3] + tail)
+    return (segs[0] + encode(size) + segs[1] + days[j].encode() + segs[2]
+            + encode(timeline_supply.draw_scale(size)) + segs[3] + tail)
 
 
 def events_payload(snap: IndexSnapshot, status: StatusOverlay | None, ids: list[str], asof: str | None,
