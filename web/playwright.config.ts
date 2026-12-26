@@ -43,6 +43,9 @@ export default defineConfig({
   retries: 0,
   fullyParallel: false,
   workers: 1,
+  // 60 s per-test timeout (up from 30 s default) so cold `next dev` route
+  // compilation on Windows does not abort a test mid-navigation; retries stay 0.
+  timeout: 60_000,
   // 15 s, not the 5 s default: the screener board takes 2-5 s on a cold local
   // backend and flaked at 5 s both here and at the pre-feature commit 35e646f
   // (pair-screener RFC-005 report). Assertion logic is unchanged.

@@ -458,7 +458,7 @@
       <Svg>
         <defs>
           <clipPath id={clipId}>
-            <rect width={plotWidth} height={plotHeight} />
+            <rect width={Math.max(0, plotWidth)} height={Math.max(0, plotHeight)} />
           </clipPath>
         </defs>
         <Axis

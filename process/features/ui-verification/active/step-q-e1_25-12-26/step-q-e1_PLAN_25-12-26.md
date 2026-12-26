@@ -214,9 +214,9 @@ PR 1 appends **D-50** and **D-51** **word for word** from `origin/claude/quant-s
 3. **Root-cause and fix flaky browser tests (`F19` / `QD-5`):**
    - Reproduce and root-cause `web/e2e/screener.spec.ts:103` ("weekly bars are Monday 00:00 UTC") and any other test that fails across repeated full runs (including Conditions tab hour-boundary issues resolved by `time-machine`).
    - Fix root causes without weakening assertions or changing `retries: 0`.
-   - Update `process/general-plans/backlog/screener-weekly-bars-flake_NOTE_28-09-26.md` with the root cause and fix commit.
-   - **PR 2 dev-stack proof:** three consecutive full browser runs (`COMPARISON_E2E=1`, `D18_E2E=1`, `B2_E2E=1`) with 0 failures and 0 skips, executed at two different times of day, with at least one run crossing a full hour boundary.
-   - Update `process/context/current-state.md` and `process/MASTER-PLAN.md` (row P18).
+   - Update `process/general-plans/backlog/screener-weekly-bars-flake_NOTE_28-09-26.md` with the root cause, fixes, and `"flake fixes: not yet proven by full runs"` (until PR 3 merges).
+   - **Plan change (owner 26-12-26):** The three consecutive full browser runs (`COMPARISON_E2E=1`, `D18_E2E=1`, `B2_E2E=1`) move from PR 2 to **PR 3** and run on GitHub CI, never on the owner's 8 GB PC. Local proof for PR 2 is sequential, 1 worker, `-n 0`: `test_e2e_determinism.py` + changed API tests, `e2e-inventory-guard`, `screener.spec.ts` × 5, and each spec where `test.skip` was removed once.
+   - Update `process/context/current-state.md` (with `"flake fixes: not yet proven by full runs"`) and `process/MASTER-PLAN.md` (row P18).
 
 ---
 
@@ -249,7 +249,7 @@ PR 1 appends **D-50** and **D-51** **word for word** from `origin/claude/quant-s
        1. `D18_E2E=1 E2E_PREBUILT=1 E2E_API_PORT=8003 pnpm --filter web test:e2e e2e/daily-data-gap.spec.ts`
        2. `B2_E2E=1 E2E_PREBUILT=1 E2E_API_PORT=8003 pnpm --filter web test:e2e e2e/collector-status.spec.ts`
    - Update the top comment block of `.github/workflows/ci.yml` to remove the outdated "Deliberately NOT here: Playwright E2E" note.
-   - **Q-G1 production-build CI proof:** Run **three consecutive green CI runs** of the full workflow (all `e2e` shards + `e2e-isolated` + `api` + `web`) on the **exact PR 3 head SHA** (re-running the workflow), each run **<= 15 minutes**, and record all three GitHub Actions run IDs and durations in the PR 3 report.
+   - **Q-G1 production-build CI proof (updated by owner 26-12-26):** Run **three consecutive green CI runs** of the full workflow (all `e2e` shards + `e2e-isolated` + `api` + `web`) on the **exact PR 3 head SHA** (re-running the workflow), each run **<= 15 minutes**, covering **two different times of day** with **at least one run crossing a full hour boundary**. If any run surfaces a flaky test, fix its root cause in PR 3 before merge; keep `retries: 0`. Record all three GitHub Actions run IDs, timestamps, and durations in the PR 3 report.
 3. **CI workflow guard (`E-1 #7`):**
    - Add `api/tests/tooling_guards/test_ci_workflow_guard.py`:
      - Parses `.github/workflows/ci.yml` and enforces `REQUIRED_JOBS` / `REQUIRED_STEPS` (extensible by Step C):
@@ -356,8 +356,9 @@ Every row below maps a spec requirement to its PR, the exact test/command that p
    ```bash
    COMPARISON_E2E=1 pnpm --filter web test:e2e e2e/pair-trading-pair.spec.ts e2e/pair-trading-screen.spec.ts e2e/pair-trading-section.spec.ts e2e/pair-trading-supply.spec.ts
    ```
-4. **Flake & hour-boundary 3-run proof:**
-   - Three consecutive full E2E runs (`COMPARISON_E2E=1`, `D18_E2E=1`, `B2_E2E=1`) with 0 failures and 0 skips across two times of day (at least one crossing an hour boundary), logged in the PR 2 report.
+4. **Local proof (owner 26-12-26 plan change; 1 worker, `-n 0`, sequential):**
+   - `test_e2e_determinism.py` + `test_coingecko_e2e_codec.py`, `e2e-inventory-guard`, `screener.spec.ts` × 5, and each spec where `test.skip` was removed once (`pair-trading-pair`, `pair-trading-screen`, `pair-trading-section`, `pair-trading-supply`).
+   - Full 3-run proof moves to PR 3 on GitHub CI (2 times of day, >= 1 crossing an hour boundary, `retries: 0`); until PR 3 merges, `screener-weekly-bars-flake_NOTE_28-09-26.md` and `current-state.md` carry `"flake fixes: not yet proven by full runs"`.
    - `process/context/retirement-ledger.md` marks `TQ-0` retired and records `TQ-1`.
    - CI green on PR 2 head SHA.
 
@@ -369,5 +370,5 @@ Every row below maps a spec requirement to its PR, the exact test/command that p
    pnpm --filter web exec tsc --noEmit
    pnpm --filter web build
    ```
-2. **Q-G1 production-build CI 3-run proof:**
-   - Three consecutive green GitHub Actions CI runs (`api`, `web`, `e2e-build`, all `e2e` shards, `e2e-isolated`) on the **exact PR 3 head SHA**, each run **<= 15 minutes**, with all three run IDs and durations recorded in the PR 3 report.
+2. **Q-G1 production-build CI 3-run proof (updated by owner 26-12-26):**
+   - Three consecutive green GitHub Actions CI runs (`api`, `web`, `e2e-build`, all `e2e` shards, `e2e-isolated`) on the **exact PR 3 head SHA**, each run **<= 15 minutes**, covering **two different times of day** with **at least one run crossing a full hour boundary** (`retries: 0`; any flaky test surfaced must be root-caused and fixed in PR 3 before merge). Record all three run IDs, timestamps, and durations in the PR 3 report.

@@ -173,13 +173,22 @@ test("thin prices draw while indicator warmup remains unavailable, never a zero 
 //    will change that, and this spec should change with it. A test that
 //    changes when behaviour changes is doing its job.
 // ---------------------------------------------------------------------------
-test("a failing API surfaces an error, not a blank page", async ({ page }) => {
-  await page.route("**/api/screener/board**", (route) => route.abort("failed"));
-  await page.goto("/screener");
+test.describe("failing API degradation", () => {
+  test.use({
+    allowExpectedErrors: {
+      console: [/ERR_FAILED|Failed to load resource/],
+      reason: "failing API test intentionally aborts /api/screener/board",
+    },
+  });
 
-  await expect(page.getByTestId("board-error")).toBeVisible();
-  // The page itself must survive — the heading is still there.
-  await expect(page.getByRole("heading", { name: "Screener" })).toBeVisible();
+  test("a failing API surfaces an error, not a blank page", async ({ page }) => {
+    await page.route("**/api/screener/board**", (route) => route.abort("failed"));
+    await page.goto("/screener");
+
+    await expect(page.getByTestId("board-error")).toBeVisible();
+    // The page itself must survive — the heading is still there.
+    await expect(page.getByRole("heading", { name: "Screener" })).toBeVisible();
+  });
 });
 
 // ---------------------------------------------------------------------------

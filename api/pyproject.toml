@@ -26,6 +26,7 @@ dev = [
     "pytest>=8.3",
     "hypothesis==6.173.2",
     "pytest-xdist==3.8.0",
+    "time-machine==3.6.0",
 ]
 # W8d2 (SPEC rules 17-20, AC41, AC53): the X reader. Never installed by default or in CI; the owner's 24/7 host
 # installs it with `uv sync --project api --frozen --group xreader`. twscrape is pinned by its full commit (the

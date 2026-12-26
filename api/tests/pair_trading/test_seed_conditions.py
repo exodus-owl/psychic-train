@@ -43,7 +43,9 @@ def _seed_all(tmp_path_factory, name: str, on_windows: bool):
     facts["pair"] = pair_seed.seed(today, facts)
     facts["supply"] = supply_seed.seed(today, facts)
     if not on_windows:
-        mp.setattr(coingecko_store, "DEFAULT_CODEC", _NoDpapi())
+        mp.setattr(coingecko_store, "DEFAULT_CODEC", None)
+        mp.setattr(coingecko_store.DpapiCodec, "encode", lambda self, data: (_ for _ in ()).throw(OSError("DPAPI is not available")))
+        mp.setattr(coingecko_store.DpapiCodec, "decode", lambda self, data: (_ for _ in ()).throw(OSError("DPAPI is not available")))
     mp.setattr(conditions_seed, "ON_WINDOWS", on_windows)
     facts["conditions"] = conditions_seed.seed(today, facts)
     facts["root"] = root

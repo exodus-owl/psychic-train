@@ -13,6 +13,14 @@ import socket
 import sys
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
+import time_machine
+
+E2E_EPOCH = "2026-11-27T17:30:00Z"
+
+
+def _epoch_dt() -> datetime:
+    raw = os.environ.get("E2E_EPOCH") or E2E_EPOCH
+    return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(UTC)
 
 LABELS = ("legacy", "unknown", "healthy", "quarantined", "blocked")
 SECRET = "B2_SYNTHETIC_SECRET_NEVER_PUBLIC"
@@ -63,6 +71,11 @@ def seed() -> None:
     if os.environ.get(CYCLE_ENV):
         seed_cycle(directory, Path(os.environ[CYCLE_ENV]))
         return
+    with time_machine.travel(_epoch_dt(), tick=False):
+        _seed_b2(directory, web_queries, x_pool)
+
+
+def _seed_b2(directory: Path, web_queries, x_pool) -> None:
     private = directory / "collector-private"
     private.mkdir(parents=True, exist_ok=True)
     now = datetime.now(UTC)
@@ -227,7 +240,7 @@ def install_private_read_guard(directory: Path) -> None:
 
 
 
-def serve() -> None:
+def prepare_server():
     from api.analytics.attention import discovery
     from api.data.attention import web_queries
     directory = root()
@@ -264,9 +277,24 @@ def serve() -> None:
 
     socket.getaddrinfo = resolve_loopback
     socket.socket.connect_ex = connect_ex_loopback
-    import uvicorn
-    from api.main import app
-    uvicorn.run(app, host="127.0.0.1", port=int(os.environ["E2E_API_PORT"]))
+    if os.environ.get(CYCLE_ENV):
+        return None
+    import shutil
+    shutil.disk_usage = lambda _p: shutil._ntuple_diskusage(100 * 1024**3, 40 * 1024**3, 60 * 1024**3)
+    traveler = time_machine.travel(_epoch_dt(), tick=False)
+    traveler.start()
+    return traveler
+
+
+def serve() -> None:
+    traveler = prepare_server()
+    try:
+        import uvicorn
+        from api.main import app
+        uvicorn.run(app, host="127.0.0.1", port=int(os.environ["E2E_API_PORT"]))
+    finally:
+        if traveler is not None:
+            traveler.stop()
 
 
 if __name__ == "__main__":

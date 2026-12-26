@@ -225,12 +225,12 @@ def inventory(responses: dict[str, object]) -> dict:
 
 
 def _coingecko_skipped(facts: dict) -> bool:
-    """Off Windows (no DPAPI) the earlier seeds skip every encrypted CoinGecko copy, never writing it in clear text
-    (pair and conditions report `coingecko_seeded`, supply follows its `ON_WINDOWS`); those rows then serve no value
-    by design."""
-    from api.scripts.pair_trading_seed import supply
-    return (not supply.ON_WINDOWS
-            or any((facts.get(k) or {}).get("coingecko_seeded") is False for k in ("pair", "conditions")))
+    """When neither DPAPI nor a test codec is available, earlier seeds skip encrypted CoinGecko copies and record
+    `supply_seeded=False` / `coingecko_seeded=False`."""
+    return (
+        (facts.get("supply") or {}).get("supply_seeded") is False
+        or any((facts.get(k) or {}).get("coingecko_seeded") is False for k in ("pair", "conditions"))
+    )
 
 
 def seed(today, facts: dict) -> dict:
@@ -389,6 +389,15 @@ def main(argv: list[str] | None = None) -> int:
     if not os.environ.get("SCREENER_CACHE_ROOT"):
         raise SystemExit("REFUSING: SCREENER_CACHE_ROOT is not set.")
     now = datetime.now(timezone.utc)
+    if os.environ.get("COMPARISON_E2E") == "1":
+        clock_file = Path(os.environ["SCREENER_CACHE_ROOT"]) / "clock.json"
+        epoch_raw = (
+            json.loads(clock_file.read_text(encoding="utf-8")).get("epoch")
+            if clock_file.exists()
+            else os.environ.get("E2E_EPOCH")
+        )
+        if epoch_raw:
+            now = datetime.fromisoformat(epoch_raw.replace("Z", "+00:00")).astimezone(timezone.utc)
     try:
         if args.fail:
             print(json.dumps(fail_source(args.fail, since=now - timedelta(hours=1))))

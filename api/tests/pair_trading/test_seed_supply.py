@@ -35,7 +35,7 @@ def _seed_all(tmp_path_factory, name: str, codec, on_windows: bool):
     mp.setenv(identity.ENV, str(root / "identity.json"))
     mp.setenv(sources.ENV, str(root / "sources.json"))
     mp.setattr(budget, "SHARES_PATH", budget.DEFAULT_SHARES_PATH)
-    mp.setattr(coingecko_store, "DEFAULT_CODEC", codec)
+    mp.setattr(coingecko_store, "DEFAULT_CODEC", FakeCodec())
     mp.setattr(supply_seed, "ON_WINDOWS", on_windows)
     screen.clear_cache()
     today = datetime.now(timezone.utc).date()
@@ -43,6 +43,12 @@ def _seed_all(tmp_path_factory, name: str, codec, on_windows: bool):
     facts["collection"] = collection.seed(today)
     facts["screen"] = screen_seed.seed(today, facts)
     facts["pair"] = pair_seed.seed(today, facts)
+    if codec is None:
+        mp.setattr(coingecko_store, "DEFAULT_CODEC", None)
+        mp.setattr(coingecko_store.DpapiCodec, "encode", lambda self, data: (_ for _ in ()).throw(OSError("DPAPI is not available")))
+        mp.setattr(coingecko_store.DpapiCodec, "decode", lambda self, data: (_ for _ in ()).throw(OSError("DPAPI is not available")))
+    else:
+        mp.setattr(coingecko_store, "DEFAULT_CODEC", codec)
     facts["supply"] = supply_seed.seed(today, facts)
     facts["root"] = root
     return facts, mp
@@ -89,7 +95,7 @@ def test_check_names_a_removed_state(seeded_facts, path, value, name):
 def test_off_windows_without_dpapi_the_supply_day_is_skipped_and_check_passes(tmp_path_factory):
     """CI (Linux): the DPAPI codec raises; no CoinGecko value is written in clear text and the curated, revision and
     gap states still come out."""
-    facts, mp = _seed_all(tmp_path_factory, "seed-supply-nodpapi", _NoDpapi(), False)
+    facts, mp = _seed_all(tmp_path_factory, "seed-supply-nodpapi", None, False)
     try:
         f = facts["supply"]
         assert f["supply_seeded"] is False and supply_seed.check(f) == []
@@ -124,7 +130,7 @@ def test_check_names_a_removed_evidence_state(seeded_facts, path, value, name):
 
 
 def test_off_windows_no_treasury_file_and_the_treasury_reads_not_collected_yet(tmp_path_factory):
-    facts, mp = _seed_all(tmp_path_factory, "seed-supply-nodpapi-2b", _NoDpapi(), False)
+    facts, mp = _seed_all(tmp_path_factory, "seed-supply-nodpapi-2b", None, False)
     try:
         f = facts["supply"]
         assert f["treasury_seeded"] is False and supply_seed.check(f) == []

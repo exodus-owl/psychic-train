@@ -229,7 +229,7 @@ def seed(today: date, facts: dict) -> dict:
                                  for sym, (c, m) in SUPPLY_ROWS.items()])
         supply_seeded = True
     except OSError:
-        if ON_WINDOWS:
+        if ON_WINDOWS or coingecko_store.DEFAULT_CODEC is not None:
             raise
         supply_seeded = False
     fil_bars = _daily(cid("FIL"), "FIL", "USDT", today, now)
@@ -280,7 +280,7 @@ def _evidence_sources(today: date, now: datetime, cid) -> bool:
             for sym, ok, rate, cap in (("FIL", True, "0.0000045630000000", "20000"),
                                        ("SUI", False, "0.0000061200000000", "50000"))]
     supply_store.append_sample("bybit-margin", today, {"rows": rows, "not_covered": [cid("QNT")]}, fetched_at=now)
-    if not ON_WINDOWS:                                  # never in clear text: the treasury reads not-collected-yet
+    if not ON_WINDOWS and coingecko_store.DEFAULT_CODEC is None:
         return False
     coingecko_store.replace_newest(tr.SOURCE_ID, "bitcoin__companies", {
         "coin_id": "bitcoin", "entity": "companies", "covered": True, "total_holdings": 1000000.5,
