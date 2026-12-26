@@ -50,6 +50,7 @@ SHRUNK_ROWS = 3
 SHRUNK_SHARE = 0.01
 READER_WAIT_S = 5.0
 MAINTENANCE_WAIT_S = 30.0
+BACKUPS_KEPT = 14
 
 _DDL = {
     **{t: "series_id VARCHAR NOT NULL, event_ts_utc TIMESTAMPTZ NOT NULL, knowledge_ts_utc TIMESTAMPTZ NOT NULL, "
@@ -481,6 +482,8 @@ def append_batch(
     full_history: bool = False,
     series_classes: Mapping[str, str] | None = None,
     series_meta: Mapping[str, Mapping[str, Any]] | None = None,
+    first_live: Mapping[str, pd.Timestamp] | None = None,
+    gaps: Iterable[tuple[str, pd.Timestamp, pd.Timestamp, str]] = (),
 ) -> RunResult:
     """Write one ingest run in one transaction and return what happened.
 
@@ -489,6 +492,8 @@ def append_batch(
     `provider` and `payload_sha256` are used when given and all of it is kept in `ingest_runs`. `full_history` says the
     rows are everything the provider still has for these series, so a missing date is a withdrawal. `series_classes`
     maps a field to its audit class, `series_meta` a new series to its `unit`, `display_name` and `copyrighted`.
+    `first_live` names the first live event of a series whose source says so itself; without it the first new `ok` row
+    counts. `gaps` are `(series_id, start, end, reason)`, stored once per series and start.
     """
     df = _checked(table_class, rows, knowledge_ts_utc)
     if full_history and table_class == "bitemporal_alfred":
@@ -536,6 +541,11 @@ def append_batch(
             con.execute(f"CREATE TEMP TABLE _new AS SELECT *, NULL::TIMESTAMPTZ AS k FROM ({_NEW_FORWARD})")
         inserted, withdrawn = con.execute(
             "SELECT count(*), count(*) FILTER (quality_flag = 'absent') FROM _new").fetchall()[0]
+        gap_rows = pd.DataFrame(list(gaps), columns=["series_id", "gap_start_utc", "gap_end_utc", "reason"])
+        if len(gap_rows):
+            _frame(con, "_gaps", gap_rows)
+        if first_live:
+            _frame(con, "_live", pd.DataFrame({"series_id": list(first_live), "first_ts": list(first_live.values())}))
         with _transaction(con):
             run_seq = con.execute("SELECT coalesce(max(run_seq), 0) + 1 FROM lake.ingest_runs").fetchall()[0][0]
             _register(con, ids, table_class, dataset_id, run_seq, series_meta or {})
@@ -546,6 +556,12 @@ def append_batch(
                     f"""INSERT INTO lake.{table} SELECT series_id, event_ts_utc,
                         coalesce(k, greatest(TIMESTAMPTZ '{at}', prev_k + INTERVAL 1 MICROSECOND), TIMESTAMPTZ '{at}'),
                         value, quality_flag, ? FROM _new ORDER BY series_id, event_ts_utc""", [version])
+            if len(gap_rows):
+                con.execute("INSERT INTO lake.series_gaps SELECT series_id, gap_start_utc, gap_end_utc, ?, reason FROM _gaps "
+                            "ANTI JOIN lake.series_gaps USING (series_id, gap_start_utc)", [run_seq])
+            if first_live:
+                con.execute("INSERT INTO lake.first_live_mirror SELECT series_id, first_ts, ? FROM _live "
+                            "WHERE series_id NOT IN (SELECT series_id FROM lake.first_live_mirror)", [run_seq])
             if table_class == "raw_exchange":
                 # Only a good live bar starts the mirror: a flagged or missing row can also come from a backfill.
                 con.execute(
@@ -617,6 +633,77 @@ def _insert_run(con: duckdb.DuckDBPyConnection, r: RunResult, started: pd.Timest
          json.dumps(meta, default=str, sort_keys=True)])
 
 
+# --- maintenance ------------------------------------------------------------------------------------------------------
+
+_UPKEEP = (
+    ("merge", "CALL ducklake_merge_adjacent_files('lake')"),
+    ("expire", "CALL ducklake_expire_snapshots('lake', older_than => now() - INTERVAL 30 DAY)"),
+    ("cleanup", "CALL ducklake_cleanup_old_files('lake', older_than => now() - INTERVAL {keep_days} DAY)"),
+    ("orphans", "CALL ducklake_delete_orphaned_files('lake', older_than => now() - INTERVAL {keep_days} DAY)"),
+)
+
+
+def maintain(*, keep_days: int = 7) -> tuple[str, ...]:
+    """Merge small files, drop files no snapshot needs, checkpoint and back up the catalog. Changes files, never rows.
+
+    Returns what did not work; each of those is tried again at the next run. A file another program holds open is one.
+    """
+    notes: list[str] = []
+    catalog = lake_root() / "catalog.sqlite3"
+    if not catalog.is_file():
+        raise LakeUnavailable("lake_missing")
+    with writer_lock():
+        with _LAKE_GATE.shared():
+            con = _open(threads=1, memory_limit="512MB")
+            try:
+                _attach(con, read_only=False)
+                for name, sql in _UPKEEP:
+                    try:
+                        con.execute(sql.format(keep_days=int(keep_days))).df()
+                    except (duckdb.Error, OSError) as e:
+                        notes.append(f"{name}:{type(e).__name__}")
+            finally:
+                con.close()
+        try:
+            with _LAKE_GATE.exclusive():
+                notes += _checkpoint_and_backup(catalog)
+        except LakeBusy as e:
+            notes.append(str(e))
+    return tuple(notes)
+
+
+def _checkpoint_and_backup(catalog: Path) -> list[str]:
+    folder = cache.data_root() / "backups" / "lake"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"catalog-{_now():%Y%m%d}.sqlite3"
+    part = target.with_suffix(".part")
+    part.unlink(missing_ok=True)
+    notes: list[str] = []
+    db = sqlite3.connect(catalog, timeout=15)
+    try:
+        if db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()[0]:
+            notes.append("checkpoint_busy")
+        copy = sqlite3.connect(part)
+        try:
+            db.backup(copy)
+            copy.execute("PRAGMA journal_mode=DELETE")                  # one file, no -wal beside it
+        finally:
+            copy.close()
+    finally:
+        db.close()
+    os.replace(part, target)
+    for old in sorted(folder.glob("catalog-*.sqlite3"))[:-BACKUPS_KEPT]:
+        try:
+            old.unlink()
+        except PermissionError:
+            notes.append("backup_in_use")
+    return notes
+
+
+def lake_bytes() -> int:
+    return sum(p.stat().st_size for p in lake_root().rglob("*") if p.is_file())
+
+
 # --- reading ----------------------------------------------------------------------------------------------------------
 
 def _instant(t: Any, name: str) -> pd.Timestamp:
@@ -680,6 +767,24 @@ def as_of(series_ids: Iterable[str], t0: Any, *, ingest_cutoff: int | None = Non
 def latest(series_ids: Iterable[str]) -> pd.DataFrame:
     """The newest stored value of every key, for diagnostics. Not causal: never an input of a calculation."""
     return _read(series_ids, "TRUE", [])
+
+
+def series_state(dataset_id: str) -> pd.DataFrame:
+    """Per series of a dataset, indexed by `series_id`: newest event and its flag, and where its live rows start.
+
+    For the ingest jobs, which must know where they stopped. Empty when there is no lake yet.
+    """
+    if not (lake_root() / "catalog.sqlite3").is_file():
+        return pd.DataFrame(columns=["last_event", "last_flag", "first_live"], index=pd.Index([], name="series_id"))
+    with reader() as con:
+        return con.execute("""
+            SELECT r.series_id, o.last_event, o.last_flag, f.first_live_event_ts_utc AS first_live
+            FROM lake.series_registry r
+            LEFT JOIN (SELECT series_id, max(event_ts_utc) AS last_event,
+                              arg_max(quality_flag, (event_ts_utc, knowledge_ts_utc)) AS last_flag
+                       FROM lake.observations GROUP BY 1) o USING (series_id)
+            LEFT JOIN lake.first_live_mirror f USING (series_id)
+            WHERE r.dataset_id = ? ORDER BY 1""", [dataset_id]).df().set_index("series_id")
 
 
 # Every reader a calculation may use. The canary proves each of them; a new one that is not listed fails it.

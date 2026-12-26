@@ -37,6 +37,12 @@ EXEMPT: dict[str, str] = {
     "lake_hl_perp_bars": "raw copy; the lake audits on ingest (Step 1)",
     "direction_option_marks": "raw copy; the lake audits on ingest (Step 1)",
     "portfolio_hl": "raw copy of the owner's own account",
+    # Step 1 PR 2: the store's one writer audits every batch (`catalog_store.append_batch`).
+    "lake_ohlcv_mirror": "audited by the store's writer",
+    "lake_snapshot_archive": "audited by the store's writer",
+    "lake_hl_universe": "audited by the store's writer",
+    "lake_perp_mirror": "audited by the store's writer",
+    "lake_maintenance": "writes no values",
     "narrative_proxies": "narrative thread (F10)",
     "pair_trading_collector": "own process, observe_only; joins with R2",
     "pair_trading_feeds": "own process, observe_only; joins with R2",
