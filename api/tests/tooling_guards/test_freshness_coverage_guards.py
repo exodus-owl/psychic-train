@@ -162,6 +162,7 @@ LEGACY_PARENTS_ALLOWLIST: frozenset[str] = frozenset({
 
 SQLITE_CONNECT_ALLOWLIST: frozenset[str] = frozenset({
     "api/data/cache.py",
+    "api/data/catalog_store.py",  # D-39: journal mode of a new catalog
     "api/data/direction_store.py",
     "api/data/htf_checkpoint.py",
     "api/data/htf_store.py",
@@ -172,6 +173,7 @@ SQLITE_CONNECT_ALLOWLIST: frozenset[str] = frozenset({
 
 DUCKDB_CONNECT_ALLOWLIST: frozenset[str] = frozenset({
     "api/data/cache.py",
+    "api/data/catalog_store.py",  # D-39: the only lake connection
     "api/data/pair_trading/bar_store.py",
 })
 
@@ -305,6 +307,28 @@ def find_storage_and_db_violations(api_root: Path) -> list[str]:
     return violations
 
 
+LAKE_STORE = "api/data/catalog_store.py"
+EXTENSION_INSTALLER = "api/scripts/install_duckdb_extensions.py"
+
+
+def find_lake_violations(api_root: Path) -> list[str]:
+    """D-39: one door to the lake, rows only added, extensions installed by hand, the catalog kept on spec 1.0."""
+    violations: list[str] = []
+    for sub in ("data", "analytics", "routers", "scripts"):
+        for py_path in sorted(walk_py(api_root / sub)):
+            rel = _rel_posix(py_path, api_root.parent)
+            text = py_path.read_text(encoding="utf-8", errors="ignore")
+            if rel != LAKE_STORE and re.search(r"ducklake:|\bINTO\s+lake\.|catalog_store\._(?:writer|attach|open)\b", text):
+                violations.append(f"{rel}: only catalog_store opens or writes the lake")
+            if re.search(r"\b(?:UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|DROP\s+TABLE|MERGE\s+INTO)\s+(?:IF\s+EXISTS\s+)?lake\.", text):
+                violations.append(f"{rel}: a lake row is never changed or removed")
+            if rel != EXTENSION_INSTALLER and re.search(r"[\"']\s*(?:FORCE\s+)?INSTALL\s", text):
+                violations.append(f"{rel}: running code never installs an extension")
+            if re.search(r"AUTOMATIC_MIGRATION|ducklake_default_version", text, re.I):
+                violations.append(f"{rel}: the catalog stays on spec 1.0")
+    return violations
+
+
 # --- Positive guards (actual repo must pass cleanly) --------------------------
 
 def test_all_page_routers_have_dataset_specs_and_chart_health():
@@ -325,6 +349,10 @@ def test_no_raw_os_replace_or_to_parquet_outside_cache():
 
 def test_no_unapproved_cache_root_parents_or_db_connect():
     assert find_storage_and_db_violations(API_DIR) == []
+
+
+def test_the_lake_has_one_door_and_only_grows():
+    assert find_lake_violations(API_DIR) == []
 
 
 # --- Negative-case fixture proofs (every guard MUST fail red on violation) ----
@@ -402,6 +430,23 @@ def test_negative_unapproved_cache_root_parents_and_db_connect_fail_guard(tmp_pa
     assert any("bar_store.py: bar_store must never call cache._connect(" in v for v in violations)
     assert any("bad_hack.py: unapproved Path(__file__).resolve().parents" in v for v in violations)
     assert any("bad_hack.py: unapproved duckdb.connect(" in v for v in violations)
+
+
+def test_negative_lake_guard(tmp_path):
+    for sub in ("data", "analytics", "routers", "scripts"):
+        (tmp_path / "api" / sub).mkdir(parents=True)
+    planted = {
+        "analytics/a.py": "con.execute(\"ATTACH 'ducklake:sqlite:x' AS lake\")\n",
+        "data/b.py": "con.execute('INSERT INTO lake.obs_raw_exchange SELECT 1')\n",
+        "data/catalog_store.py": "con.execute('DELETE FROM lake.obs_raw_exchange')\n",
+        "data/c.py": "con.execute('INSTALL ducklake')\n",
+        "scripts/d.py": "con.execute('SET ducklake_default_version = 1')\n",
+        "scripts/install_duckdb_extensions.py": "con.execute(f'INSTALL {name}')\n",
+    }
+    for rel, text in planted.items():
+        (tmp_path / "api" / rel).write_text(text, encoding="utf-8")
+    got = {v.split(":")[0].removeprefix("api/") for v in find_lake_violations(tmp_path / "api")}
+    assert got == set(planted) - {"scripts/install_duckdb_extensions.py"}
 
 
 # --- LLM narrative onboarding guards (Phase 8; AC-19, AC-24, AC-25) ---------------------------------------------

@@ -36,7 +36,7 @@ Nothing below is allowed in code until the owner says go and the step's own PR r
 
 | Adds | Only here | Decision |
 |---|---|---|
-| Full, never rewritten history in a research lake | Under the data root; page caches keep lean retention | D-39 |
+| Full, never rewritten history in a research lake | Under the data root; page caches keep lean retention. **In force (D-39):** the store exists and is turned off; no page reads it | D-39 |
 | Backtests, scores and directional labels on past data | `/backtest`, `/research/*`. `/workbench` gets charts and neutral transforms only | D-40, D-44 |
 | AI that proposes hypotheses, never decides | Research only; paid use capped, 5 USD a month | D-41, D-46 |
 | Orders on Hyperliquid | A separate `mysite-exec` process, armed by the owner; never the API, a page or an LLM | D-42 |
@@ -59,6 +59,7 @@ Nothing below is allowed in code until the owner says go and the step's own PR r
 - Crypto prices: ccxt (Hyperliquid), no key. Equities: London Strategic Edge, private use only.
 - Provider terms matter for private use only.
 - Storage: Parquet files queried with DuckDB. Lean retention: about 200 bars of 15m data per coin; nothing stored that no page shows.
+- Exception (D-39, 21-12-26): the lean-retention data choice applies to page caches only. A separate append-only bitemporal lake under the data root keeps full history for research; it shows nothing on any page by itself and never rewrites an archived value.
 
 ## Non-goals
 

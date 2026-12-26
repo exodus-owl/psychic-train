@@ -2,7 +2,7 @@
 name: plan:step-1-lakehouse
 description: "Step 1 of the big upgrade plus MF-1b: a bitemporal DuckLake store on DuckDB 2.0.1 (catalog spec 1.0), full FRED vintages, deep bars, daily snapshots, Hyperliquid universe, perp mirror, the MF-1a archives and full funding history, a research worker and a zero-lookahead canary. Six PRs, everything off by default."
 date: 26-12-26
-status: plan check r1 CONDITIONAL (26-12-26); findings repaired the same day; waits for check r2, then the owner's ENTER EXECUTE MODE
+status: Gate PASS (r2) and ENTER EXECUTE MODE 26-12-26; PR 1 built, in review
 metadata:
   node_type: memory
   type: plan
@@ -191,6 +191,19 @@ The next PR starts after that. Test context: `process/context/all-context.md` an
 - Branch `claude/step1-lakehouse`, worktree `C:\Users\jamir\Documents\my_site-step1`. Each PR gets its own branch from the newest `main`: `claude/step1-pr<n>-<slug>`.
 - Read S1 and MF sections 4, 15 and 18 again before each PR; the code moves.
 - The builder writes no Gate line. A reviewer who built nothing checks each PR's exact head.
+
+## Found while building PR 1 (builder, 26-12-26)
+
+Step zero, on DuckDB 2.0.1 in a throwaway folder: F1 to F3 hold on the locked version. A copied lake opens only with `OVERRIDE_DATA_PATH`, and the option holds for one attach, so **every** attach passes it. The orphan delete lists with `dry_run` and removes without it, on Windows, with a trailing `/`. `audit_batch` takes 1.2 to 1.5 ms per series, about 5 s for 3,415: no grouping needed.
+
+| # | Point | What the code does |
+|---|---|---|
+| B1 | Step R's audit refuses every one-value series below 0. Negative funding and ETF outflows would never have entered | `contracts.py` gets `SERIES_FINITE` for dataset ids starting with `lake_` |
+| B2 | W2 compares the flag too. The first live run would then store every seeded and backfilled bar a second time | `ok`, `backfill` and `seeded_from_cache` count as one state; any other flag change is a new row |
+| B3 | W4 writes a rewritten old vintage at the commit time. If the key's newest value did not change, that would make an outdated value the current one | Written only when the key's current value differs as well; otherwise the run notes `vintage_rewritten:<series_id>`. Both give `warning` |
+| B4 | `PEPE` resolves to a Hyperliquid **spot** market; the perpetual is `KPEPE`, name `kPEPE` (live check) | Only a perpetual gives a name; everything else is skipped |
+| B5 | `append_batch` takes `knowledge_ts_utc=None` for all but ALFRED, plus `full_history`, `series_classes`, `series_meta` | W6 is enforced, not trusted |
+| B6 | A shared connection helper replaces a fourth DuckDB opener in the install script | `bare_connection()` |
 
 ## Repairs r1 (builder, 26-12-26)
 

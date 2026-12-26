@@ -248,6 +248,16 @@ git, uv, pnpm + Node, Python 3.12 (`api\.python-version`), Tailscale. Then
 `uv sync --project api --frozen --group xreader` and `cd web; pnpm install --frozen-lockfile`. (`uv sync` is
 exact: leaving out `--group xreader` uninstalls the owner's xreader group. `uv run` does not remove anything.)
 
+### If the data root holds a research lake
+
+`deploy\migrate-data-root.ps1` does not copy a lake: it only moves the old repo folders. To move a data root that holds one:
+
+1. Stop every `mysite-*` task on the old machine. The lake's catalog is a live SQLite file and must not be copied while it is open.
+2. Copy `lake\`, `archive\` and `state\` from the old data root to the new one, whole.
+3. On the new machine run `uv run --project api python -m api.scripts.install_duckdb_extensions` once.
+
+The lake opens in its new folder without further steps: every connection states the folder itself.
+
 ### Migration steps, in this order
 
 Order matters: the Tailscale address must exist on the new PC **before** the config is
