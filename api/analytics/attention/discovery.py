@@ -195,7 +195,7 @@ def store_owner_map(cfg: dict) -> dict[str, str]:
     for src, stores in source_impls(cfg).items():
         for st in stores:
             owners[st] = src
-    for st in EXCHANGE_SERIES.values():
+    for st in REPLAY_EXCHANGE_SERIES.values():
         owners[st] = SLOT
     owners[FALLBACK_SERIES] = SLOT
     return owners
