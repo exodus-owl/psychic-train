@@ -58,6 +58,7 @@ These permissions apply to future sessions unless the user explicitly withholds 
 - Changes under `.github/` are allowed when the task needs them. Keep them minimal and covered by a guard test.
 - No secrets in files, commits, prompts or logs.
 - Live provider calls from tests remain forbidden.
+- **Outside facts go to Gemini Deep Research first (owner, 26-12-26).** Does a question depend on facts outside our code, data and machine (sources, APIs, limits, terms, prices, versions, methods, hardware)? Then give the owner a Deep Research prompt at once, before any probe or search of your own. Reading our own code, logs and earlier research first is fine. Afterwards check the report's important claims, write a change note, and build only after the owner's go. Exceptions: one quick lookup for an approved task, a live outage, or the owner asks you to look it up. How the result is handled: `process/context/planning/big-upgrade-map.md`, "Outside facts".
 
 ## RIPER-5 Spec-Driven Development System
 
