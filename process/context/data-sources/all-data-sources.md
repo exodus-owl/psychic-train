@@ -367,13 +367,17 @@ Chain list: `api/data/chains.json`. Cache: `api/data/cache/onchain/{source}/{cha
 - Chain keys used: `ethereum`, `base`, `arbitrum`, `optimism`, **`polygon_pos`** (Polygon),
   `robinhood` (Robinhood Chain, launched 2026-07-01). Metric keys `daa` → `active_addresses`,
   `txcount` → `transactions`. Full history comes back in one call, so there is no backfill script.
-- **Licence: CC BY 4.0 → `redistributable=True`**, on condition of the attribution, verbatim and
-  shown once per page: **"Source: growthepie, https://www.growthepie.com."**
+- **Licence: CC BY-NC 4.0 since 24-12-2026 → `redistributable=True`, non-commercial use only**; commercial use needs
+  permission, and access may change in 2027. Requests are 6 seconds apart. Attribution, verbatim and shown once per page: **"Source: growthepie, https://www.growthepie.com."**
 
-### L2BEAT — cross-check only (`api/data/l2beat_adapter.py`)
+### ETHBEAT (formerly L2BEAT) — cross-check only (`api/data/ethbeat_adapter.py`)
 
-- **Keyless.** Activity (transactions) for base, arbitrum, optimism and robinhood; Optimism's slug is
-  **`op-mainnet`**; request full history with **`range=max`**.
+- **Keyless.** `https://api.ethbeat.org/v1/activity/{id}?range=max` for ethereum, base, arbitrum, optimism,
+  **`polygon-pos`** and robinhood; `txCount`, never `uopsCount`. L2BEAT's own API answers 410 since 15-12-2026; its files
+  under `onchain/l2beat/` stay on disk and are no longer read.
+- Over 60 days to 25-12-2026 the median ratio to growthepie lay between 1.0000 and 1.0005 for all six chains.
+- When it fails or stops, the page says "Cross-check unavailable" and its row on /system is unavailable; the dataset
+  itself stays current.
 - **Personal use → `redistributable=False`.** Raw values are archived but never served; the API
   exposes only a divergence % against growthepie (display-only).
 

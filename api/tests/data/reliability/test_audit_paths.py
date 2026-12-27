@@ -318,12 +318,22 @@ def test_narrative_partial_run(isolated_cache, monkeypatch):
 
 def test_onchain_partial_run(isolated_cache, monkeypatch):
     summaries = [
-        snapshot_chain_growth.SeriesSummary(source="l2beat", chain_id="base", metric="uops", ok=False, reason="http-500"),
-        snapshot_chain_growth.SeriesSummary(source="l2beat", chain_id="arbitrum", metric="uops", ok=True,
+        snapshot_chain_growth.SeriesSummary(source="growthepie", chain_id="base", metric="transactions", ok=False, reason="http-500"),
+        snapshot_chain_growth.SeriesSummary(source="growthepie", chain_id="arbitrum", metric="transactions", ok=True,
                                             last="2026-11-01"),
+        snapshot_chain_growth.SeriesSummary(source="ethbeat", chain_id="arbitrum", metric="transactions", ok=False,
+                                            reason="http-410"),
     ]
     monkeypatch.setattr(snapshot_chain_growth, "run_snapshot", lambda **kw: (summaries, None))
     res = supervisor_adapters.run_onchain_growth(_ctx(SupervisorStore(), "onchain_growth"))
     rows = {r["subsource_id"]: (r["status"], r["reason"]) for r in res.subsources}
-    assert rows == {"l2beat/base/uops": ("unavailable", "http-500"), "l2beat/arbitrum/uops": ("current", None)}
+    assert rows == {"growthepie/base/transactions": ("unavailable", "http-500"),
+                    "growthepie/arbitrum/transactions": ("current", None),
+                    "ethbeat/arbitrum/transactions": ("unavailable", "http-410")}
     assert res.status == "warning"
+    # Only the cross-check fails: its row says so, the dataset is current. Only the cross-check works: nothing is.
+    summaries.pop(0)
+    res = supervisor_adapters.run_onchain_growth(_ctx(SupervisorStore(), "onchain_growth"))
+    assert res.status == "current" and "unavailable" in {r["status"] for r in res.subsources}
+    summaries[0].ok, summaries[1].ok = False, True
+    assert supervisor_adapters.run_onchain_growth(_ctx(SupervisorStore(), "onchain_growth")).status == "unavailable"

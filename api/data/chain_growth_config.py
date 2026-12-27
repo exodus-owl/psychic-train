@@ -1,6 +1,6 @@
 """Loader for the user-editable chain list (`api/data/chains.json`).
 
-Chain growth RFC-2 (ADR-6, fallback form: growthepie + L2BEAT only, no Dune).
+Chain growth RFC-2 (ADR-6, fallback form: growthepie + ETHBEAT only, no Dune).
 Same posture as `analytics/narrative/mapping.load_category_map`: hand-edited
 JSON, validated on load, bad entries skipped with a warning naming them —
 never a crash. A missing or unparseable file loads an empty list.
@@ -23,7 +23,7 @@ CHAINS_PATH = Path(__file__).resolve().parent / "chains.json"
 
 METRICS: tuple[str, ...] = ("active_addresses", "transactions")
 METRIC_SOURCES = frozenset({"growthepie", "none"})
-CROSS_CHECK_SOURCES = frozenset({"l2beat"})
+CROSS_CHECK_SOURCES = frozenset({"ethbeat"})
 DEFAULT_UNAVAILABLE_REASON = "source-unavailable"
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
@@ -39,7 +39,7 @@ class MetricSource:
 
 @dataclass(frozen=True)
 class CrossCheck:
-    source: str  # "l2beat"
+    source: str  # "ethbeat"
     source_key: str
 
 
@@ -107,7 +107,7 @@ def _parse_cross_check(chain_id: str, raw: object) -> CrossCheck | None:
         or not isinstance(raw.get("source_key"), str)
         or not raw["source_key"].strip()
     ):
-        logger.warning("chains config: dropping cross_check for chain %r (need source 'l2beat' and a source_key)", chain_id)
+        logger.warning("chains config: dropping cross_check for chain %r (need source 'ethbeat' and a source_key)", chain_id)
         return None
     return CrossCheck(source=raw["source"], source_key=raw["source_key"].strip())
 

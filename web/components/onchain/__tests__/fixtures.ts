@@ -69,7 +69,7 @@ export function makeResponse(metric: OnchainMetric = "active_addresses", start =
     cross_check:
       metric === "transactions"
         ? {
-            source: "l2beat",
+            source: "ethbeat",
             redistributable: false,
             display_only: true,
             latest_common_date: GRID[5],

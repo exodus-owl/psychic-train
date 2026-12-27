@@ -241,7 +241,7 @@ export function formatSignedPct(v: number | null, digits = 2): string {
   return `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%`;
 }
 
-/** True when any displayed chain is served from growthepie (drives the CC BY footer). */
+/** True when any displayed chain is served from growthepie (drives the CC BY-NC footer). */
 export function usesGrowthepie(resp: OnchainGrowthResponse): boolean {
   return resp.chains.some((c) => c.series?.source === "growthepie");
 }

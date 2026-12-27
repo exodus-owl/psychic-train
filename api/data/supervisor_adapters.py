@@ -704,16 +704,19 @@ def run_attention_discovery(ctx: JobContext) -> DatasetRunResult:
 
 
 def run_onchain_growth(ctx: JobContext) -> DatasetRunResult:
+    from api.data.chain_growth_config import CROSS_CHECK_SOURCES
     from api.scripts import snapshot_chain_growth
 
-    summaries, _ = snapshot_chain_growth.run_snapshot(now=ctx.now_utc, sleep=lambda _s: None)
+    summaries, _ = snapshot_chain_growth.run_snapshot(now=ctx.now_utc)
     rows = onchain_subsource_rows(summaries)
     known = tuple(r["subsource_id"] for r in rows)
-    ok_rows = [s for s in summaries if s.ok]
+    # A cross-check is only shown next to the series. When it fails, its own row says so; the series are still current.
+    primary = [s for s in summaries if s.source not in CROSS_CHECK_SOURCES]
+    ok_rows = [s for s in primary if s.ok]
     if ok_rows:
         last_dates = [s.last for s in ok_rows if s.last]
         last_bar = f"{max(last_dates)}T00:00:00Z" if last_dates else None
-        all_ok = len(ok_rows) == len(summaries)
+        all_ok = len(ok_rows) == len(primary)
         return DatasetRunResult(
             status="current" if all_ok else "warning",
             reason=None if all_ok else "partial_chain_failure",

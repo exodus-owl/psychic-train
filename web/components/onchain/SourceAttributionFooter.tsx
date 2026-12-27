@@ -3,7 +3,7 @@ import { INK } from "@/lib/onchain-view-model";
 const URL_RE = /(https?:\/\/[^\s]+?)(\.?)$/;
 
 /**
- * growthepie's CC BY attribution, rendered once per page (E6). The text is the
+ * growthepie's CC BY-NC attribution, rendered once per page (E6). The text is the
  * API's `attribution` string verbatim; the URL inside it becomes a link.
  */
 export function SourceAttributionFooter({ attribution }: { attribution: string }) {
@@ -22,7 +22,7 @@ export function SourceAttributionFooter({ attribution }: { attribution: string }
   return (
     <footer data-testid="onchain-attribution" style={{ fontSize: 12, color: INK.secondary, marginTop: 16 }}>
       <span data-testid="onchain-attribution-text">{body}</span>{" "}
-      <span>(CC BY 4.0). L2BEAT figures are a display-only cross-check.</span>
+      <span>(CC BY-NC 4.0, non-commercial use only). ETHBEAT (formerly L2BEAT) figures are a display-only cross-check.</span>
     </footer>
   );
 }
