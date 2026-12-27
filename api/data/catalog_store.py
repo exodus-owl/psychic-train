@@ -682,7 +682,7 @@ def _checkpoint_and_backup(catalog: Path) -> list[str]:
     db = sqlite3.connect(catalog, timeout=15)
     try:
         # The default mode never waits for the readers of other processes; the others would.
-        if db.execute("PRAGMA wal_checkpoint").fetchone()[0]:
+        if db.execute("PRAGMA wal_checkpoint").fetchall()[0][0]:
             notes.append("checkpoint_busy")
         copy = sqlite3.connect(part)
         try:
