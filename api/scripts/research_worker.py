@@ -1,0 +1,230 @@
+"""`mysite-research-worker`: heavy calculations in a process of their own, so that the site stays fast (Step 1 spec (c)).
+
+    uv run --project api python -m api.scripts.research_worker run              (the scheduled task)
+    uv run --project api python -m api.scripts.research_worker enqueue lake_probe
+    uv run --project api python -m api.scripts.research_worker status
+
+It takes jobs from `experiments_queue` one at a time, reads the lake READ_ONLY and writes nothing but its answer. It opens no
+other store of the site, asks nothing from the internet and downloads no extension; a guard test keeps it that way. It is off
+until the owner turns `mysite_research_worker` on in `system_toggles.json`; while it is off it waits and takes no job.
+
+Step 1 knows two jobs: `lake_probe` counts what the lake holds, `canary_selftest` proves on a small lake of its own that a
+question about the past gets the same answer after new data came in.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from api.data import cache, catalog_store, dataset_registry, experiments_queue as queue
+from api.data.attention.collector_heartbeat import code_version
+
+log = logging.getLogger("research_worker")
+
+WORKER_ID = "mysite_research_worker"
+WORKER_NAME = "research-worker"
+BEAT_SECONDS = 15.0
+POLL_SECONDS = 5.0
+SELFTEST_SECONDS = 300
+
+
+def threads() -> int:
+    return max(1, (os.cpu_count() or 1) - 2)
+
+
+def memory_limit() -> str:
+    return (os.environ.get("SCREENER_RESEARCH_MEMORY") or "").strip() or "2GB"
+
+
+def switched_on() -> bool:
+    return dataset_registry.resolve_system_states()[WORKER_ID].enabled
+
+
+def _tmp() -> Path:
+    return catalog_store.lake_root() / "tmp" / "research-worker"
+
+
+# --- the jobs ---------------------------------------------------------------------------------------------------------
+
+def lake_probe(job: queue.Job) -> dict[str, Any]:
+    """Rows, series and first and last knowledge time per class, and how long each question took."""
+    out: dict[str, Any] = {}
+    with catalog_store.reader(threads=threads(), memory_limit=memory_limit()) as con:
+        con.execute(f"SET temp_directory = '{_tmp().as_posix()}'")
+        for name, table in catalog_store.OBS_TABLES.items():
+            started = time.perf_counter()
+            got = con.execute(
+                f"SELECT count(*) AS n, count(DISTINCT series_id) AS series, min(knowledge_ts_utc) AS first, "
+                f"max(knowledge_ts_utc) AS last FROM lake.{table}").df().iloc[0]
+            out[name] = {"rows": int(got["n"]), "series": int(got["series"]),
+                         "first_known": None if pd.isna(got["first"]) else pd.Timestamp(got["first"]).isoformat(),
+                         "last_known": None if pd.isna(got["last"]) else pd.Timestamp(got["last"]).isoformat(),
+                         "ms": round((time.perf_counter() - started) * 1000, 1)}
+    return out
+
+
+def canary_selftest(job: queue.Job) -> dict[str, Any]:
+    """In a process and a data root of its own, so that it can never touch the real lake."""
+    root = Path(tempfile.mkdtemp(prefix="mysite-selftest-"))
+    try:
+        env = {**os.environ, "SCREENER_DATA_ROOT": str(root), "SCREENER_CACHE_ROOT": str(root / "cache")}
+        run = subprocess.run([sys.executable, "-m", "api.scripts.research_worker", "selftest"], env=env,
+                             cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, timeout=SELFTEST_SECONDS)
+        if run.returncode != 0:
+            log.error("selftest failed: %s", run.stderr[-2000:])
+            raise JobError("selftest_failed")
+        return json.loads(run.stdout.splitlines()[-1])
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def selftest() -> dict[str, Any]:
+    """Ask, add later knowledge of every kind, ask again: both answers must be the same."""
+    if any(catalog_store.lake_root().glob("*")):
+        raise JobError("selftest_needs_an_empty_root")
+    bars, macro = "ohlcv:selftest:BTC:1h:close", "macro:fred:SELFTEST:-:value"
+    start = pd.Timestamp.now("UTC").floor("h") - pd.Timedelta(hours=60)
+
+    def store(cls: str, sid: str, events: pd.DatetimeIndex, values: list[float | None], known=None) -> None:
+        flags = ["absent" if v is None else "ok" for v in values]
+        rows = pd.DataFrame({"series_id": sid, "event_ts_utc": events, "value": pd.array(values, dtype="Float64"),
+                             "quality_flag": flags})
+        catalog_store.append_batch(cls, rows, source_version_base="selftest@1#0000000000000000",
+                                   run_meta={"dataset_id": "lake_selftest"}, knowledge_ts_utc=known)
+
+    def ask(t0: pd.Timestamp) -> pd.DataFrame:
+        return pd.concat([catalog_store.as_of([bars, macro], t0), catalog_store.as_of([bars], t0, availability="exchange_close")],
+                         ignore_index=True)
+
+    hours = pd.date_range(start, periods=48, freq="1h")
+    days = pd.date_range(start.floor("D") - pd.Timedelta(days=20), periods=10, freq="1D")
+    store("raw_exchange", bars, hours, [100.0 + i for i in range(48)])
+    store("bitemporal_alfred", macro, days, [float(i) for i in range(10)], pd.Series(days + pd.Timedelta(days=1)))
+    t0 = pd.Timestamp.now("UTC")
+    time.sleep(0.01)
+    before = ask(t0)
+    store("raw_exchange", bars, hours, [-1.0] * 48)                                                      # corrections
+    later = pd.Series([pd.Timestamp.now("UTC")] * 10)
+    store("bitemporal_alfred", macro, days, [None if i % 3 == 0 else -5.0 for i in range(10)], later)    # and withdrawals
+    after = ask(t0)
+    pd.testing.assert_frame_equal(before, after, check_exact=True)
+    if len(before) != 48 * 2 + 10 or catalog_store.latest([bars])["value"].tolist() != [-1.0] * 48:
+        raise JobError("selftest_compared_nothing")
+    return {"rows_compared": len(before), "same": True}
+
+
+class JobError(RuntimeError):
+    """The job failed; the text is the error code."""
+
+
+HANDLERS: dict[str, Callable[[queue.Job], Any]] = {"lake_probe": lake_probe, "canary_selftest": canary_selftest}
+
+
+# --- the loop ---------------------------------------------------------------------------------------------------------
+
+class Heart(threading.Thread):
+    """Beats and keeps the lease of the running job, in a thread of its own: a long job must not look like a dead worker."""
+
+    def __init__(self, owner: str, every: float = BEAT_SECONDS) -> None:
+        super().__init__(name="heart", daemon=True)
+        self.owner, self.every = owner, every
+        self.job_id: str | None = None
+        self._stop_now = threading.Event()
+        self._since, self._version = datetime.now(timezone.utc), code_version()
+
+    def beat(self) -> None:
+        queue.beat(WORKER_NAME, pid=os.getpid(), started=self._since, code_version=self._version)
+        job_id = self.job_id
+        if job_id and not queue.renew(job_id, self.owner) and self.job_id == job_id:
+            log.warning("lease of job %s is lost; its answer will not be stored", job_id)
+
+    def run(self) -> None:
+        while not self._stop_now.wait(self.every):
+            try:
+                self.beat()
+            except Exception as e:  # the next beat tries again; the lease lasts much longer than one beat
+                log.warning("heartbeat failed: %s", type(e).__name__)
+
+    def stop(self) -> None:
+        self._stop_now.set()
+        self.join(timeout=5)
+
+
+def work_once(heart: Heart) -> bool:
+    """Take one job and do it. False when there was none."""
+    job = queue.claim(heart.owner)
+    if job is None:
+        return False
+    heart.job_id = job.job_id
+    result, error = None, None
+    try:
+        result = HANDLERS[job.kind](job)
+    except JobError as e:
+        error = str(e)
+    except (catalog_store.LakeUnavailable, catalog_store.LakeBusy) as e:
+        error = str(e).split(":")[0]
+    except Exception as e:
+        log.exception("job %s (%s) failed", job.job_id, job.kind)
+        error = type(e).__name__
+    finally:
+        heart.job_id = None
+    stored = queue.finish(job.job_id, heart.owner, result=result, error_code=error)
+    log.info("job %s (%s): %s", job.job_id, job.kind, (error or "done") if stored else "lease lost")
+    return True
+
+
+def run(*, stop: threading.Event | None = None, poll: float = POLL_SECONDS, beat: float = BEAT_SECONDS) -> None:
+    stop = stop or threading.Event()
+    shutil.rmtree(_tmp(), ignore_errors=True)
+    heart = Heart(f"{WORKER_NAME}-{os.getpid()}-{time.time_ns()}", beat)
+    heart.beat()
+    heart.start()
+    try:
+        while not stop.is_set():
+            if not (switched_on() and work_once(heart)):
+                stop.wait(poll)
+    finally:
+        heart.stop()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("run", help="take jobs until stopped")
+    add = commands.add_parser("enqueue", help="add one job")
+    add.add_argument("kind", choices=queue.KINDS)
+    commands.add_parser("status", help="heartbeat and number of jobs per state")
+    commands.add_parser("selftest", help="what canary_selftest runs; needs an empty data root")
+    args = parser.parse_args(argv)
+    cache.require_single_root()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if args.command == "run":
+        try:
+            run()
+        except KeyboardInterrupt:
+            pass
+    elif args.command == "enqueue":
+        print(queue.enqueue(args.kind))
+    elif args.command == "status":
+        print(json.dumps({"switched_on": switched_on(), "heartbeat": queue.last_beat(WORKER_NAME), "jobs": queue.counts()}))
+    else:
+        print(json.dumps(selftest()))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

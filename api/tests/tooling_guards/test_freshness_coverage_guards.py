@@ -164,6 +164,7 @@ SQLITE_CONNECT_ALLOWLIST: frozenset[str] = frozenset({
     "api/data/cache.py",
     "api/data/catalog_store.py",  # D-39: journal mode of a new catalog
     "api/data/direction_store.py",
+    "api/data/experiments_queue.py",  # D-39: the research queue
     "api/data/htf_checkpoint.py",
     "api/data/htf_store.py",
     "api/data/portfolio/store.py",

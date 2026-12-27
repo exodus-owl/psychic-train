@@ -221,6 +221,17 @@ Tried on a copy of the real caches in a temporary data root: 392,000 values in 8
 | B12 | A daily file that exists means "done today" | It is written last, so a run that stopped halfway is repeated and adds nothing twice |
 | B13 | Funding of the perp stores says itself what was collected live | `append_batch(first_live=...)` sets the boundary; bars keep the rule of the first new `ok` row |
 
+## Found while building PR 4 (builder, 27-12-26)
+
+Branch `claude/step1-pr4-worker`, on top of PR 2. It needs nothing from PR 3.
+
+| # | Point | What the code does |
+|---|---|---|
+| B17 | `/system` shows heartbeats from `supervisor.sqlite3`, which the worker may never open, and the API opens the queue only from Step 2 on (S1 (c)) | The worker is listed on `/system` with its switch, without a heartbeat. `research_worker status` prints it. Step 2 reads it from the queue |
+| B18 | `canary_selftest` must run "against a temp lake", but the data root is one setting per process | It starts itself once more as a small process with a data root of its own. It refuses a root that already holds a lake |
+| B19 | The lease can run out while a job computes | The heartbeat thread renews it. A worker that lost its lease cannot store an answer |
+| B20 | A job that ends in an error is not tried again: the same question gives the same error. Only a lost lease leads to another try, three at most | `error_code` holds the reason |
+
 ## Repairs r1 (builder, 26-12-26)
 
 | Finding | Repair |
