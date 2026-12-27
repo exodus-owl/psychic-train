@@ -12,7 +12,10 @@ owner's own connection.
 * Stores are written with the usual first-observation-wins merge (`store.write_series`), so a re-run is harmless.
   DefiLlama is the exception (`REPLACE_HISTORY`): it revises recent days for a while (23-12-26 HYPE stored $0.19M,
   later $5.09M) and a coin's choice can move to its parent group, so each coin is read once per UTC day, even when
-  current, and its whole history is replaced ("replace-history").
+  current, and its whole history is replaced ("replace-history"). DefiLlama is still counting the day before at
+  00:40 UTC (27-12-26: 13 of 42 coins more than 25% low, SKY $3,507 against $919,047), so a second pass at
+  `SETTLED_PASS_UTC` reads every DefiLlama coin again once the day is settled, before the 06:40 UTC attention
+  refresh scores it. The other venues skip that pass (their stores are current).
 * Nothing leaves the thread: every coin and every pass is isolated, and logs carry counts and reason classes only.
 * `SCREENER_REFRESH_WORKER=0` turns it off with the other workers; `SPOT_VOLUME_REFRESH=0` turns off just this one.
 
@@ -38,6 +41,9 @@ logger = logging.getLogger(__name__)
 ENV_FLAG = "SPOT_VOLUME_REFRESH"
 FIRST_DELAY_SECONDS = 45.0
 RUN_AT_UTC = dtime(0, 40)
+# DefiLlama's day before is settled by then (owner's PC 27-12-26); before the 06:40 UTC attention refresh.
+SETTLED_PASS_UTC = dtime(6, 5)
+DEFILLAMA_SETTLED_UTC = dtime(6, 0)
 RETRY_SECONDS = 3600.0
 # A reason that is a fact about the coin or the venue's contract, not a failure worth an early retry.
 _FACT_REASONS = ("not listed", "no protocol", "empty response")
@@ -55,12 +61,16 @@ REPLACE_HISTORY = frozenset({"defillama"})
 
 
 def _rewritten_today(source: str, symbol: str, now: datetime) -> bool:
-    """True when the store file was written on this UTC day (a replace-history coin is read once a day)."""
+    """True when the store file was already written in this read window: since midnight UTC, or after
+    `DEFILLAMA_SETTLED_UTC` once that has passed (so the settled pass reads every coin again, once)."""
     try:
         mtime = store.store_path(source, symbol).stat().st_mtime
     except OSError:
         return False
-    return datetime.fromtimestamp(mtime, tz=timezone.utc).date() >= now.date()
+    written = datetime.fromtimestamp(mtime, tz=timezone.utc)
+    settled = datetime.combine(now.date(), DEFILLAMA_SETTLED_UTC, tzinfo=timezone.utc)
+    since = settled if now >= settled else datetime.combine(now.date(), dtime(0, 0), tzinfo=timezone.utc)
+    return written >= since
 
 
 def _utc_now() -> datetime:
@@ -227,11 +237,12 @@ def refresh_once(symbols: list[str], *, today: date, client: httpx.Client, sleep
 
 
 def next_run_after(now: datetime, *, retry: bool) -> datetime:
-    """The next pass: `RETRY_SECONDS` from now after a failure, else the next `RUN_AT_UTC`."""
+    """The next pass: `RETRY_SECONDS` from now after a failure, else the next `RUN_AT_UTC` or `SETTLED_PASS_UTC`."""
     if retry:
         return now + timedelta(seconds=RETRY_SECONDS)
-    at = datetime.combine(now.date(), RUN_AT_UTC, tzinfo=timezone.utc)
-    return at if at > now else at + timedelta(days=1)
+    times = [datetime.combine(now.date() + timedelta(days=k), t, tzinfo=timezone.utc)
+             for k in (0, 1) for t in (RUN_AT_UTC, SETTLED_PASS_UTC)]
+    return min(at for at in times if at > now)
 
 
 class SpotVolumeWorker:
