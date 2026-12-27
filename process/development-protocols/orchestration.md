@@ -12,7 +12,7 @@ metadata:
 
 # Orchestration Protocol
 
-**Scope (D-54):** these rules bind a PLANNER session, which dispatches work to others. They do not bind a DIRECT session (every session the owner opens, unless he asks it to dispatch) or a WORKER. One rule here binds every role: a build or merge never opens on a number of rounds, only on solved findings or on the owner accepting each open one by name.
+**Scope (D-54):** these rules bind a PLANNER session, which dispatches work to others. They do not bind a DIRECT session (every session the owner opens, unless he asks it to dispatch) or a WORKER. One rule here binds every role: a build or merge never opens on a number of rounds, only on solved findings or on the owner accepting each open one by name. That rule wins over every line in any protocol, agent or skill file that lets a run accept a gap itself, also under `/goal`.
 
 ## Delegation Context
 

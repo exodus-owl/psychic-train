@@ -214,7 +214,7 @@ Wait for one explicit user response, then advance to V6:
 
 When presenting this gate for a single plan (not a phase program), include the /goal-print opt-in inline: "Accept — and print the /goal block for copy-paste? (Accept / Accept + print /goal / Accept with concerns / Re-validate / Return to PLAN)". The V6 /goal-block step then prints or stores silently based on this one answer.
 
-Under active /goal autonomous execution there is no user present: auto-accept (PASS/CONDITIONAL per the net gate), skip this gate, and proceed to V6. (Skipping V5 does NOT skip the V6 BRANCH A/B goal-block file write — that step is unconditional.)
+Under active /goal autonomous execution there is no user present: skip this gate and proceed to V6 with the net gate as it is. PASS opens EXECUTE; CONDITIONAL is written down as CONDITIONAL and waits for the owner (D-54). (Skipping V5 does NOT skip the V6 BRANCH A/B goal-block file write — that step is unconditional.)
 
 If BLOCKED path is reached, before surfacing BLOCKED status to the user, invoke
 `vc-problem-solving` to check whether any of the FAILs can be resolved through alternative

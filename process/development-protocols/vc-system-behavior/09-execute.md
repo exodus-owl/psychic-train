@@ -315,7 +315,7 @@ The one exit pause for EXECUTE, presented after EVL closeout (EVL Step 5 classif
 3. **Recommended strategy** for the next phase (UPDATE PROCESS) — 4-option suite where it materially differs from sequential.
 4. **Optional deep work** (extra regression sweep, code-review pass, simplifier pass) offered as *choices*, not a pause.
 
-Under `/goal` this gate auto-proceeds on the recommended option — including a re-EXECUTE loop, bounded by the 10-cycle cap. The interactive-only stops (per-stage pre-research approval, high-risk finalize / hard-stop-class deviation) do not fire under `/goal` — they backlog + continue instead.
+Under `/goal` this gate auto-proceeds on the recommended option — including a re-EXECUTE loop, bounded by the 10-cycle cap, but never past a gap that is still open (D-54). The interactive-only stops (per-stage pre-research approval, high-risk finalize / hard-stop-class deviation) do not fire under `/goal` — they backlog + continue instead.
 
 ---
 

@@ -288,7 +288,7 @@ The recommended option is derived from the V3 net gate: PASS → Accept/advance;
 4. **Request plan changes → loop back to PLAN** → BLOCKED, return to PLAN (recommended on BLOCKED).
 5. **Re-run specific agents** → re-run those agents only, then re-present this gate (max 3 re-runs per session before escalating to BLOCKED).
 
-This gate is bidirectional: options 1–2 advance, options 3–4 loop back (re-VALIDATE or back-to-PLAN). Under `/goal`, the recommended option auto-proceeds (see V5).
+This gate is bidirectional: options 1–2 advance, options 3–4 loop back (re-VALIDATE or back-to-PLAN). Under `/goal`, the recommended option auto-proceeds (see V5), except option 2: only the owner accepts concerns, each by name (D-54).
 
 ---
 
@@ -357,7 +357,7 @@ All of these must be present:
 - `Dimension findings:` 4 rows — infra/setup-fit | test-coverage | breaking-changes | security-surface — with status per dimension
 - `Open gaps:` list of CONCERNs/FAILs from V3 net gate (empty list if PASS)
 - `What This Coverage Does NOT Prove:` prose section — required even when PASS; enumerates what each test gate does NOT cover. **Hard E2E rule:** if any developed behavior lands in this section (i.e. it is left without a planned automated gate where automation was possible), the contract cannot be PASS — it is at most CONDITIONAL, and a test-building backlog stub must be created for that behavior. Only a developed surface with genuinely no automatable surface (rare, justified Known-Gap) may remain PASS while listing items here.
-- `Accepted by:` user name/date OR `session (autonomous, /goal execution)` with a structured concern list
+- `Accepted by:` user name/date with each accepted concern by name; `session (autonomous, /goal execution)` only for a PASS (D-54)
 
 ### NEEDS_CONTEXT Sub-Case
 
