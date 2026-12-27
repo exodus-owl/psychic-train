@@ -510,7 +510,10 @@ export class FreshnessPoller {
   private async runCheck(source: "idle" | "fast"): Promise<void> {
     if (!this.running || !this.isVisible()) return;
     if (this.inflight) {
-      if (source === "fast" && (this.lastInFlight || this.sawInFlight || this.mutationPending)) {
+      if (source === "idle") {
+        // Keep the idle loop alive even if the 60 s timer collides with an in-flight fast poll.
+        this.scheduleIdle(this.intervalMs);
+      } else if (this.lastInFlight || this.sawInFlight || this.mutationPending) {
         this.scheduleFast(this.fastIntervalMs);
       }
       return;

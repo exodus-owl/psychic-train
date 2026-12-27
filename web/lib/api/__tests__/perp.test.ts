@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  approvePerpModel,
   confirmPerpModel,
   fetchPerpModels,
   fetchPerpSeries,
@@ -206,5 +207,40 @@ describe("perp API GET deduplication and mutation invalidation", () => {
       }),
     ).rejects.toThrow(/Failed to fetch/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("(h) never retries POST decisions on 503 or 429 (F1)", async () => {
+    for (const status of [503, 429]) {
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(jsonResponse({ detail: "busy" }, status));
+      await expect(approvePerpModel("m1", { model_version: "1" })).rejects.toThrow(new RegExp(String(status)));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("(i) notifies every caller joined to an in-flight GET when a 503 retry happens (F2)", async () => {
+    const firstResp = deferred<Response>();
+    fetchMock
+      .mockReturnValueOnce(firstResp.promise)
+      .mockResolvedValueOnce(jsonResponse({ symbol: "BTC", series: [] }, 200));
+
+    const seenA: number[] = [];
+    const seenB: number[] = [];
+    const p1 = fetchPerpSeries("BTC", undefined, undefined, {
+      sleep: async () => {},
+      onRetry: (attempt) => seenA.push(attempt),
+    });
+    const p2 = fetchPerpSeries("BTC", undefined, undefined, {
+      sleep: async () => {},
+      onRetry: (attempt) => seenB.push(attempt),
+    });
+
+    firstResp.resolve(jsonResponse({ detail: "busy" }, 503));
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.symbol).toBe("BTC");
+    expect(r2.symbol).toBe("BTC");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(seenA).toEqual([2]);
+    expect(seenB).toEqual([2]);
   });
 });

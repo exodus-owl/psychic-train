@@ -19,7 +19,14 @@ export interface PerpFetchOptions {
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const isBusyStatus = (status: number) => status === 503 || status === 429;
 
-const inFlightGets = new Map<string, Promise<unknown>>();
+type RetryListener = NonNullable<PerpFetchOptions["onRetry"]>;
+
+interface InFlightGet {
+  promise: Promise<unknown>;
+  listeners: Set<RetryListener>;
+}
+
+const inFlightGets = new Map<string, InFlightGet>();
 
 async function requestJson<T>(
   path: string,
@@ -30,13 +37,18 @@ async function requestJson<T>(
   const isGet = !init?.method || init.method.toUpperCase() === "GET";
   if (isGet) {
     const existing = inFlightGets.get(path);
-    if (existing) return existing as Promise<T>;
+    if (existing) {
+      if (options?.onRetry) existing.listeners.add(options.onRetry);
+      return existing.promise as Promise<T>;
+    }
   } else {
     // Invalidate any pre-mutation in-flight GETs so post-mutation callers never receive stale data.
     inFlightGets.clear();
   }
   const sleep = options?.sleep ?? defaultSleep;
   const maxAttempts = isGet ? BUSY_RETRY_DELAYS_MS.length + 1 : 1;
+  const listeners = new Set<RetryListener>();
+  if (options?.onRetry) listeners.add(options.onRetry);
   const run = (async (): Promise<T> => {
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       let response: Response;
@@ -54,7 +66,7 @@ async function requestJson<T>(
       }
       if (isGet && isBusyStatus(response.status) && attempt < maxAttempts) {
         const delayMs = BUSY_RETRY_DELAYS_MS[attempt - 1];
-        options?.onRetry?.(attempt + 1, maxAttempts, response.status);
+        for (const listener of listeners) listener(attempt + 1, maxAttempts, response.status);
         await sleep(delayMs);
         continue;
       }
@@ -71,9 +83,10 @@ async function requestJson<T>(
       inFlightGets.clear();
     });
   }
-  inFlightGets.set(path, run);
+  const entry: InFlightGet = { promise: run, listeners };
+  inFlightGets.set(path, entry);
   return run.finally(() => {
-    if (inFlightGets.get(path) === run) inFlightGets.delete(path);
+    if (inFlightGets.get(path) === entry) inFlightGets.delete(path);
   });
 }
 

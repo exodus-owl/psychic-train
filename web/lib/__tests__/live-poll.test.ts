@@ -405,4 +405,64 @@ describe("live-poll", () => {
     expect(fastPoller.getState()).toMatchObject({ phase: "ok", failures: 0 });
     fastPoller.stop();
   });
+
+  it("FreshnessPoller: an idle tick colliding with an in-flight fast poll still reschedules the idle timer", async () => {
+    const mkSummary = (inFlight: boolean): FreshnessSummaryResponse => ({
+      status: "pass",
+      server_time: "2026-10-03T12:03:00Z",
+      supervisor_alive: true,
+      supervisor_heartbeat_at: "2026-10-03T12:02:55Z",
+      freshness_revision: 1,
+      in_flight: inFlight,
+      in_flight_datasets: inFlight ? ["screener_ohlcv"] : [],
+      bootstrapping: false,
+      supervisor: {
+        running: true,
+        state: "running",
+        disabled_reason: null,
+        last_heartbeat_utc: "2026-10-03T12:02:55Z",
+        heartbeat_age_seconds: 5,
+        heartbeat_threshold_seconds: 120,
+        last_refresh_utc: "2026-10-03T12:01:00Z",
+        next_refresh_utc: "2026-10-03T12:15:00Z",
+        collector_running: true,
+        collector_last_heartbeat_utc: null,
+        route_feeder_last_heartbeat_utc: null,
+      },
+      global_banner: inFlight ? "refreshing" : "ok",
+      degraded_count: 0,
+      unavailable_count: 0,
+      domains: {},
+    });
+
+    let releaseFast: (() => void) | null = null;
+    let call = 0;
+    const fetchSummary = vi.fn(() => {
+      call += 1;
+      if (call === 1) return Promise.resolve(mkSummary(true)); // starts 60 s idle timer + 1.5 s fast timer
+      if (call === 2) {
+        // Hold this fast poll in-flight across the 60 s idle tick, then settle with in_flight=false.
+        return new Promise<FreshnessSummaryResponse>((resolve) => {
+          releaseFast = () => resolve(mkSummary(false));
+        });
+      }
+      return Promise.resolve(mkSummary(false));
+    });
+
+    const poller = new FreshnessPoller({ fetchSummary, mono, timeoutMs: 70_000 });
+    poller.start();
+    await advance(0);
+    expect(fetchSummary).toHaveBeenCalledTimes(1);
+
+    // Fast poll starts at 1.5 s and stays in-flight when the 60 s idle timer fires.
+    await advance(60_000);
+    expect(fetchSummary).toHaveBeenCalledTimes(2);
+    releaseFast!();
+    await advance(0);
+
+    // The idle timer must still be alive and fire 60 s after the collision (not dead forever).
+    await advance(POLL_INTERVAL_MS);
+    expect(fetchSummary).toHaveBeenCalledTimes(3);
+    poller.stop();
+  });
 });
