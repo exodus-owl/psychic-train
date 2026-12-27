@@ -144,8 +144,8 @@ New API surface: [list — or 'N/A']
 ```
 Path routing: feature-scoped → `process/features/{feature}/backlog/`; general-plans → `process/general-plans/backlog/`. (c) write `## Inner Loop Refresh Note` if any sections changed. Then proceed to step 9.3.
    3. Re-run [VALIDATE] V1-V7 inline after supplement.
-   4. If CONDITIONAL after supplement: accept and proceed to MANDATORY PAUSE.
-   Under /goal autonomous execution: auto-supplement + re-run once; if still CONDITIONAL: accept autonomously and proceed.
+   4. If CONDITIONAL after supplement: name each open gap at the MANDATORY PAUSE; the owner accepts each by name or it goes back to PLAN (D-54).
+   Under /goal autonomous execution: auto-supplement + re-run once; if still CONDITIONAL: stop and put each open gap to the owner (D-54).
 
 See `process/development-protocols/orchestration.md` §VALIDATE Gate for skip conditions,
 gate verdicts, and BLOCKED escalation path. Full V1–V7 sequence: invoke `vc-validate-findings`.

@@ -14,13 +14,7 @@ from api.scripts.pair_trading_seed import conditions as conditions_seed
 from api.scripts.pair_trading_seed import pair as pair_seed
 from api.scripts.pair_trading_seed import screen as screen_seed
 from api.scripts.pair_trading_seed import supply as supply_seed
-from api.tests.pair_trading.cg_fakes import FakeCodec, RaisingCodec
-
-
-class _NoDpapi(RaisingCodec):
-    """DPAPI absent (Linux CI): every encryption fails."""
-    def encode(self, data: bytes) -> bytes:
-        raise OSError("DPAPI is not available")
+from api.tests.pair_trading.cg_fakes import FakeCodec
 
 
 def _seed_all(tmp_path_factory, name: str, on_windows: bool):

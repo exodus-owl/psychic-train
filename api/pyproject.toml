@@ -72,8 +72,9 @@ pythonpath = [".."]
 # subprocess tests across idle workers. Pass `-n 0` for a single-process run (pdb, profiling one test).
 markers = [
     "integration: hits the real exchange over the network (deselected by default)",
+    "timing: measures time or starts many databases; CI runs it alone with `-m timing -n 0`",
 ]
-addopts = "-m 'not integration' -n auto --dist worksteal"
+addopts = "-m 'not integration and not timing' -n auto --dist worksteal"
 
 [build-system]
 requires = ["hatchling"]

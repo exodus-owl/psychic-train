@@ -118,6 +118,8 @@ export function useElementWidth(fallback: number): [(el: HTMLDivElement | null) 
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     if (!el || typeof ResizeObserver === "undefined") return;
+    const initial = Math.floor(el.getBoundingClientRect().width);
+    if (initial > 0) setWidth(initial);
     const ro = new ResizeObserver(([entry]) => {
       const w = Math.floor(entry.contentRect.width);
       if (w > 0) setWidth(w);

@@ -76,3 +76,7 @@ tools/data-integration/.venv/
 
 # Screenshots made by the vc-agent-browser skill
 **/skills/vc-agent-browser/screenshots/
+
+# Windows PowerShell module cache: a PowerShell run started from the repo root can write it here instead of the
+# user profile (27-12-26: it blocked the PC sync, which needs a clean tree).
+/Microsoft/
