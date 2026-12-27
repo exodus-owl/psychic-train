@@ -20,12 +20,14 @@ from api.tests.tooling_guards._common import API_DIR, REPO_ROOT
 pytestmark = pytest.mark.timing
 
 D0 = pd.Timestamp("2026-01-01T00:00:00Z")
+HOUR = pd.Timedelta(hours=1)
 US = pd.Timedelta("1us")
 CUTOFF = 1000                                           # every base row belongs to a run up to this one
 N = 200
 FIRST_LIVE = D0 + pd.Timedelta(hours=120)
 BARS = [*(f"ohlcv:hyperliquid-perp:{c}:1h:close" for c in ("BTC", "ETH", "SOL")),
-        "ohlcv:hyperliquid-perp-all:BTC:1h:close", "funding:hyperliquid-perp-all:BTC:1h:rate"]
+        "ohlcv:hyperliquid-perp-all:BTC:1h:close", "funding:hyperliquid-perp-all:BTC:1h:rate",
+        "ohlcv:binance-usdm:BTCUSDT:1d:close", *(f"funding:binance-usdm:BTCUSDT:{h}:rate" for h in ("2h", "4h", "8h"))]
 EVENTS = ["funding:binance:BTC:-:rate"]
 SNAPS = [*(f"stablecoins:defillama:{c}:1d:circulating_usd" for c in ("all", "usdt", "usdc")),
          "perp:hyperliquid-ctx:BTC:1h:premium"]
@@ -75,7 +77,8 @@ def effective(df: pd.DataFrame, policy: str) -> pd.Series:
     if policy == "as_of:observed":
         return df["knowledge_ts_utc"]
     back = (df["quality_flag"] == "backfill") & (df["event_ts_utc"] < FIRST_LIVE)
-    return df["knowledge_ts_utc"].where(~back, df["event_ts_utc"] + pd.Timedelta(hours=1, seconds=60))
+    period = df["series_id"].str.split(":").str[3].map({"1h": HOUR, "2h": 2 * HOUR, "4h": 4 * HOUR, "8h": 8 * HOUR, "1d": 24 * HOUR})
+    return df["knowledge_ts_utc"].where(~back, df["event_ts_utc"] + period + pd.Timedelta(seconds=60))
 
 
 def expected(df: pd.DataFrame, policy: str, t0: pd.Timestamp) -> pd.DataFrame:

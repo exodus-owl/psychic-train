@@ -262,7 +262,7 @@ def test_registry_and_handlers_wired():
     # Pin move (Step 1 PR 2, 26-12-26): five research-store jobs, off until the owner turns them on.
     captures = {"lake_hl_perp_bars", "lake_hl_funding_all", "lake_hl_ctx_hourly", "direction_option_marks"}
     store = {"lake_ohlcv_mirror", "lake_snapshot_archive", "lake_hl_universe", "lake_perp_mirror", "lake_maintenance",
-             "lake_archive_ingest", "lake_hl_funding_backfill"}
+             "lake_archive_ingest", "lake_hl_funding_backfill", "lake_xv_binance_usdm"}
     assert set(specs) == captures | store
     assert {i for i, s in specs.items() if s.enabled} == captures
     assert all(s.serves_sections == ("/system",) for s in specs.values())

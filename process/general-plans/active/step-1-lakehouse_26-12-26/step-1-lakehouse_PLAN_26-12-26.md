@@ -239,6 +239,23 @@ Step 27, on a copy of the real archive in a scratch data root (95 bar, 53 fundin
 | B28 | A new coin has no first archived payment yet | The backfill waits until the capture has seen it |
 | B29 | The bars of `lake_backfill_ohlcv.py` belong to `lake_ohlcv_mirror`, one owner per series | Its runs carry that dataset id; its cursor is found by its own `source_version` |
 
+## Found while building PR 6 (builder, 27-12-26)
+
+Branch `claude/step1-pr6-binance`, on top of PR 5. Tried against the real Binance in a scratch data root: one live day of all contracts and the whole history of 40, delisted ones included.
+
+| # | Point | What the code does |
+|---|---|---|
+| B30 | The bulk funding files have the period column `funding_interval_hours` in every file since 2020 (P14) | Used for history. `fapi` has no such field: there it is the distance to the payment before, else to the next. Equal to the column in 99.9 % of 41,827 payments |
+| B31 | **Some contracts paid every 2 hours** (CYBER in September 2023, AERGO 16 to 25-04-2025: 106 payments, together -75 %). By A3-7 they would give no row | `2h` joins the `series_id` grammar and `INTERVAL_SECONDS`. **Differs from A3-7; the reviewer confirms it** |
+| B32 | Stock contracts are paid a dividend as a second, `Special` payment one second after the regular one | The period gets the sum; `meta_json.special` lists it |
+| B33 | After a contract stops, both sources go on giving flat bars without volume for years | A day without a trade is no bar, so a contract ends at its last trade (AC-MF-5). Funding is kept as received, also where Binance goes on paying its default rate |
+| B34 | 18 folders `<symbol>SETTLED` hold an earlier contract of the same symbol and mostly repeat its bars | They only fill days the symbol's own files lack |
+| B35 | The two sources differ up to 0.2 % in volume on single days (DGB, 27 and 28-03-2024); prices are equal | Margins for P8: prices 0.1 %, volumes 1 %, funding 1e-8. A contract without a file yet, or no longer known to `fapi`, has nothing to compare |
+| B36 | A `.CHECKSUM` file per file would double about 47,000 requests | The file listing already gives the MD5 of each file; every file is checked against it |
+| B37 | Requests go through the ledger with the shares it has: 30 a minute for the files, 240 weight for `fapi`. The approval text of the `fapi` share names other uses | The numbers are unchanged; D-39 and momentum Q7 approve the use. **The owner may want it added to that text** |
+| B38 | Five listed contracts have a Chinese name, which the grammar does not take | Not stored, listed in `meta_json.unnamed` |
+| B39 | One contract can take 6 minutes at 30 files a minute | No new contract starts after 5 minutes; then 5 minutes pause for the other jobs |
+
 ## Repairs r1 (builder, 26-12-26)
 
 | Finding | Repair |
