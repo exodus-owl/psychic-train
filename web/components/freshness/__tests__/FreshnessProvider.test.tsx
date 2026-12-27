@@ -133,7 +133,7 @@ describe("FreshnessProvider", () => {
     expect(screen.getByTestId("tick").textContent).toBe("1");
   });
 
-  it("enters failed phase when API summary fetch rejects", async () => {
+  it("enters failed phase only after two consecutive API summary fetch rejections", async () => {
     const fetchSummary = vi.fn(async () => {
       throw new Error("Failed to fetch");
     });
@@ -146,6 +146,12 @@ describe("FreshnessProvider", () => {
 
     await act(async () => {
       await Promise.resolve();
+    });
+    expect(screen.getByTestId("phase").textContent).toBe("waiting");
+
+    await act(async () => {
+      monoNow += 5_000;
+      await vi.advanceTimersByTimeAsync(5_000);
     });
     expect(screen.getByTestId("phase").textContent).toBe("failed");
   });

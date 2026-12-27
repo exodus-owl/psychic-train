@@ -206,10 +206,11 @@ test.describe("RFC-004 unified freshness strip and ChartStatus across all pages"
     test.setTimeout(120_000);
     const external = await enforceLoopbackOnly(context);
 
-    let mode: "ok" | "unreachable" | "stopped" | "bootstrapping" | "other_degraded" | "degraded" | "refreshing" | "other_in_flight" = "ok";
+    let mode: "ok" | "unreachable" | "stopped" | "bootstrapping" | "other_degraded" | "degraded" | "degraded_refreshing" | "refreshing" | "other_in_flight" = "ok";
     let rev = 1;
     let inFlight = false;
     let boardCalls = 0;
+    let unreachableAttempts = 0;
 
     await page.route("**/api/screener/board*", async (route) => {
       boardCalls += 1;
@@ -218,6 +219,7 @@ test.describe("RFC-004 unified freshness strip and ChartStatus across all pages"
 
     await page.route("**/api/freshness/summary", async (route) => {
       if (mode === "unreachable") {
+        unreachableAttempts += 1;
         return route.abort("failed");
       }
       if (mode === "stopped") {
@@ -258,8 +260,13 @@ test.describe("RFC-004 unified freshness strip and ChartStatus across all pages"
         const base = makeSummaryPayload({ global_banner: "upstream_degraded", degraded_count: 1 });
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(base) });
       }
-      if (mode === "degraded") {
-        const base = makeSummaryPayload({ global_banner: "upstream_degraded", degraded_count: 1 });
+      if (mode === "degraded" || mode === "degraded_refreshing") {
+        const base = makeSummaryPayload({
+          global_banner: mode === "degraded_refreshing" ? "refreshing" : "upstream_degraded",
+          degraded_count: 1,
+          in_flight: mode === "degraded_refreshing",
+          in_flight_datasets: mode === "degraded_refreshing" ? ["screener_ohlcv"] : [],
+        });
         base.domains.screener.status = "warning";
         base.domains.screener.alerts = ["schema_drift"];
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(base) });
@@ -337,6 +344,13 @@ test.describe("RFC-004 unified freshness strip and ChartStatus across all pages"
     await expect(page.getByTestId("strip-banner-degraded")).toHaveText("Upstream provider degraded");
     await expect(page.getByTestId("strip-schema-drift")).toContainText("Schema drift quarantined");
 
+    // 3c. QD-10: Refreshing never hides an active degraded warning
+    mode = "degraded_refreshing";
+    await pollSummary(65_000);
+    await expect(page.getByTestId("strip-banner-degraded")).toHaveText("Upstream provider degraded");
+    await expect(page.getByTestId("strip-refreshing-note")).toHaveText("Refreshing…");
+    await expect(page.getByTestId("strip-schema-drift")).toContainText("Schema drift quarantined");
+
     // 4. Bootstrapping
     mode = "bootstrapping";
     await pollSummary(65_000);
@@ -347,9 +361,16 @@ test.describe("RFC-004 unified freshness strip and ChartStatus across all pages"
     await pollSummary(65_000);
     await expect(page.getByTestId("strip-banner-supervisor_stopped")).toHaveText("Supervisor stopped");
 
-    // 6. API unreachable keeps rendered screener content visible
+    // 6. QD-6: 1 failed poll does NOT show unreachable and retries after 5 s; 2nd consecutive failure shows unreachable
     mode = "unreachable";
-    await page.clock.runFor(65_000);
+    for (let i = 0; i < 35 && unreachableAttempts < 1; i += 1) {
+      await page.clock.runFor(2_000);
+    }
+    expect(unreachableAttempts).toBe(1);
+    await expect(page.getByTestId("strip-banner-unreachable")).toHaveCount(0);
+    await expect(page.getByTestId("strip-banner-supervisor_stopped")).toHaveText("Supervisor stopped");
+    await page.clock.runFor(5_500);
+    expect(unreachableAttempts).toBe(2);
     await expect(page.getByTestId("strip-banner-unreachable")).toHaveText("API server unreachable (retrying…)");
     await expect(page.getByTestId("spaghetti-legend")).toBeVisible();
 

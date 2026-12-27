@@ -139,4 +139,72 @@ describe("perp API GET deduplication and mutation invalidation", () => {
     expect(staleRes.models).toEqual([{ id: "m1", state: "pending" }]);
     expect(freshRes.models).toEqual([{ id: "m1", state: "confirmed" }]);
   });
+
+  it("(f) retries GET on 503/429 with 1 s, 2 s, 4 s delays and reports each retry", async () => {
+    const delays: number[] = [];
+    const attempts: Array<{ attempt: number; total: number; status: number }> = [];
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ detail: "busy" }, 503))
+      .mockResolvedValueOnce(jsonResponse({ detail: "rate_limited" }, 429))
+      .mockResolvedValueOnce(jsonResponse({ symbol: "BTC", series: [] }, 200));
+
+    const res = await fetchPerpSeries("BTC", undefined, undefined, {
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+      onRetry: (attempt, total, status) => {
+        attempts.push({ attempt, total, status });
+      },
+    });
+    expect(res.symbol).toBe("BTC");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(delays).toEqual([1_000, 2_000]);
+    expect(attempts).toEqual([
+      { attempt: 2, total: 4, status: 503 },
+      { attempt: 3, total: 4, status: 429 },
+    ]);
+  });
+
+  it("(g) stops after 3 busy retries (4 attempts total) and does not retry timeouts or network errors", async () => {
+    const delays: number[] = [];
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ detail: "busy" }, 503))
+      .mockResolvedValueOnce(jsonResponse({ detail: "busy" }, 503))
+      .mockResolvedValueOnce(jsonResponse({ detail: "busy" }, 503))
+      .mockResolvedValueOnce(jsonResponse({ detail: "busy" }, 503));
+
+    await expect(
+      fetchPerpModels({
+        sleep: async (ms) => {
+          delays.push(ms);
+        },
+      }),
+    ).rejects.toThrow(/503/);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(delays).toEqual([1_000, 2_000, 4_000]);
+
+    fetchMock.mockReset();
+    const timeoutErr = new Error("timed out");
+    timeoutErr.name = "TimeoutError";
+    fetchMock.mockRejectedValueOnce(timeoutErr);
+    await expect(
+      fetchPerpModels({
+        sleep: async () => {
+          throw new Error("should not retry timeout");
+        },
+      }),
+    ).rejects.toThrow(/timed out/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockReset();
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(
+      fetchPerpModels({
+        sleep: async () => {
+          throw new Error("should not retry network error");
+        },
+      }),
+    ).rejects.toThrow(/Failed to fetch/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

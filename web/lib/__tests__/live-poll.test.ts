@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LivePoller, POLL_INTERVAL_MS } from "@/lib/live-poll";
+import { FreshnessPoller, LivePoller, POLL_INTERVAL_MS, RETRY_FIRST_FAILURE_MS } from "@/lib/live-poll";
+import type { FreshnessSummaryResponse } from "@/lib/types/freshness";
 import type { RefreshStatus } from "@/lib/types/refresh";
 
 const SERVER = Date.UTC(2026, 9, 3, 12, 3);
@@ -78,12 +79,19 @@ describe("live-poll", () => {
     await advance(9_999);
     expect(fetchStatus).toHaveBeenCalledTimes(1);
     await advance(1);
-    expect(poller.getStatus().phase).toBe("failed");
-    // After one failure the next check waits 120 s.
-    await advance(119_999);
+    // First failure stays out of "failed" and retries quickly after 5 s.
+    expect(poller.getStatus()).toMatchObject({ phase: "waiting", failures: 1 });
+    await advance(RETRY_FIRST_FAILURE_MS - 1);
     expect(fetchStatus).toHaveBeenCalledTimes(1);
     await advance(1);
     expect(fetchStatus).toHaveBeenCalledTimes(2);
+    // Second consecutive timeout enters "failed" and backs off to 120 s.
+    await advance(10_000);
+    expect(poller.getStatus()).toMatchObject({ phase: "failed", failures: 2 });
+    await advance(119_999);
+    expect(fetchStatus).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(fetchStatus).toHaveBeenCalledTimes(3);
     poller.stop();
   });
 
@@ -128,7 +136,7 @@ describe("live-poll", () => {
     poller.stop();
   });
 
-  it("waits 120, 240, 300, 300 s after consecutive failures and 60 s after a success", async () => {
+  it("waits 5 s after first failure, then 120, 240, 300, 300 s after consecutive failures and 60 s after a success", async () => {
     let fail = true;
     const fetchStatus = vi.fn(async () => {
       if (fail) throw new Error("down");
@@ -137,23 +145,25 @@ describe("live-poll", () => {
     const poller = new LivePoller({ fetchStatus, mono });
     poller.start();
     await advance(0);
-    for (const wait of [120_000, 240_000, 300_000, 300_000]) {
+    expect(poller.getStatus()).toMatchObject({ phase: "waiting", failures: 1 });
+    for (const wait of [RETRY_FIRST_FAILURE_MS, 120_000, 240_000, 300_000, 300_000]) {
       const calls = fetchStatus.mock.calls.length;
       await advance(wait - 1);
       expect(fetchStatus).toHaveBeenCalledTimes(calls);
-      if (wait === 300_000 && calls === 4) fail = false;
+      if (wait === 300_000 && calls === 5) fail = false;
       await advance(1);
       expect(fetchStatus).toHaveBeenCalledTimes(calls + 1);
+      if (calls === 1) expect(poller.getStatus()).toMatchObject({ phase: "failed", failures: 2 });
     }
     expect(poller.getStatus()).toMatchObject({ phase: "ok", failures: 0 });
     await advance(POLL_INTERVAL_MS - 1);
-    expect(fetchStatus).toHaveBeenCalledTimes(5);
-    await advance(1);
     expect(fetchStatus).toHaveBeenCalledTimes(6);
+    await advance(1);
+    expect(fetchStatus).toHaveBeenCalledTimes(7);
     poller.stop();
   });
 
-  it("a failure keeps lastGood; a null server_time succeeds without syncing the clock", async () => {
+  it("a single failure keeps lastGood and ok phase, retries in 5 s, and a null server_time succeeds without syncing the clock", async () => {
     const answers: (RefreshStatus | Error)[] = [status(), new Error("down"), status({ server_time: null })];
     const fetchStatus = vi.fn(async () => {
       const next = answers.shift()!;
@@ -167,15 +177,16 @@ describe("live-poll", () => {
     expect(good?.serverMs).toBe(SERVER);
 
     await advance(POLL_INTERVAL_MS);
-    expect(poller.getStatus()).toMatchObject({ phase: "failed", failures: 1 });
+    expect(poller.getStatus()).toMatchObject({ phase: "ok", failures: 1 });
     expect(poller.getStatus().lastGood).toBe(good);
 
-    await advance(120_000);
+    await advance(RETRY_FIRST_FAILURE_MS);
     expect(poller.getStatus().phase).toBe("ok");
+    expect(poller.getStatus().failures).toBe(0);
     expect(poller.getStatus().lastGood?.status.server_time).toBeNull();
     expect(poller.getStatus().lastGood?.serverMs).toBe(SERVER);
     // Still the clock of the first answer, run on by monotonic time.
-    expect(poller.serverNowMs()).toBe(SERVER + POLL_INTERVAL_MS + 120_000);
+    expect(poller.serverNowMs()).toBe(SERVER + POLL_INTERVAL_MS + RETRY_FIRST_FAILURE_MS);
 
     // A poller whose only answer had no clock has none at all.
     const clockless = new LivePoller({ fetchStatus: async () => status({ server_time: null }), mono });
@@ -255,7 +266,7 @@ describe("live-poll", () => {
     expect(poller.getData().tick).toBe(0);
     await advance(POLL_INTERVAL_MS);
     expect(poller.getData().tick).toBe(1); // a failed check settles too
-    await advance(120_000);
+    await advance(RETRY_FIRST_FAILURE_MS);
     expect(poller.getData().tick).toBe(2);
     expect(listener).toHaveBeenCalled();
     poller.stop();
@@ -321,5 +332,77 @@ describe("live-poll", () => {
     expect(fetchStatus).toHaveBeenCalledTimes(4);
     poller.stop();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("FreshnessPoller: first idle or fast failure stays ok and retries in 5 s; second consecutive failure enters failed", async () => {
+    const summary = (inFlight = false): FreshnessSummaryResponse => ({
+      status: "pass",
+      server_time: "2026-10-03T12:03:00Z",
+      supervisor_alive: true,
+      supervisor_heartbeat_at: "2026-10-03T12:02:55Z",
+      freshness_revision: 1,
+      in_flight: inFlight,
+      in_flight_datasets: inFlight ? ["screener_ohlcv"] : [],
+      bootstrapping: false,
+      supervisor: {
+        running: true,
+        state: "running",
+        disabled_reason: null,
+        last_heartbeat_utc: "2026-10-03T12:02:55Z",
+        heartbeat_age_seconds: 5,
+        heartbeat_threshold_seconds: 120,
+        last_refresh_utc: "2026-10-03T12:01:00Z",
+        next_refresh_utc: "2026-10-03T12:15:00Z",
+        collector_running: true,
+        collector_last_heartbeat_utc: null,
+        route_feeder_last_heartbeat_utc: null,
+      },
+      global_banner: inFlight ? "refreshing" : "ok",
+      degraded_count: 0,
+      unavailable_count: 0,
+      domains: {},
+    });
+
+    // Case 1: idle check fails first -> stays "ok", retries in 5 s -> 2nd failure enters "failed".
+    const idleAnswers: (FreshnessSummaryResponse | Error)[] = [summary(false), new Error("drop"), new Error("still down")];
+    const fetchIdle = vi.fn(async () => {
+      const next = idleAnswers.shift()!;
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    const idlePoller = new FreshnessPoller({ fetchSummary: fetchIdle, mono });
+    idlePoller.start();
+    await advance(0);
+    expect(idlePoller.getState()).toMatchObject({ phase: "ok", failures: 0 });
+    await advance(POLL_INTERVAL_MS);
+    expect(idlePoller.getState()).toMatchObject({ phase: "ok", failures: 1 });
+    await advance(RETRY_FIRST_FAILURE_MS - 1);
+    expect(fetchIdle).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(fetchIdle).toHaveBeenCalledTimes(3);
+    expect(idlePoller.getState()).toMatchObject({ phase: "failed", failures: 2 });
+    idlePoller.stop();
+
+    // Case 2: fast check fails first -> clears fast timer, stays "ok", and STILL schedules 5 s retry (not 60 s).
+    const fastAnswers: (FreshnessSummaryResponse | Error)[] = [summary(true), new Error("fast drop"), summary(false)];
+    const fetchFast = vi.fn(async () => {
+      const next = fastAnswers.shift()!;
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    const fastPoller = new FreshnessPoller({ fetchSummary: fetchFast, mono });
+    fastPoller.start();
+    await advance(0);
+    expect(fetchFast).toHaveBeenCalledTimes(1);
+    // Fast poll fires at 1.5 s and fails.
+    await advance(1_500);
+    expect(fetchFast).toHaveBeenCalledTimes(2);
+    expect(fastPoller.getState()).toMatchObject({ phase: "ok", failures: 1 });
+    await advance(RETRY_FIRST_FAILURE_MS - 1);
+    expect(fetchFast).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(fetchFast).toHaveBeenCalledTimes(3);
+    expect(fastPoller.getState()).toMatchObject({ phase: "ok", failures: 0 });
+    fastPoller.stop();
   });
 });
