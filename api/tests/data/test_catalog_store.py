@@ -297,6 +297,14 @@ def test_the_ingest_cutoff_hides_later_runs(lake):
     assert got["value"].tolist() == [1.0, 2.0]
 
 
+def test_asking_for_no_series_gives_an_empty_table_with_the_usual_columns(lake):
+    put(rows(CLOSE, [1.0]))
+    some = cs.as_of([CLOSE], lake["now"])
+    for got in (cs.as_of([], lake["now"]), cs.as_of([], lake["now"], start=T0), cs.latest([])):
+        assert got.empty and list(got.columns) == list(some.columns)
+        assert got["event_ts_utc"].dtype == some["event_ts_utc"].dtype and got["value"].dtype == some["value"].dtype
+
+
 def test_as_of_refuses_unknown_mutable_and_unsuited_series(lake):
     put(rows(CLOSE, [1.0]))
     put(rows("funding:binance:BTC:-:rate", [1.0]))

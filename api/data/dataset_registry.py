@@ -764,6 +764,38 @@ DEFAULT_SPECS: tuple[DatasetSpec, ...] = (
         report_group="Research Archive (Binance options)",
         serves_sections=("/system",),
     ),
+    # Step 1 (D-39): the research store. Off until the owner turns it on in `system_toggles.json`. No `upstream_ids`:
+    # a feed with a warning must not stop the copy of what it did store.
+    *(
+        DatasetSpec(
+            dataset_id=dataset_id,
+            domain="research_lake",
+            provider=provider,
+            recovery_mode=recovery,  # type: ignore[arg-type]
+            calendar_profile=calendar,  # type: ignore[arg-type]
+            freshness_ttl_seconds=ttl,
+            stale_after_seconds=stale,
+            proactive_lead_seconds=0,
+            priority=4,
+            handler_id=dataset_id,
+            display_name=name,
+            report_group="Research Store",
+            serves_sections=("/system",),
+            enabled=False,
+            disabled_reason="waits for the owner to turn on the research store",
+        )
+        for dataset_id, provider, recovery, calendar, ttl, stale, name in (
+            ("lake_ohlcv_mirror", "local_cache", "derived", "crypto_24x7", 3600, 14400, "Research Store: Price Bars"),
+            ("lake_snapshot_archive", "local_cache", "forward_only", "daily_utc_window", 21600, 172800,
+             "Research Store: Daily Copies (ETF, Stablecoins, On-chain)"),
+            ("lake_hl_universe", "hyperliquid_info", "forward_only", "daily_utc_window", 21600, 172800,
+             "Research Store: Hyperliquid Listed Coins"),
+            ("lake_perp_mirror", "local_cache", "derived", "crypto_24x7", 3600, 14400,
+             "Research Store: Funding and Impact Spread (BTC/ETH)"),
+            ("lake_maintenance", "local_cache", "derived", "daily_utc_window", 86400, 259200,
+             "Research Store: Upkeep and Backup"),
+        )
+    ),
     DatasetSpec(
         dataset_id="portfolio_hl",
         domain="portfolio",

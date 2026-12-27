@@ -206,6 +206,21 @@ Step zero, on DuckDB 2.0.1 in a throwaway folder: F1 to F3 hold on the locked ve
 | B6 | A shared connection helper replaces a fourth DuckDB opener in the install script | `bare_connection()` |
 | B7 | A row holds one flag. A backfilled row marked `provider_flagged` loses `backfill`: `exchange_close` would hide it from history, and it would start the live mirror, after which the rest of the backfill is refused | Only an `ok` row starts `first_live_mirror`. Backfills keep their flag and list flagged hours in the run (P5, P13) |
 
+## Found while building PR 2 (builder, 26-12-26)
+
+The owner let PR 2 start before PR 1 merged ("i want to continue building", 26-12-26). Branch `claude/step1-pr2-feeds`, on top of PR 1; it opens after PR 1 has merged and takes over what the review changes there.
+
+Tried on a copy of the real caches in a temporary data root: 392,000 values in 8 MB; bars 10.7 s, perp stores 12.5 s, daily copies 4.1 s; a second run adds 0 rows; peak memory 201 MB above the start.
+
+| # | Point | What the code does |
+|---|---|---|
+| B8 | The supervisor drops `internal_gaps` of a `forward_only` dataset | The two mirrors are registered as `derived`, which is also what they are |
+| B9 | With `upstream_ids`, a feed that stays on `warning` (on-chain does since 14-12-26) would stop its copy as well | No `upstream_ids`. The daily copy runs from 06:00 UTC, after the daily feeds |
+| B10 | Sending all cached bars every hour is 268,000 rows | After the first run only the newest 48 stored bars and the new ones. An older bar that the venue corrects later is not seen |
+| B11 | The first run took 309 MB in one batch (P9: 300) | Stored in parts of about 100,000 rows |
+| B12 | A daily file that exists means "done today" | It is written last, so a run that stopped halfway is repeated and adds nothing twice |
+| B13 | Funding of the perp stores says itself what was collected live | `append_batch(first_live=...)` sets the boundary; bars keep the rule of the first new `ok` row |
+
 ## Repairs r1 (builder, 26-12-26)
 
 | Finding | Repair |
