@@ -64,11 +64,11 @@ def guarded(ctx: JobContext, work: Callable[[JobContext], DatasetRunResult]) -> 
 
 
 def store(ctx: JobContext, table_class: str, rows: pd.DataFrame, *, meta: Mapping[str, Any] | None = None,
-          **kw: Any) -> cs.RunResult:
+          knowledge_ts_utc: pd.Series | None = None, **kw: Any) -> cs.RunResult:
     """`append_batch` with this job's name, the payload's hash and its details."""
     digest = hashlib.sha256(pd.util.hash_pandas_object(rows, index=False).to_numpy().tobytes()).hexdigest()
     return cs.append_batch(
-        table_class, rows, knowledge_ts_utc=None, source_version_base=f"{ctx.dataset_id}@1#{digest[:16]}",
+        table_class, rows, knowledge_ts_utc=knowledge_ts_utc, source_version_base=f"{ctx.dataset_id}@1#{digest[:16]}",
         run_meta={"dataset_id": ctx.dataset_id, "payload_sha256": digest, **(meta or {})}, **kw)
 
 

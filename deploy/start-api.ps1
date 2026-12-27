@@ -62,6 +62,7 @@ if ($DryRun) {
     Write-Host "SCREENER_WATCHLIST_PATH = $(if ($config.WatchlistPath) { $config.WatchlistPath } else { '(default: api\data\watchlist.json)' })"
     Write-Host "AutoPull                = $($config.AutoPull) (skipped in dry run)"
     Write-Host "LSE key source          = $(Get-LseKeySource) (not read in dry run)"
+    Write-Host "FRED key source         = $(Get-FredKeySource) (not read in dry run)"
     Write-Host "Telegram config source  = $(Get-TelegramConfigSource) (not read in dry run)"
     Write-Host "command                 = $($config.UvPath) $($apiArgs -join ' ')  (in $($config.RepoRoot))"
     exit 0
@@ -69,6 +70,8 @@ if ($DryRun) {
 
 # LSE_API_KEY: kept if already set, else decrypted from the DPAPI key file (set-lse-key.ps1).
 Import-LseApiKey
+# FRED_API_KEY: the same rule, from set-fred-key.ps1.
+Import-FredApiKey
 # Telegram config: kept if already set, else decrypted from the DPAPI file (set-telegram-key.ps1).
 Import-TelegramConfig
 
