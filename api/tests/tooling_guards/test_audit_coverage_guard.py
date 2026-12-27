@@ -22,6 +22,8 @@ AUDITED: dict[str, tuple[str, str]] = {
     "defillama_stablecoins": ("data/defillama_adapter.py", "defillama_stablecoins"),
     "liqtide": ("data/liqtide_adapter.py", "liqtide"),
     "onchain_growth": ("scripts/snapshot_chain_growth.py", "onchain_growth"),
+    # Writes through merge_series, the audited write site of the other chains.
+    "onchain_bnb": ("scripts/snapshot_chain_growth.py", "onchain_growth"),
 }
 # The other equity and LiqTide write sites of the coverage table.
 EXTRA_AUDIT_SITES: tuple[tuple[str, str], ...] = (
@@ -42,6 +44,7 @@ EXEMPT: dict[str, str] = {
     "lake_snapshot_archive": "audited by the store's writer",
     "lake_hl_universe": "audited by the store's writer",
     "lake_perp_mirror": "audited by the store's writer",
+    "lake_fred_alfred": "audited by the store's writer",
     "lake_maintenance": "writes no values",
     "lake_archive_ingest": "audited by the store's writer",
     "lake_hl_funding_backfill": "raw copy; `lake_archive_ingest` audits it",

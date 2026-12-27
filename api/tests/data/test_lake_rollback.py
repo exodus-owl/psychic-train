@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 from api.data import cache, dataset_registry as dr, freshness_supervisor
 from api.main import app
 
-STORE_JOBS = {"lake_ohlcv_mirror", "lake_snapshot_archive", "lake_hl_universe", "lake_perp_mirror", "lake_maintenance",
+STORE_JOBS = {"lake_ohlcv_mirror", "lake_snapshot_archive", "lake_hl_universe", "lake_fred_alfred",
+              "lake_perp_mirror", "lake_maintenance",
               "lake_archive_ingest", "lake_hl_funding_backfill"}
 NOW = dt.datetime(2026, 12, 20, 12, 0, tzinfo=dt.timezone.utc)
 OWN_VIEW = {"/api/freshness/summary", "/api/system/status"}              # these list the datasets themselves

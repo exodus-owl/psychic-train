@@ -717,7 +717,9 @@ def _instant(t: Any, name: str) -> pd.Timestamp:
 
 
 def _read(series_ids: Iterable[str], where: str, params: list[Any], *, availability: str = "observed",
-          known_by: pd.Timestamp | None = None, cutoff: int | None = None) -> pd.DataFrame:
+          known_by: pd.Timestamp | None = None, cutoff: int | None = None, output: str = "pandas") -> Any:
+    if output not in ("pandas", "arrow"):
+        raise ValueError(f"unknown output {output!r}")
     ids = list(dict.fromkeys(series_ids))
     with reader() as con:
         _frame(con, "_ids", pd.DataFrame({"series_id": pd.Series(ids, dtype="str")}))
@@ -743,19 +745,23 @@ def _read(series_ids: Iterable[str], where: str, params: list[Any], *, availabil
                 LEFT JOIN (SELECT * FROM lake.first_live_mirror WHERE TRUE {by_run}) f USING (series_id)
                 WHERE {where}""")
         known = "" if known_by is None else f"AND effective_ts <= TIMESTAMPTZ '{known_by.isoformat()}'"
-        return con.execute(
-            f"""SELECT * EXCLUDE (effective_ts, run_seq) FROM (
+        sql = (
+            f"""SELECT * EXCLUDE ({'run_seq' if output == 'arrow' else 'effective_ts, run_seq'}) FROM (
                   SELECT * FROM ({' UNION ALL '.join(parts)}) WHERE TRUE {by_run} {known}
                   QUALIFY row_number() OVER (PARTITION BY series_id, event_ts_utc ORDER BY effective_ts DESC, run_seq DESC) = 1)
-                WHERE quality_flag <> 'absent' ORDER BY series_id, event_ts_utc""", params * len(parts)).df()
+                WHERE quality_flag <> 'absent' ORDER BY series_id, event_ts_utc""")
+        if output == "arrow":                                  # read whole: an open Arrow reader blocks the connection
+            return con.sql(sql, params=params * len(parts)).to_arrow_table()
+        return con.execute(sql, params * len(parts)).df()
 
 
 def as_of(series_ids: Iterable[str], t0: Any, *, ingest_cutoff: int | None = None, start: Any = None,
-          availability: str = "observed") -> pd.DataFrame:
+          availability: str = "observed", output: str = "pandas") -> Any:
     """What was known at `t0`, and nothing later: per key the row with the greatest knowledge time up to `t0`.
 
     `ingest_cutoff` hides every run after it, so a recorded calculation can be repeated. `availability` is `observed`
     unless a caller asks for `exchange_close`: then a backfilled bar counts as known 60 s after it closed.
+    `output="arrow"` gives a `pyarrow.Table` with one more column, `effective_ts`: when the row became known by that rule.
     """
     if availability not in ("observed", "exchange_close"):
         raise ValueError(f"unknown availability {availability!r}")
@@ -764,12 +770,12 @@ def as_of(series_ids: Iterable[str], t0: Any, *, ingest_cutoff: int | None = Non
     if start is not None:
         where += " AND event_ts_utc >= ?::TIMESTAMPTZ"
         params.append(_instant(start, "start").isoformat())
-    return _read(series_ids, where, params, availability=availability, known_by=at, cutoff=ingest_cutoff)
+    return _read(series_ids, where, params, availability=availability, known_by=at, cutoff=ingest_cutoff, output=output)
 
 
-def latest(series_ids: Iterable[str]) -> pd.DataFrame:
+def latest(series_ids: Iterable[str], *, output: str = "pandas") -> Any:
     """The newest stored value of every key, for diagnostics. Not causal: never an input of a calculation."""
-    return _read(series_ids, "TRUE", [])
+    return _read(series_ids, "TRUE", [], output=output)
 
 
 def series_state(dataset_id: str) -> pd.DataFrame:
@@ -809,12 +815,22 @@ def run_details(source: str) -> list[dict[str, Any]]:
     return [json.loads(r[0]) for r in rows]
 
 
+def last_vintage(series_id: str) -> pd.Timestamp | None:
+    """The newest knowledge time that came from the provider. A rewritten vintage carries a commit time and is no such day."""
+    if not (lake_root() / "catalog.sqlite3").is_file():
+        return None
+    with reader() as con:
+        got = con.execute("SELECT max(knowledge_ts_utc) AS k FROM lake.obs_bitemporal_alfred WHERE series_id = ? "
+                          "AND knowledge_ts_utc = date_trunc('day', knowledge_ts_utc)", [series_id]).df()["k"][0]
+    return None if pd.isna(got) else pd.Timestamp(got)
+
+
 # Every reader a calculation may use. The canary proves each of them; a new one that is not listed fails it.
 CAUSAL_READERS: dict[str, Callable[..., pd.DataFrame]] = {
     "as_of:observed": partial(as_of, availability="observed"),
     "as_of:exchange_close": partial(as_of, availability="exchange_close"),
 }
-CAUSAL_MODULES = ("api/data/catalog_store.py",)
+CAUSAL_MODULES = ("api/data/catalog_store.py", "api/analytics/transforms/pipeline.py")
 
 
 # --- today's caches, read in place -------------------------------------------------------------------------------------

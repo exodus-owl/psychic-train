@@ -82,10 +82,10 @@
       "id": "bnb",
       "label": "BNB Chain",
       "enabled": true,
-      "launch_date": null,
+      "launch_date": "2020-08-29",
       "metrics": {
-        "active_addresses": {"source": "none", "unavailable_reason": "source-unavailable"},
-        "transactions": {"source": "none", "unavailable_reason": "source-unavailable"}
+        "active_addresses": {"source": "aws-bnb", "source_key": "bnb"},
+        "transactions": {"source": "aws-bnb", "source_key": "bnb"}
       }
     },
     {

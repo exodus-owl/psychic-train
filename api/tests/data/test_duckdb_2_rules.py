@@ -1,7 +1,8 @@
 """Rules that keep the DuckDB 2.x traps out (Step 1 spec M5a; plan duckdb-201-pin, P2 and P3).
 
-- Open results: on 2.0 `fetchone()` leaves the result open, and the next `sql()`, `register()` or `create_function()`
-  on that connection raises `ResourceInUseException`. Every module that reads through DuckDB reads results whole.
+- Open results: on 2.0 `fetchone()` and the Arrow readers leave the result open, and the next `sql()`, `register()` or
+  `create_function()` on that connection raises `ResourceInUseException`. Every module that reads through DuckDB reads
+  results whole; for Arrow that is `sql(...).to_arrow_table()`.
 - Mixed timestamp units: a multi-file `read_parquet` takes a column's type from its first file (DuckDB issue 28070).
   Every multi-file read casts its timestamps or uses `union_by_name`, and gives the same answer in any file order.
 """
@@ -77,7 +78,7 @@ def open_result_calls(root: Path) -> list[str]:
         for node in ast.walk(tree)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
-        and node.func.attr in {"fetchone", "fetchmany"}
+        and node.func.attr in {"fetchone", "fetchmany", "arrow", "to_arrow_reader", "fetch_arrow_reader", "fetch_record_batch"}
     )
 
 
@@ -150,13 +151,14 @@ def test_planted_mistakes_are_found(tmp_path):
     (tmp_path / "data" / "bad.py").write_text(
         "from api.data import cache\n"
         "def newest(paths):\n"
-        "    return cache._connect().execute('SELECT max(t) FROM read_parquet(?)', [paths]).fetchone()\n",
+        "    return cache._connect().execute('SELECT max(t) FROM read_parquet(?)', [paths]).fetchone()\n"
+        "def rows(paths):\n    return cache._connect().sql('SELECT 1').arrow()\n",
         encoding="utf-8",
     )
     (tmp_path / "data" / "sqlite_only.py").write_text(
         "def one(conn):\n    return conn.execute('SELECT 1').fetchone()\n", encoding="utf-8"
     )
-    assert open_result_calls(tmp_path) == ["data/bad.py:3 .fetchone("]
+    assert open_result_calls(tmp_path) == ["data/bad.py:3 .fetchone(", "data/bad.py:5 .arrow("]
     assert parquet_queries(tmp_path) == {("data/bad.py", "newest"): ["SELECT max(t) FROM read_parquet(?)"]}
 
 
