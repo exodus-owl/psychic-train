@@ -181,6 +181,20 @@ None before the build. Before Step 11: P7.
 - One branch per PR from the newest `main`: `claude/step2-pr<n>-<slug>`.
 - Read S2 again before each PR, with its addenda and "Audit fixes"; the code moves.
 
+## Found while building PR 1 (builder, 27-12-26)
+
+Branch `claude/step2-pr1-calculations`. The lock changes exactly as in F1: `polars`, `polars-runtime-32` and `river` are new, `narwhals` goes to 2.31.0. Disk: the environment grows by about 107 MB; C: keeps 11 GB free.
+
+| # | Point | What the code does |
+|---|---|---|
+| B1 | **`import api.main` now loads `polars`, against step 1 and S2-G10.** Not by our code: `statsmodels` 0.15 (Pairs page) imports it when it is installed. Measured: 15 MB more memory, no longer start | Accepted; stopping it needs a change inside another package. The guard starts the API with `polars` blocked, so an import of our own at start fails. **The reviewer confirms this** |
+| B2 | A rolling function of Polars has a separate path for series with gaps. Old values could have changed in the last digit when a later gap appears | Checked before use: 0 of 459,000 values change. Polars is used for the rolling mean and maximum |
+| B3 | `robust_z` with a sort per window: 0.75 to 0.9 s for 100,000 points on the PC | 32 neighbouring windows share one sort: 0.4 to 0.5 s, the same numbers. Step 21 asks 1.5 s for six such lines on CI; one after another they take 2.5 s on the PC, so PR 4 calculates lines side by side |
+| B4 | The other operations at 100,000 points: `page_hinkley` 4.5 s (Python code of river), `pct_rank` 2.8 s, all others under 0.5 s | PR 4 limits or counts these when it sets the budget of a question |
+| B5 | `fisher_corr` has no value where the variance of returns is at most 1e-12 (M4). The Pairs page only refuses exactly 0 | Equal bit for bit wherever both have a value; tested |
+| B6 | `cusum` starts again after an alarm | `s_pos` and `s_neg` show the value that raised the alarm, the next bar starts from 0 |
+| B7 | `drawdown` from the series start needs the whole series | `warmup_points` says 500,000, its limit; PR 4 reads from the first row |
+
 ## Repairs r1 (builder, 27-12-26)
 
 Plan check r1 by agy on `00f4de6d`: CONDITIONAL, four findings (`step-2-plan-review-r1_27-12-26.md`). Each was checked against the code and the spec; all four are right and taken over.
