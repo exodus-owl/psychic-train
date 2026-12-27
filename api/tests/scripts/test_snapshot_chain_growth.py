@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from api.data import cache, ethbeat_adapter, growthepie_adapter
+from api.data import cache, coinmetrics_adapter, ethbeat_adapter, growthepie_adapter
+from api.data.coinmetrics_adapter import ActivitySeries
 from api.data.growthepie_adapter import GrowthepieSeries
 from api.data.ethbeat_adapter import EthbeatActivity
 from api.scripts import snapshot_chain_growth as snap
@@ -18,6 +19,7 @@ class Calls:
     def __init__(self):
         self.growthepie: list[tuple[str, str]] = []
         self.ethbeat: list[str] = []
+        self.coinmetrics: list[tuple[str, tuple[str, ...]]] = []
         self.sleeps: list[float] = []
 
 
@@ -42,7 +44,16 @@ def fakes(monkeypatch):
         return EthbeatActivity(project, "ok", points=list(PTS))
 
     monkeypatch.setattr(growthepie_adapter, "fetch_chain_metric", fake_gp)
+    def fake_cm(asset, metrics, client):
+        calls.coinmetrics.append((asset, metrics))
+        mode = behaviour.get("coinmetrics", "ok")
+        if mode == "raise":
+            raise RuntimeError("boom")
+        half = ActivitySeries("unavailable", reason="no-data")
+        return {m: half if mode == "unavailable" or m == mode else ActivitySeries("ok", list(PTS)) for m in metrics}
+
     monkeypatch.setattr(ethbeat_adapter, "fetch_activity", fake_eb)
+    monkeypatch.setattr(coinmetrics_adapter, "fetch_activity", fake_cm)
     return calls, behaviour
 
 
@@ -62,7 +73,9 @@ def test_full_run_writes_live_chains_and_skips_none_sources(isolated_cache, fake
     assert "ethbeat/base/transactions.parquet" in files
     assert calls.ethbeat == ["ethereum", "base", "arbitrum", "optimism", "polygon-pos", "robinhood"]
     assert "growthepie/polygon/transactions.parquet" in files
-    for none_chain in ("solana", "bnb", "tron"):
+    assert calls.coinmetrics == [("trx", ("active_addresses", "transactions"))]  # one request for both
+    assert {f for f in files if "/tron/" in f} == {"coinmetrics/tron/active_addresses.parquet", "coinmetrics/tron/transactions.parquet"}
+    for none_chain in ("solana", "bnb"):
         assert not any(f.split("/")[1] == none_chain for f in files)
         assert not any(k == none_chain for k, _ in calls.growthepie)
         assert any(line.startswith(f"{none_chain}/") and "skipped" in line for line in skipped)
@@ -87,6 +100,17 @@ def test_requests_to_one_provider_are_spaced_and_the_whole_run_fits_its_budget(i
     for times in at.values():
         assert min(b - a for a, b in zip(times, times[1:])) >= snap.REQUEST_SPACING_SECONDS
     assert clock[0] < snap.DEFAULT_MAX_WALL_SECONDS / 2
+
+
+def test_one_request_for_two_series_fails_or_succeeds_per_series(isolated_cache, fakes):
+    calls, behaviour = fakes
+    behaviour["coinmetrics"] = "active_addresses"
+    summaries, _ = _run(calls, only={"tron"})
+    assert [(s.key, s.ok, s.reason) for s in summaries] == [
+        ("coinmetrics/tron/active_addresses", False, "no-data"), ("coinmetrics/tron/transactions", True, None)]
+    behaviour["coinmetrics"] = "raise"
+    summaries, _ = _run(calls, only={"tron"})
+    assert [(s.ok, "boom" in s.reason) for s in summaries] == [(False, True)] * 2
 
 
 def test_partial_failure_leaves_others_written(isolated_cache, fakes, tmp_path_factory, monkeypatch):
@@ -115,7 +139,7 @@ def test_all_unavailable_exit_2(isolated_cache, fakes):
     calls, behaviour = fakes
     for key in ("ethereum", "base", "arbitrum", "optimism", "polygon_pos", "robinhood"):
         behaviour[key] = "unavailable"
-    behaviour["ethbeat"] = "unavailable"
+    behaviour["ethbeat"] = behaviour["coinmetrics"] = "unavailable"
     summaries, _ = _run(calls)
     assert summaries and not any(s.ok for s in summaries)
     assert snap.exit_code(summaries) == 2
@@ -179,11 +203,16 @@ def test_pooled_client_reused_and_wall_budget_guarded(isolated_cache, monkeypatc
         seen_clients.append(client)
         return EthbeatActivity(project, "ok", points=list(PTS))
 
+    def fake_cm(asset, metrics, client):
+        seen_clients.append(client)
+        return {m: ActivitySeries("ok", list(PTS)) for m in metrics}
+
     monkeypatch.setattr(growthepie_adapter, "fetch_chain_metric", fake_gp)
     monkeypatch.setattr(ethbeat_adapter, "fetch_activity", fake_eb)
+    monkeypatch.setattr(coinmetrics_adapter, "fetch_activity", fake_cm)
 
     summaries, _ = snap.run_snapshot(now=NOW, sleep=lambda _s: None)
-    assert len(seen_clients) == 18
+    assert len(seen_clients) == 19
     assert seen_clients[0] is not None
     assert all(c is seen_clients[0] for c in seen_clients)
     assert all(s.ok for s in summaries)

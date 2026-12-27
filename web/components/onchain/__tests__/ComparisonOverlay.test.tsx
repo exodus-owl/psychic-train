@@ -69,11 +69,9 @@ describe("ComparisonOverlay", () => {
   it("draws one line per chain in its fixed colour, on one axis", () => {
     const p = props();
     const lines = overlayLines(p.series, "index", {});
-    expect(lines).toHaveLength(6);
-    expect(lines.map((l) => l.key)).toEqual(["ethereum", "base", "arbitrum", "optimism", "polygon", "robinhood"]);
-    expect(lines.map((l) => l.color)).toEqual(
-      ["ethereum", "base", "arbitrum", "optimism", "polygon", "robinhood"].map((id) => chainColor(id))
-    );
+    const ids = ["ethereum", "base", "arbitrum", "optimism", "polygon", "robinhood", "tron"];
+    expect(lines.map((l) => l.key)).toEqual(ids);
+    expect(lines.map((l) => l.color)).toEqual(ids.map((id) => chainColor(id)));
     // Colour follows the chain, not the mode: switching view must not reshuffle it.
     expect(overlayLines(p.series, "pct", {}).map((l) => l.color)).toEqual(lines.map((l) => l.color));
   });

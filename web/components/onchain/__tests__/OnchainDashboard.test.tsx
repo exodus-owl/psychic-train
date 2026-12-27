@@ -7,7 +7,7 @@ import * as islandLoader from "@/lib/island-loader";
 import { buildPanelModel } from "@/lib/onchain-view-model";
 import { isoDateToUtcSeconds } from "@/lib/regime-chart-sync";
 import type { OnchainGrowthResponse, OnchainMetric } from "@/lib/types/onchain";
-import { ATTRIBUTION, GRID, allUnavailableResponse, makeResponse } from "./fixtures";
+import { ATTRIBUTION, GRID, TRON_ATTRIBUTION, allUnavailableResponse, makeResponse } from "./fixtures";
 
 /**
  * The plots are Svelte/LayerChart islands (ADR-1) that jsdom does not mount,
@@ -15,7 +15,7 @@ import { ATTRIBUTION, GRID, allUnavailableResponse, makeResponse } from "./fixtu
  * asserted on the model that feeds them and on the DOM the panel still owns.
  */
 
-const LIVE = ["ethereum", "base", "arbitrum", "optimism", "polygon", "robinhood"];
+const LIVE = ["ethereum", "base", "arbitrum", "optimism", "polygon", "robinhood", "tron"];
 
 function fetcher(make: (m: OnchainMetric, s?: string) => OnchainGrowthResponse = (m, s) => makeResponse(m, s)) {
   return vi.fn((m: OnchainMetric, s?: string) => Promise.resolve(make(m, s)));
@@ -28,12 +28,12 @@ async function renderLoaded(fetchData = fetcher()) {
 }
 
 describe("OnchainDashboard", () => {
-  it("shows loading, then 6 live panels and 3 unavailable cards with no zero", async () => {
+  it("shows loading, then 7 live panels and 2 unavailable cards with no zero", async () => {
     render(<OnchainDashboard fetchData={fetcher()} />);
     expect(screen.getByTestId("onchain-loading")).toBeInTheDocument();
     await screen.findByTestId("onchain-dashboard");
     for (const id of LIVE) expect(screen.getByTestId(`onchain-panel-${id}`)).toBeInTheDocument();
-    for (const id of ["solana", "bnb", "tron"]) {
+    for (const id of ["solana", "bnb"]) {
       const card = screen.getByTestId(`onchain-unavailable-${id}`);
       expect(card).toHaveTextContent("Source unavailable");
       expect(card.textContent).not.toMatch(/\b0\b/);
@@ -75,7 +75,8 @@ describe("OnchainDashboard", () => {
     expect(shared).toBeVisible();
     expect(shared).toHaveTextContent("Source: growthepie");
     expect(shared).toHaveTextContent("unique addresses active per UTC day");
-    expect(screen.queryByTestId(/^onchain-panel-.*-source$/)).toBeNull();
+    // Only the chain with another source than the shared one names it.
+    expect(screen.getAllByTestId(/^onchain-panel-.*-source$/).map((e) => e.dataset.testid)).toEqual(["onchain-panel-tron-source"]);
     expect(screen.getByTestId("onchain-provenance-drawer")).toBeInTheDocument();
     expect(screen.getByTestId("onchain-method-note")).toHaveTextContent("180-day low");
   });
@@ -116,7 +117,7 @@ describe("OnchainDashboard", () => {
 
     try {
       await renderLoaded();
-      await waitFor(() => expect(panelMounts).toHaveBeenCalledTimes(6));
+      await waitFor(() => expect(panelMounts).toHaveBeenCalledTimes(LIVE.length));
       expect(screen.getByTestId("onchain-panel-ethereum-peak")).toHaveTextContent("Peak 1,500 on 2026-09-20");
       expect(screen.getByTestId("onchain-panel-ethereum")).toHaveAttribute("data-show-raw", "false");
       expect(screen.getByTestId("onchain-panel-ethereum")).toHaveAttribute("data-scale", "linear");
@@ -143,12 +144,25 @@ describe("OnchainDashboard", () => {
     }
   });
 
-  it("renders the growthepie attribution once, verbatim, with a link (E6)", async () => {
+  it("renders each provider's attribution once, verbatim, with a link (E6)", async () => {
     await renderLoaded();
     const footers = screen.getAllByTestId("onchain-attribution");
     expect(footers).toHaveLength(1);
-    expect(screen.getByTestId("onchain-attribution-text").textContent).toBe(ATTRIBUTION);
-    expect(within(footers[0]).getByRole("link")).toHaveAttribute("href", "https://www.growthepie.com");
+    expect(screen.getAllByTestId("onchain-attribution-text").map((e) => e.textContent)).toEqual([ATTRIBUTION, TRON_ATTRIBUTION]);
+    expect(within(footers[0]).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+      "https://www.growthepie.com",
+      "https://coinmetrics.io/",
+    ]);
+  });
+
+  it("names the other source and what it counts on the panel and at the comparison", async () => {
+    await renderLoaded();
+    expect(screen.getByTestId("onchain-panel-tron-source")).toHaveTextContent(
+      "Source: coinmetrics · Method: unique addresses that sent or received per UTC day (Coin Metrics AdrActCnt). Coin Metrics counts senders and receivers.",
+    );
+    expect(screen.queryByTestId("onchain-panel-ethereum-source")).toBeNull();
+    expect(screen.getByTestId("onchain-comparison-note-tron")).toHaveTextContent("Tron: Coin Metrics counts senders and receivers.");
+    expect(screen.queryByTestId("onchain-comparison-note-ethereum")).toBeNull();
   });
 
   it("omits the attribution footer and shows the empty state when no chain is live", async () => {
@@ -232,7 +246,7 @@ describe("OnchainDashboard", () => {
     // One host per live chain. The plots themselves are islands and are not
     // mounted under jsdom; that they draw and stay in sync is covered by
     // e2e/onchain.spec.ts in a real browser.
-    expect(screen.getAllByTestId(/^onchain-chart-/)).toHaveLength(6);
+    expect(screen.getAllByTestId(/^onchain-chart-/)).toHaveLength(LIVE.length);
   });
 
   it("moves a panel readout to the hovered date rather than the latest", () => {

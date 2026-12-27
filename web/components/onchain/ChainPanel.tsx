@@ -8,6 +8,7 @@ import { RedistributionBadge } from "@/components/narrative/RedistributionBadge"
 import { CrossCheckNote } from "@/components/onchain/CrossCheckNote";
 import { FloorRampStateLabel } from "@/components/onchain/FloorRampStateLabel";
 import { LimitedHistoryFlag } from "@/components/onchain/LimitedHistoryFlag";
+import { SourceMethodBadge } from "@/components/onchain/SourceMethodBadge";
 import { lineBreakIndices } from "@/lib/regime-line-segments";
 import { INK, formatCount, staleDays, type PanelModel } from "@/lib/onchain-view-model";
 import type { ChainGrowth } from "@/lib/types/onchain";
@@ -19,6 +20,8 @@ export interface ChainPanelProps {
   gridDates: string[];
   gridTimes: number[];
   generatedUtc: string;
+  /** The source named above the panels; a panel with another one names it itself. */
+  sharedSource?: string | null;
   sync: PanelSyncStore | null;
   /** Shared hover index from the sync group; null = show the latest point. */
   hoverIndex: number | null;
@@ -46,6 +49,7 @@ function ChainPanelImpl({
   model,
   gridDates,
   generatedUtc,
+  sharedSource = null,
   sync,
   hoverIndex,
   height = 220,
@@ -301,6 +305,9 @@ function ChainPanelImpl({
           )}
         </div>
         <CrossCheckNote chainId={chain.id} check={chain.cross_check} />
+        {series && sharedSource && series.source !== sharedSource && (
+          <SourceMethodBadge chainId={chain.id} source={series.source} method={series.method} note={series.definition_note} />
+        )}
       </div>
     </section>
   );

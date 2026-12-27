@@ -1,6 +1,6 @@
 """Loader for the user-editable chain list (`api/data/chains.json`).
 
-Chain growth RFC-2 (ADR-6, fallback form: growthepie + ETHBEAT only, no Dune).
+Chain growth RFC-2 (ADR-6, fallback form: the providers in `onchain_sources.SOURCES`, no Dune).
 Same posture as `analytics/narrative/mapping.load_category_map`: hand-edited
 JSON, validated on load, bad entries skipped with a warning naming them —
 never a crash. A missing or unparseable file loads an empty list.
@@ -17,12 +17,14 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from api.data.onchain_sources import SOURCES
+
 logger = logging.getLogger(__name__)
 
 CHAINS_PATH = Path(__file__).resolve().parent / "chains.json"
 
 METRICS: tuple[str, ...] = ("active_addresses", "transactions")
-METRIC_SOURCES = frozenset({"growthepie", "none"})
+METRIC_SOURCES = frozenset({*SOURCES, "none"})
 CROSS_CHECK_SOURCES = frozenset({"ethbeat"})
 DEFAULT_UNAVAILABLE_REASON = "source-unavailable"
 
@@ -32,7 +34,7 @@ _FORBIDDEN_FIELD_RE = re.compile(r"(api_?key|secret|token|password)", re.IGNOREC
 
 @dataclass(frozen=True)
 class MetricSource:
-    source: str  # "growthepie" | "none"
+    source: str  # a key of onchain_sources.SOURCES, or "none"
     source_key: str | None = None
     unavailable_reason: str | None = None
 
@@ -86,12 +88,12 @@ def _parse_metric(chain_id: str, name: str, raw: object) -> MetricSource | None:
     if source not in METRIC_SOURCES:
         logger.warning("chains config: skipping %s (unknown source %r; allowed: %s)", where, source, sorted(METRIC_SOURCES))
         return None
-    if source == "growthepie":
+    if source != "none":
         key = raw.get("source_key")
         if not isinstance(key, str) or not key.strip():
-            logger.warning("chains config: skipping %s (growthepie needs a non-empty source_key)", where)
+            logger.warning("chains config: skipping %s (%s needs a non-empty source_key)", where, source)
             return None
-        return MetricSource(source="growthepie", source_key=key.strip())
+        return MetricSource(source=source, source_key=key.strip())
     reason = raw.get("unavailable_reason", DEFAULT_UNAVAILABLE_REASON)
     if not isinstance(reason, str) or not reason.strip():
         reason = DEFAULT_UNAVAILABLE_REASON

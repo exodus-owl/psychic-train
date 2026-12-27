@@ -32,11 +32,11 @@ def _now() -> datetime:
 def test_fixture_is_pure_bounded_and_skips_config_unavailable_chains():
     fixture = build_onchain_fixture()
     facts = fixture["facts"]
-    assert {src for src, *_ in fixture["rows"]} == {"growthepie", "ethbeat"}
+    assert {src for src, *_ in fixture["rows"]} == {"growthepie", "coinmetrics", "ethbeat"}
     assert all(d <= ONCHAIN_SEED_TODAY for *_, pts, _ in fixture["rows"] for d, _ in pts)
     seeded = {cid for _, cid, *_ in fixture["rows"]}
     assert seeded == set(facts["live_ids"])
-    assert set(facts["unavailable_ids"]) == {"solana", "bnb", "tron"}
+    assert set(facts["unavailable_ids"]) == {"solana", "bnb"}
     assert not seeded & set(facts["unavailable_ids"])
     # D2: every live chain has pre-launch points; D3: polygon has no tx archive.
     assert all(c["pre_launch_points"] > 0 for c in facts["chains"].values())
@@ -46,12 +46,12 @@ def test_fixture_is_pure_bounded_and_skips_config_unavailable_chains():
 def test_seed_round_trips_through_the_real_reader(isolated_cache):
     facts = seed_onchain(now=NOW)
     for cid, c in facts["chains"].items():
-        df = cache.read_onchain_series("growthepie", cid, "active_addresses")
+        df = cache.read_onchain_series(c["source"], cid, "active_addresses")
         assert len(df) == c["points"]
         assert df["date"].iloc[0] == c["first_date"]
         assert df["date"].iloc[-1] == ONCHAIN_SEED_TODAY
         assert (df["date"] < c["launch_date"]).sum() == c["pre_launch_points"]
-        tx = cache.read_onchain_series("growthepie", cid, "transactions")
+        tx = cache.read_onchain_series(c["source"], cid, "transactions")
         assert tx.empty is (not c["has_transactions"])
     base_dates = set(cache.read_onchain_series("growthepie", "base", "active_addresses")["date"])
     assert "2026-05-12" not in base_dates and facts["gap"]["gap_before_date"] in base_dates
@@ -70,7 +70,11 @@ def test_growth_response_over_the_seed_matches_the_manifest(isolated_cache, metr
     by_id = {c.id: c for c in r.chains}
     assert r.comparison.start_date == facts["default_start"]
     assert r.grid_dates[-1] == ONCHAIN_SEED_TODAY
-    assert r.attribution == facts["attribution"]
+    assert r.attributions == facts["attributions"]
+    tron = by_id["tron"].series
+    assert tron.source == "coinmetrics" and "Coin Metrics" in tron.method and "Coin Metrics" in tron.attribution
+    assert [c.id for c in r.chains if c.series and c.series.definition_note] == (
+        ["tron"] if metric == "active_addresses" else [])
     for cid in facts["unavailable_ids"]:
         assert by_id[cid].status == "unavailable" and by_id[cid].series is None
 
