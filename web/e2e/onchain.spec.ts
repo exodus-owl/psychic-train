@@ -482,10 +482,10 @@ test("21. AC-11: modifier-gated wheel zoom, independent scopes, drag-pan, and do
   expect(await compChart.getAttribute("data-visible-range")).toBe(initialCompRange);
 
   // Bring comparison chart cleanly into viewport, then Ctrl+wheel zooms ONLY comparison
-  await compChart.scrollIntoViewIfNeeded();
-  const cbox = await compChart.boundingBox();
+  const compPlot = compChart.locator('[role="img"]').first();
+  await compPlot.hover();
+  const cbox = await compPlot.boundingBox();
   expect(cbox).not.toBeNull();
-  await page.mouse.move(cbox!.x + cbox!.width * 0.5, cbox!.y + cbox!.height * 0.5);
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -350);
   await page.keyboard.up("Control");
@@ -509,10 +509,8 @@ test("21. AC-11: modifier-gated wheel zoom, independent scopes, drag-pan, and do
 
   // Ctrl+wheel on ethereum panel zooms all chain panels without changing comparison
   const compAfterReset = await compChart.getAttribute("data-visible-range");
-  await ethChart.scrollIntoViewIfNeeded();
-  const ebox = await ethChart.boundingBox();
-  expect(ebox).not.toBeNull();
-  await page.mouse.move(ebox!.x + ebox!.width * 0.5, ebox!.y + ebox!.height * 0.5);
+  const ethPlot = ethChart.locator('[role="img"]').first();
+  await ethPlot.hover();
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -350);
   await page.keyboard.up("Control");

@@ -16,15 +16,6 @@ from api.scripts.pair_trading_seed import supply as supply_seed
 from api.tests.pair_trading.cg_fakes import FakeCodec
 
 
-class _NoDpapi(FakeCodec):
-    """The real codec off Windows for the supply member: DPAPI is not there. (The Phase 04 seed's own off-Windows
-    branch reads `os.name`, so its CoinGecko copies keep the fake codec here.)"""
-    def encode(self, data: bytes) -> bytes:
-        if b'"dated-history"' in data:
-            raise OSError("DPAPI is not available")
-        return super().encode(data)
-
-
 def _seed_all(tmp_path_factory, name: str, codec, on_windows: bool):
     mp = pytest.MonkeyPatch()
     from api.data import cache

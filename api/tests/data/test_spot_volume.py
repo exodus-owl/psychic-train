@@ -160,7 +160,8 @@ def test_provider_failures_are_counted_failed_and_stop_event_ends_the_pass(isola
 def test_next_run_is_the_next_daily_slot_or_an_hour_after_a_failure():
     at = lambda h, m: datetime(2026, 10, 31, h, m, tzinfo=timezone.utc)  # noqa: E731
     assert spot_volume_refresh.next_run_after(at(0, 10), retry=False) == at(0, 40)
-    assert spot_volume_refresh.next_run_after(at(0, 41), retry=False) == at(0, 40) + timedelta(days=1)
+    assert spot_volume_refresh.next_run_after(at(0, 41), retry=False) == at(6, 5)  # DefiLlama's settled pass
+    assert spot_volume_refresh.next_run_after(at(6, 6), retry=False) == at(0, 40) + timedelta(days=1)
     assert spot_volume_refresh.next_run_after(at(9, 0), retry=True) == at(10, 0)
 
 
@@ -427,3 +428,16 @@ def test_refresh_rereads_a_current_defillama_coin_once_a_day_and_replaces_revise
     assert {v for _, v in store.read_points("defillama", "BTC")} == {7.0}
     again = spot_volume_refresh.refresh_once(["BTC"], today=TODAY, client=client, sleep=lambda _s: None)
     assert again["defillama"]["skipped"] == 1  # read once per UTC day
+
+
+def test_settled_pass_rereads_defillama_coins_written_before_0600_utc_once(isolated_cache, monkeypatch):
+    """27-12-26: the 00:40 read stored SKY's 26 Dec at $3,507 (later $919,047): read again once the day is settled."""
+    import os
+    store.write_series(SourceSeries("defillama", "SKY", [(TODAY - timedelta(days=1), 1.0)], "ok"), today=TODAY)
+    path = store.store_path("defillama", "SKY")
+    day = datetime(2026, 12, 27, tzinfo=timezone.utc)
+    os.utime(path, (day.timestamp() + 41 * 60, day.timestamp() + 41 * 60))  # written 00:41 UTC
+    assert spot_volume_refresh._rewritten_today("defillama", "SKY", day.replace(hour=3))
+    assert not spot_volume_refresh._rewritten_today("defillama", "SKY", day.replace(hour=6, minute=5))
+    os.utime(path, (day.timestamp() + 6 * 3600 + 400,) * 2)  # rewritten by the settled pass
+    assert spot_volume_refresh._rewritten_today("defillama", "SKY", day.replace(hour=12))

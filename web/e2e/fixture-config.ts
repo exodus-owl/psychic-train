@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -8,6 +8,8 @@ export const REPO_ROOT = path.resolve(__dirname, "../..");
 export const D18 = process.env.D18_E2E === "1";
 export const COMPARISON = process.env.COMPARISON_E2E === "1";
 export const B2 = process.env.B2_E2E === "1";
+export const E2E_PREBUILT = process.env.E2E_PREBUILT === "1";
+export const E2E_PRESEEDED = process.env.E2E_PRESEEDED === "1";
 const selectedModes = [COMPARISON, D18, B2].filter(Boolean).length;
 if (selectedModes !== 1) {
   throw new Error("Select exactly one offline fixture mode: COMPARISON_E2E, D18_E2E, or B2_E2E");
@@ -23,6 +25,20 @@ for (const port of [API_PORT, WEB_PORT]) {
 if (API_PORT === WEB_PORT) throw new Error("API and web ports must differ");
 
 const rootPrefix = D18 ? "d18-e2e-" : B2 ? "b2-e2e-" : "comparison-e2e-";
+if (E2E_PRESEEDED) {
+  if (!COMPARISON) {
+    throw new Error("E2E_PRESEEDED=1 is supported only in COMPARISON_E2E=1 mode");
+  }
+  if (!process.env.E2E_CACHE_ROOT) {
+    throw new Error("E2E_PRESEEDED=1 requires an explicit E2E_CACHE_ROOT");
+  }
+  if (!existsSync(path.join(process.env.E2E_CACHE_ROOT, "manifest.json"))) {
+    throw new Error(`E2E_PRESEEDED=1 missing ${path.join(process.env.E2E_CACHE_ROOT, "manifest.json")}`);
+  }
+  if (!existsSync(path.join(__dirname, ".pair-trading-manifest.json"))) {
+    throw new Error(`E2E_PRESEEDED=1 missing ${path.join(__dirname, ".pair-trading-manifest.json")}`);
+  }
+}
 // Playwright workers inherit this exact allocation; importing a spec never allocates a second root.
 export const E2E_CACHE_ROOT =
   process.env.E2E_CACHE_ROOT ?? mkdtempSync(path.join(os.tmpdir(), `${rootPrefix}${randomUUID()}-`));
