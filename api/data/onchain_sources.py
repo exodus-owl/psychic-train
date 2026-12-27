@@ -2,7 +2,8 @@
 
 A new provider is an adapter plus one entry in SOURCES; `chains.json` then names it per chain and metric. The snapshot job,
 the API response and the page read everything else from here. A provider that cannot give its whole history in one request has
-`fetch=None` and a dataset of its own, whose job fills the archive.
+`fetch=None` and a dataset of its own, whose job fills the archive. The name becomes part of a series id in the data store
+(`onchain:<name>:<chain>:1d:<metric>`), so it has only small letters, digits and hyphens.
 """
 from __future__ import annotations
 
@@ -61,7 +62,7 @@ SOURCES: dict[str, Source] = {
                                 "Compare the trend.",
         },
     ),
-    "aws_bnb": Source(
+    "aws-bnb": Source(
         fetch=None,
         all_metrics_in_one_request=True,
         attribution=aws_bnb_activity.ATTRIBUTION,

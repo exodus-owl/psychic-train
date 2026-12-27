@@ -21,7 +21,7 @@ from api.data import cache
 from api.data.aws_bnb_activity import FIRST_DAY, DayCount, DayProblem, Reader, open_reader
 from api.scripts.snapshot_chain_growth import SeriesSummary, merge_series
 
-SOURCE, CHAIN = "aws_bnb", "bnb"
+SOURCE, CHAIN = "aws-bnb", "bnb"
 METRICS = ("active_addresses", "transactions")
 LOOKBACK_DAYS = 7
 MAX_DAYS_PER_RUN = 2

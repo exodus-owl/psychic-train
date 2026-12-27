@@ -32,7 +32,7 @@ def _now() -> datetime:
 def test_fixture_is_pure_bounded_and_skips_config_unavailable_chains():
     fixture = build_onchain_fixture()
     facts = fixture["facts"]
-    assert {src for src, *_ in fixture["rows"]} == {"growthepie", "coinmetrics", "aws_bnb", "ethbeat"}
+    assert {src for src, *_ in fixture["rows"]} == {"growthepie", "coinmetrics", "aws-bnb", "ethbeat"}
     assert all(d <= ONCHAIN_SEED_TODAY for *_, pts, _ in fixture["rows"] for d, _ in pts)
     seeded = {cid for _, cid, *_ in fixture["rows"]}
     assert seeded == set(facts["live_ids"])

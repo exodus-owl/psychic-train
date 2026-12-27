@@ -36,7 +36,7 @@ def test_shipped_config_loads_all_nine(caplog):
         "polygon": "polygon-pos", "robinhood": "robinhood"}
     assert by["robinhood"].launch_date == "2026-07-01" and by["robinhood"].limited_history is True
     assert [by["tron"].metric(m) for m in cfg.METRICS] == [cfg.MetricSource(source="coinmetrics", source_key="trx")] * 2
-    assert [by["bnb"].metric(m) for m in cfg.METRICS] == [cfg.MetricSource(source="aws_bnb", source_key="bnb")] * 2
+    assert [by["bnb"].metric(m) for m in cfg.METRICS] == [cfg.MetricSource(source="aws-bnb", source_key="bnb")] * 2
     for m in cfg.METRICS:
         ms = by["solana"].metric(m)
         assert ms.source == "none" and ms.unavailable_reason == "source-unavailable"
@@ -51,6 +51,15 @@ def test_every_source_names_an_existing_dataset_and_only_its_own_job_may_lack_a_
     assert all(REGISTRY.get(s.dataset_id) is not None for s in SOURCES.values())
     assert {name for name, s in SOURCES.items() if s.fetch is None} == {
         name for name, s in SOURCES.items() if s.dataset_id != "onchain_growth"}
+
+
+def test_every_series_has_a_name_that_the_data_store_accepts():
+    from api.data.catalog_store import SERIES_ID
+
+    sources = cfg.METRIC_SOURCES - {"none"} | cfg.CROSS_CHECK_SOURCES
+    bad = [f"onchain:{s}:{c.id}:1d:{m}" for s in sources for c in cfg.load_chains() for m in cfg.METRICS
+           if not SERIES_ID.fullmatch(f"onchain:{s}:{c.id}:1d:{m}")]
+    assert bad == []
 
 
 def test_shipped_config_has_no_secrets_or_dune():

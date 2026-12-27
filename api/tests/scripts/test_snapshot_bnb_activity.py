@@ -117,7 +117,7 @@ def test_the_daily_job_takes_the_newest_missing_days_and_rests_when_nothing_is_m
     got = job.refresh_recent(NOW, days)
     assert days.asked == _back(0, 1)
     assert [(s.key, s.ok, s.rows, s.last) for s in got] == [
-        ("aws_bnb/bnb/active_addresses", True, 2, "2026-12-26"), ("aws_bnb/bnb/transactions", True, 2, "2026-12-26")]
+        ("aws-bnb/bnb/active_addresses", True, 2, "2026-12-26"), ("aws-bnb/bnb/transactions", True, 2, "2026-12-26")]
     for _ in range(4):
         job.refresh_recent(NOW, days)
     assert days.asked == _back(0, 1, 2, 3, 4, 5, 6)  # one week, each day once
