@@ -734,7 +734,7 @@ def _read(series_ids: Iterable[str], where: str, params: list[Any], *, availabil
             "CASE WHEN quality_flag = 'backfill' AND (f.series_id IS NULL OR event_ts_utc < f.first_live_event_ts_utc) "
             f"THEN event_ts_utc + to_seconds(CASE r.interval {steps} END + 60) ELSE knowledge_ts_utc END")
         parts = []
-        for cls in sorted({r[1] for r in found}):
+        for cls in sorted({r[1] for r in found}) or ["raw_exchange"]:  # no series asked: an empty table, same columns
             parts.append(f"""
                 SELECT o.*, {effective} AS effective_ts, regexp_extract(source_version, '/r([0-9]+)$', 1)::BIGINT AS run_seq
                 FROM lake.{OBS_TABLES[cls]} o JOIN _ids USING (series_id) JOIN lake.series_registry r USING (series_id)
