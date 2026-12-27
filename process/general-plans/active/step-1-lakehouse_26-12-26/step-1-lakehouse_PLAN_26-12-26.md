@@ -235,6 +235,24 @@ Branch `claude/step1-pr4-worker`, on top of PR 2. It needs nothing from PR 3.
 | B19 | The lease can run out while a job computes | The heartbeat thread renews it. A worker that lost its lease cannot store an answer |
 | B20 | A job that ends in an error is not tried again: the same question gives the same error. Only a lost lease leads to another try, three at most | `error_code` holds the reason |
 
+## Found while building PR 5 (builder, 27-12-26)
+
+Branch `claude/step1-pr5-archive`, on top of PR 2. It needs nothing from PR 3 or PR 4.
+
+Step 27, on a copy of the real archive in a scratch data root (95 bar, 53 funding and 163 context files, 27-12-26): 10,878,153 values in 99 commits, 429 s, peak memory 224 MB above the start, 82 MB in 2,398 files; upkeep took 8 s. A full second read adds 0 rows. All 5,432 closes that BTC and ETH share with the page cache are equal.
+
+| # | Point | What the code does |
+|---|---|---|
+| B21 | **P13 and S1 A3-1 say "before 2023-06-08". The payment of 2023-06-08 00:00 UTC still covers eight hours** (BTC, read live 27-12-26); as an hourly rate it would be 8 times too high | Spread up to and including that payment. The period is 8 h, not taken from the spacing: every payment hour before it is 00, 08 or 16 |
+| B22 | DuckDB makes only the last folder of its spill path. `lake/tmp` did not exist, so the first large question stopped the job. This is in main since PR 1 | `_attach` makes it; a test with 30 MB of memory spills |
+| B23 | W2 read the batch's whole time range for every series. A batch with one long and 3,000 short series took 1.35 GB | Each series has its own range |
+| B24 | A state file inside `lake/` holds go-live and the files that are done (P2, P3). A lake that is deleted or moved takes it along | When it is lost, go-live comes from the first run in the store |
+| B25 | The capture counts a bar as done when it closed before the run began. If the answer comes within 60 s of the close, P4 refuses the bar and no later answer holds it. Did not happen in 2.13 million archived bars | The bar becomes a gap `answered_within_60s_of_close` |
+| B26 | Contexts have no hour of their own | `event_ts_utc` is the hour in which the answer was received. Delisted coins are left out: their numbers never change again. Open interest is in oracle price, as on `/narrative` |
+| B27 | P7: "at most 300 in any 60 s". The shared bucket may also save up 60, and learns a surcharge (25) after the answer | The test allows 385. The bucket is not changed |
+| B28 | A new coin has no first archived payment yet | The backfill waits until the capture has seen it |
+| B29 | The bars of `lake_backfill_ohlcv.py` belong to `lake_ohlcv_mirror`, one owner per series | Its runs carry that dataset id; its cursor is found by its own `source_version` |
+
 ## Repairs r1 (builder, 26-12-26)
 
 | Finding | Repair |
