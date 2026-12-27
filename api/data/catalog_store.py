@@ -794,6 +794,16 @@ def series_state(dataset_id: str) -> pd.DataFrame:
             WHERE r.dataset_id = ? ORDER BY 1""", [dataset_id]).df().set_index("series_id")
 
 
+def last_vintage(series_id: str) -> pd.Timestamp | None:
+    """The newest knowledge time that came from the provider. A rewritten vintage carries a commit time and is no such day."""
+    if not (lake_root() / "catalog.sqlite3").is_file():
+        return None
+    with reader() as con:
+        got = con.execute("SELECT max(knowledge_ts_utc) AS k FROM lake.obs_bitemporal_alfred WHERE series_id = ? "
+                          "AND knowledge_ts_utc = date_trunc('day', knowledge_ts_utc)", [series_id]).df()["k"][0]
+    return None if pd.isna(got) else pd.Timestamp(got)
+
+
 # Every reader a calculation may use. The canary proves each of them; a new one that is not listed fails it.
 CAUSAL_READERS: dict[str, Callable[..., pd.DataFrame]] = {
     "as_of:observed": partial(as_of, availability="observed"),

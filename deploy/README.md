@@ -493,6 +493,18 @@ Native Hyperliquid price acquisition is keyless. `LSE_API_KEY` is optional and e
 The key is saved in `%LOCALAPPDATA%\my_site\lse-api-key.dat`, protected by Windows for this
 user on this PC only: set it again on a new PC. Never commit, paste or log the key.
 
+## FRED API key
+
+Only the research store's FRED history (`lake_fred_alfred`) needs it; the pages use FRED without a key. Request a free key at
+fred.stlouisfed.org (My Account, API Keys), copy it, then:
+
+1. `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\set-fred-key.ps1` (checks the key, stores it, clears the clipboard; `-Prompt` asks for it instead).
+2. Restart the API: `Stop-ScheduledTask mysite-api; Start-ScheduledTask mysite-api`.
+3. Check: `deploy\set-fred-key.ps1 -Status`; `api.log` shows `FRED key: from key file`. Remove: `-Remove`.
+
+The key is saved in `%LOCALAPPDATA%\my_site\fred-api-key.dat`, for this Windows user on this PC only. On Linux it stands as `FRED_API_KEY` in
+`/etc/my_site/api.env` (0600). FRED's terms ask for the notice at the bottom of every page; do not remove it while the key is used.
+
 ## Durable chart markers
 
 The global marker collection is stored in `chart_markers.json` beside the resolved watchlist by default; set `SCREENER_CHART_MARKERS_PATH` to choose another location. Back it up separately from market caches. When moving the deployment, copy the file and configure the new path before startup. A missing file starts an empty collection; corrupt or unsupported state fails closed, with no automatic reset or migration.

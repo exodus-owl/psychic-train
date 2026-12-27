@@ -1,7 +1,9 @@
 """The providers of the daily chain-activity series, one row each.
 
 A new provider is an adapter plus one entry in SOURCES; `chains.json` then names it per chain and metric. The snapshot job,
-the API response and the page read everything else from here.
+the API response and the page read everything else from here. A provider that cannot give its whole history in one request has
+`fetch=None` and a dataset of its own, whose job fills the archive. The name becomes part of a series id in the data store
+(`onchain:<name>:<chain>:1d:<metric>`), so it has only small letters, digits and hyphens.
 """
 from __future__ import annotations
 
@@ -11,7 +13,7 @@ from typing import Protocol
 
 import httpx
 
-from api.data import coinmetrics_adapter, growthepie_adapter
+from api.data import aws_bnb_activity, coinmetrics_adapter, growthepie_adapter
 
 
 class Fetched(Protocol):
@@ -22,12 +24,13 @@ class Fetched(Protocol):
 
 @dataclass(frozen=True)
 class Source:
-    fetch: Callable[[str, tuple[str, ...], httpx.Client], Mapping[str, Fetched]]  # (source_key, metrics, client) -> per metric
+    fetch: Callable[[str, tuple[str, ...], httpx.Client], Mapping[str, Fetched]] | None  # (source_key, metrics, client) -> per metric
     all_metrics_in_one_request: bool
     attribution: str
     redistributable: bool
     methods: Mapping[str, str]                                   # metric -> what is counted
     notes: Mapping[str, str] = field(default_factory=dict)       # metric -> how it differs from the other chains
+    dataset_id: str = "onchain_growth"                           # whose job fills the archive
 
 
 def _growthepie(key: str, metrics: tuple[str, ...], client: httpx.Client) -> Mapping[str, Fetched]:
@@ -58,5 +61,17 @@ SOURCES: dict[str, Source] = {
             "active_addresses": "Coin Metrics counts senders and receivers, so the level is not comparable with the other chains. "
                                 "Compare the trend.",
         },
+    ),
+    "aws-bnb": Source(
+        fetch=None,
+        all_metrics_in_one_request=True,
+        attribution=aws_bnb_activity.ATTRIBUTION,
+        redistributable=True,
+        methods={
+            "active_addresses": "unique senders per UTC day, failed transactions included (counted from AWS Public Blockchain Data)",
+            "transactions": "transactions per UTC day, failed ones included (counted from AWS Public Blockchain Data)",
+        },
+        notes={"active_addresses": "Counted here from the raw data: senders only, failed transactions included."},
+        dataset_id="onchain_bnb",
     ),
 }

@@ -53,10 +53,11 @@ def fetch_activity(asset: str, metrics: tuple[str, ...], client: httpx.Client) -
         for row in rows:
             try:
                 value = float(row.get(ACTIVITY_METRICS[metric]))        # numbers arrive as text
-            except (TypeError, ValueError):
+                day = iso_day(row['time'][:10])
+            except (TypeError, ValueError, SourceError):
                 continue
             if math.isfinite(value) and value >= 0:
-                points[iso_day(row['time'][:10])] = value
+                points[day] = value
         out[metric] = ActivitySeries('ok', sorted(points.items())) if points else ActivitySeries(
             'unavailable', reason=problem or 'no-data')
     return out
