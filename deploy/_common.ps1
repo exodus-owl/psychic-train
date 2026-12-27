@@ -937,6 +937,44 @@ function Import-LseApiKey {
     }
 }
 
+# FRED API key (API only, for the research store). Stored once by deploy\set-fred-key.ps1 as a DPAPI blob.
+$script:FredKeyPath = Join-Path $script:MySiteHome 'fred-api-key.dat'
+
+function Get-FredKeySource {
+    # Where the key would come from, without decrypting anything: environment | key file | none.
+    if (-not [string]::IsNullOrEmpty($env:FRED_API_KEY)) { return 'environment' }
+    if (Test-Path -LiteralPath $script:FredKeyPath) { return 'key file' }
+    return 'none'
+}
+
+function Import-FredApiKey {
+    # Fill $env:FRED_API_KEY for THIS process only. An existing environment value wins. Any
+    # failure reading the key file is logged in one line without detail and is not fatal: the
+    # API starts without a key; only the research store's FRED history stays off.
+    $source = Get-FredKeySource
+    if ($source -eq 'environment') {
+        Write-MySiteLog 'FRED key: from environment'
+        return
+    }
+    if ($source -eq 'none') {
+        Write-MySiteLog 'FRED key: not set'
+        return
+    }
+    $bstr = [IntPtr]::Zero
+    try {
+        $blob = ([System.IO.File]::ReadAllText($script:FredKeyPath)).Trim()
+        $secure = ConvertTo-SecureString -String $blob
+        $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+        $env:FRED_API_KEY = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+        Write-MySiteLog 'FRED key: from key file'
+    } catch {
+        $env:FRED_API_KEY = $null
+        Write-MySiteLog 'FRED key: could not read the FRED key file (re-run deploy\set-fred-key.ps1)'
+    } finally {
+        if ($bstr -ne [IntPtr]::Zero) { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+    }
+}
+
 # Telegram bot token and chat ID (API and dead-API watchdog only). Stored once by deploy\set-telegram-key.ps1
 # as a Windows DPAPI blob outside the repo. Never read by start-web, start-collector, or pair-trading scripts,
 # except transiently inside Send-DeployAlert, which removes the values again before returning.

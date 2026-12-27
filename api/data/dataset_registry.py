@@ -807,6 +807,8 @@ DEFAULT_SPECS: tuple[DatasetSpec, ...] = (
              "Research Store: Daily Copies (ETF, Stablecoins, On-chain)"),
             ("lake_hl_universe", "hyperliquid_info", "forward_only", "daily_utc_window", 21600, 172800,
              "Research Store: Hyperliquid Listed Coins"),
+            ("lake_fred_alfred", "fred_api", "backfillable", "macro_lag_2bd", 21600, 432000,
+             "Research Store: US Macro Data with Every Revision (FRED)"),
             ("lake_perp_mirror", "local_cache", "derived", "crypto_24x7", 3600, 14400,
              "Research Store: Funding and Impact Spread (BTC/ETH)"),
             ("lake_maintenance", "local_cache", "derived", "daily_utc_window", 86400, 259200,

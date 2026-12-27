@@ -98,5 +98,5 @@ def test_existing_dataset_rows_are_literally_unchanged():
         # Pin move (on-chain PR C1, 27-12-26): BNB Chain activity.
         "onchain_bnb",
         # Pin move (Step 1 PR 2, 26-12-26): the research store, off by default.
-        "lake_ohlcv_mirror", "lake_snapshot_archive", "lake_hl_universe", "lake_perp_mirror", "lake_maintenance",
+        "lake_ohlcv_mirror", "lake_snapshot_archive", "lake_hl_universe", "lake_fred_alfred", "lake_perp_mirror", "lake_maintenance",
     }

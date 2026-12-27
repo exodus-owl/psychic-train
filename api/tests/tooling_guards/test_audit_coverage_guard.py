@@ -44,6 +44,7 @@ EXEMPT: dict[str, str] = {
     "lake_snapshot_archive": "audited by the store's writer",
     "lake_hl_universe": "audited by the store's writer",
     "lake_perp_mirror": "audited by the store's writer",
+    "lake_fred_alfred": "audited by the store's writer",
     "lake_maintenance": "writes no values",
     "narrative_proxies": "narrative thread (F10)",
     "pair_trading_collector": "own process, observe_only; joins with R2",

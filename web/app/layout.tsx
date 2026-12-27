@@ -23,7 +23,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <FreshnessProvider>
           <div className="app-shell">
             <AppNav />
-            <div className="app-main" id="main-content" tabIndex={-1}>{children}</div>
+            <div className="app-main" id="main-content" tabIndex={-1}>
+              {children}
+              {/* Required by the FRED API terms on every page (owner, 25-12-26). */}
+              <footer className="app-notice">
+                This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.
+              </footer>
+            </div>
           </div>
         </FreshnessProvider>
       </body>

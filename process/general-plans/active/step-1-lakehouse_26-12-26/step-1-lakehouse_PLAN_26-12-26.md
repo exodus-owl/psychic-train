@@ -220,6 +220,9 @@ Tried on a copy of the real caches in a temporary data root: 392,000 values in 8
 | B11 | The first run took 309 MB in one batch (P9: 300) | Stored in parts of about 100,000 rows |
 | B12 | A daily file that exists means "done today" | It is written last, so a run that stopped halfway is repeated and adds nothing twice |
 | B13 | Funding of the perp stores says itself what was collected live | `append_batch(first_live=...)` sets the boundary; bars keep the rule of the first new `ok` row |
+| B14 | Step 18, live on 26-12-26: `count` is the total over all pages; periods are cut at the edges of the asked window; a window of `vintagedates` without a vintage answers 500, and one after today 400 | Each run asks for the whole list of vintages: still one request when there is no news |
+| B15 | The spec says windows follow each other. With cut periods, the end of one window cannot be told from a withdrawal | Windows share one day. On that day both must say the same, else nothing is written |
+| B16 | `SP500` has no vintages in ALFRED (400). WRESBAL is in millions, `fred_adapter.py` says billions in a comment | Not in the series list; Step V needs another way for the S&P 500. The comment is corrected separately |
 
 ## Repairs r1 (builder, 26-12-26)
 
