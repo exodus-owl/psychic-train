@@ -493,6 +493,18 @@ Native Hyperliquid price acquisition is keyless. `LSE_API_KEY` is optional and e
 The key is saved in `%LOCALAPPDATA%\my_site\lse-api-key.dat`, protected by Windows for this
 user on this PC only: set it again on a new PC. Never commit, paste or log the key.
 
+## FRED API key
+
+Only the research store's FRED history (`lake_fred_alfred`) needs it; the pages use FRED without a key. Request a free key at
+fred.stlouisfed.org (My Account, API Keys), copy it, then:
+
+1. `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\set-fred-key.ps1` (checks the key, stores it, clears the clipboard; `-Prompt` asks for it instead).
+2. Restart the API: `Stop-ScheduledTask mysite-api; Start-ScheduledTask mysite-api`.
+3. Check: `deploy\set-fred-key.ps1 -Status`; `api.log` shows `FRED key: from key file`. Remove: `-Remove`.
+
+The key is saved in `%LOCALAPPDATA%\my_site\fred-api-key.dat`, for this Windows user on this PC only. On Linux it stands as `FRED_API_KEY` in
+`/etc/my_site/api.env` (0600). FRED's terms ask for the notice at the bottom of every page; do not remove it while the key is used.
+
 ## Durable chart markers
 
 The global marker collection is stored in `chart_markers.json` beside the resolved watchlist by default; set `SCREENER_CHART_MARKERS_PATH` to choose another location. Back it up separately from market caches. When moving the deployment, copy the file and configure the new path before startup. A missing file starts an empty collection; corrupt or unsupported state fails closed, with no automatic reset or migration.
@@ -1314,6 +1326,21 @@ Telegram replies: `status`, `pause`, `resume`, `requeue <SYMBOL>`, `requeue def:
 `"mode": "off"` or send `pause`; `Disable-ScheduledTask mysite-narrative-bot`; to undo placements rename
 `<DataRoot>\llm_onboarding\approved\` (owner files are never touched). If Workers AI answers 429/4006 the bot stops
 for the day and alerts; a 409 alert means a second poller uses the bot token.
+
+## Research worker
+
+Heavy calculations run in a process of their own at low priority, so that the site stays fast. The worker reads the research
+lake, writes only its answers, uses no key and asks nothing from the internet.
+
+- `deploy\start-research-worker.ps1` sets the same data roots as `start-api.ps1` and runs
+  `python -m api.scripts.research_worker run`. `-DryRun` prints what it would do.
+- `deploy\register-research-worker-task.ps1` registers `mysite-research-worker`: at logon, current user, Limited, 3 restarts,
+  no time limit, `IgnoreNew`. `-Unregister` removes it; `-DryRun` prints.
+- It takes no job until `mysite_research_worker` is on in `<DataRoot>\state\system_toggles.json`.
+
+Check, with `SCREENER_DATA_ROOT` and `SCREENER_CACHE_ROOT` set as the launcher sets them:
+`python -m api.scripts.research_worker enqueue canary_selftest`, and a minute later `... research_worker status`.
+On Linux: `deploy/systemd/mysite-research-worker.service`.
 
 ## Stream keys
 

@@ -220,6 +220,20 @@ Tried on a copy of the real caches in a temporary data root: 392,000 values in 8
 | B11 | The first run took 309 MB in one batch (P9: 300) | Stored in parts of about 100,000 rows |
 | B12 | A daily file that exists means "done today" | It is written last, so a run that stopped halfway is repeated and adds nothing twice |
 | B13 | Funding of the perp stores says itself what was collected live | `append_batch(first_live=...)` sets the boundary; bars keep the rule of the first new `ok` row |
+| B14 | Step 18, live on 26-12-26: `count` is the total over all pages; periods are cut at the edges of the asked window; a window of `vintagedates` without a vintage answers 500, and one after today 400 | Each run asks for the whole list of vintages: still one request when there is no news |
+| B15 | The spec says windows follow each other. With cut periods, the end of one window cannot be told from a withdrawal | Windows share one day. On that day both must say the same, else nothing is written |
+| B16 | `SP500` has no vintages in ALFRED (400). WRESBAL is in millions, `fred_adapter.py` says billions in a comment | Not in the series list; Step V needs another way for the S&P 500. The comment is corrected separately |
+
+## Found while building PR 4 (builder, 27-12-26)
+
+Branch `claude/step1-pr4-worker`, on top of PR 2. It needs nothing from PR 3.
+
+| # | Point | What the code does |
+|---|---|---|
+| B17 | `/system` shows heartbeats from `supervisor.sqlite3`, which the worker may never open, and the API opens the queue only from Step 2 on (S1 (c)) | The worker is listed on `/system` with its switch, without a heartbeat. `research_worker status` prints it. Step 2 reads it from the queue |
+| B18 | `canary_selftest` must run "against a temp lake", but the data root is one setting per process | It starts itself once more as a small process with a data root of its own. It refuses a root that already holds a lake |
+| B19 | The lease can run out while a job computes | The heartbeat thread renews it. A worker that lost its lease cannot store an answer |
+| B20 | A job that ends in an error is not tried again: the same question gives the same error. Only a lost lease leads to another try, three at most | `error_code` holds the reason |
 
 ## Found while building PR 5 (builder, 27-12-26)
 

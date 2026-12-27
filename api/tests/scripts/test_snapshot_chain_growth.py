@@ -75,7 +75,7 @@ def test_full_run_writes_live_chains_and_skips_none_sources(isolated_cache, fake
     assert "growthepie/polygon/transactions.parquet" in files
     assert calls.coinmetrics == [("trx", ("active_addresses", "transactions"))]  # one request for both
     assert {f for f in files if "/tron/" in f} == {"coinmetrics/tron/active_addresses.parquet", "coinmetrics/tron/transactions.parquet"}
-    for none_chain in ("solana", "bnb"):
+    for none_chain in ("solana", "bnb"):  # no source; a job of its own
         assert not any(f.split("/")[1] == none_chain for f in files)
         assert not any(k == none_chain for k, _ in calls.growthepie)
         assert any(line.startswith(f"{none_chain}/") and "skipped" in line for line in skipped)

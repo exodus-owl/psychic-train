@@ -16,6 +16,7 @@ import asyncio
 import datetime as dt
 import inspect
 
+import httpx
 
 from api.data.perp import daily_store
 from api.data.perp.sources import transport
