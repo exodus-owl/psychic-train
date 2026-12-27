@@ -7,14 +7,21 @@ the answer is also the right one. Never skipped: a missing DuckDB extension is a
 from __future__ import annotations
 
 import ast
+import importlib
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
+from api.analytics.transforms.base import to_grid
+from api.analytics.transforms.pipeline import Step, as_of_transformed, run_chain
+from api.analytics.transforms.registry import TRANSFORMS
 from api.data import cache, catalog_store as cs
+from api.tests.analytics.transforms.cases import PARAMS
 from api.tests.tooling_guards._common import API_DIR, REPO_ROOT
 
 pytestmark = pytest.mark.timing
@@ -31,37 +38,41 @@ FRED = [f"macro:fred:{c}:-:value" for c in ("WALCL", "RRPONTSYD", "DTWEXBGS")]
 CLASS_OF = {**{s: "raw_exchange" for s in BARS + EVENTS}, **{s: "immutable_snapshot" for s in SNAPS},
             **{s: "bitemporal_alfred" for s in FRED}}
 READERS = {"as_of:observed": list(CLASS_OF), "as_of:exchange_close": BARS}
+# Bars and a second line for the calculations, around levels that keep nearly every bar valid.
+LEVELS = {**{f"ohlcv:hyperliquid-perp:BTC:1h:{k}": v for k, v in (("open", 300), ("high", 400), ("low", 200), ("close", 300))},
+          "ohlcv:hyperliquid-perp:ETH:1h:close": 100}
+CLASS_OF_BARS = {s: "raw_exchange" for s in LEVELS}
 
 
 # --- the base lake ----------------------------------------------------------------------------------------------------
 
-def base_rows() -> pd.DataFrame:
+def base_rows(class_of=CLASS_OF, levels={}) -> pd.DataFrame:
     rng = np.random.default_rng(20261226)
     out = []
 
     def add(sid, event, known, value, flag, run):
         out.append((sid, event, known, value, flag, run))
 
-    for sid in CLASS_OF:
-        hourly = CLASS_OF[sid] == "raw_exchange"
+    for sid in class_of:
+        hourly, level = class_of[sid] == "raw_exchange", levels.get(sid, 100)
         step = pd.Timedelta(hours=1) if hourly else pd.Timedelta(days=1)
         for i in range(N):
             event = D0 + i * step
-            if hourly and sid in BARS and event < FIRST_LIVE:
+            if hourly and sid.startswith("ohlcv:") and event < FIRST_LIVE:
                 known, flag, run = D0 + pd.Timedelta(hours=150), "backfill", 1
             elif hourly:
                 known, flag, run = event + pd.Timedelta(minutes=65), "ok", 2 + i // 10
             else:
                 known, flag, run = event + pd.Timedelta(days=1 + (i % 3)), "ok", 2 + i
             gap = rng.random() < 0.04
-            add(sid, event, known, None if gap else float(rng.normal(100, 10)), "missing" if gap and flag == "ok" else
+            add(sid, event, known, None if gap else float(rng.normal(level, 10)), "missing" if gap and flag == "ok" else
                 ("provider_flagged" if gap else flag), run)
             if rng.random() < 0.25:                                      # two to four knowledge rows
                 for _ in range(int(rng.integers(1, 4))):
                     known = known + pd.Timedelta(minutes=int(rng.integers(7, 4000)))
                     run += int(rng.integers(1, 5))
                     withdrawn = rng.random() < 0.12
-                    add(sid, event, known, None if withdrawn else float(rng.normal(100, 10)),
+                    add(sid, event, known, None if withdrawn else float(rng.normal(level, 10)),
                         "absent" if withdrawn else "ok", run)
     df = pd.DataFrame(out, columns=["series_id", "event_ts_utc", "knowledge_ts_utc", "value", "quality_flag", "run_seq"])
     df["value"] = df["value"].astype("float64")
@@ -76,18 +87,19 @@ def effective(df: pd.DataFrame, policy: str) -> pd.Series:
     return df["knowledge_ts_utc"].where(~back, df["event_ts_utc"] + pd.Timedelta(hours=1, seconds=60))
 
 
-def expected(df: pd.DataFrame, policy: str, t0: pd.Timestamp) -> pd.DataFrame:
+def expected(df: pd.DataFrame, policy: str, t0: pd.Timestamp, ids=None) -> pd.DataFrame:
     """The read rules again, in pandas."""
-    df = df[df["series_id"].isin(READERS[policy])].assign(eff=effective(df, policy))
+    df = df[df["series_id"].isin(ids or READERS[policy])].assign(eff=effective(df, policy))
     df = df[(df["run_seq"] <= CUTOFF) & (df["event_ts_utc"] <= t0) & (df["eff"] <= t0)]
     last = df.sort_values(["series_id", "event_ts_utc", "eff"]).drop_duplicates(["series_id", "event_ts_utc"], keep="last")
     return last[last["quality_flag"] != "absent"].reset_index(drop=True)
 
 
-def perturbed(df: pd.DataFrame, policy: str, t0: pd.Timestamp, seed: int) -> pd.DataFrame:
+def perturbed(df: pd.DataFrame, policy: str, t0: pd.Timestamp, seed: int, ids=None) -> pd.DataFrame:
     """P1 to P6: everything a reader at `t0` with this cutoff must not see is changed at once."""
     rng = np.random.default_rng(seed)
-    df = df[df["series_id"].isin(READERS[policy])].copy()
+    ids = ids or READERS[policy]
+    df = df[df["series_id"].isin(ids)].copy()
     late = effective(df, policy) > t0
     pick = pd.Series(rng.random(len(df)), index=df.index)
     df.loc[late, "value"] = df.loc[late, "value"] * 1e6 + 1                                              # P1
@@ -105,26 +117,26 @@ def perturbed(df: pd.DataFrame, policy: str, t0: pd.Timestamp, seed: int) -> pd.
         extra.append(some.assign(knowledge_ts_utc=some["knowledge_ts_utc"] + US, value=-888.0,
                                  run_seq=CUTOFF + 5))                                                    # P6, P3 by run
     ahead = pd.date_range(t0.floor("h") + pd.Timedelta(days=400), periods=15, freq="1h")
-    for sid in READERS[policy]:
+    for sid in ids:
         extra.append(pd.DataFrame({"series_id": sid, "event_ts_utc": ahead, "value": 5.0, "quality_flag": "ok",
                                    "knowledge_ts_utc": ahead + pd.Timedelta(hours=2), "run_seq": CUTOFF - 1}))  # P4
     return pd.concat([df, *extra], ignore_index=True)
 
 
 @contextmanager
-def lake(root: Path, rows: pd.DataFrame):
+def lake(root: Path, rows: pd.DataFrame, class_of=CLASS_OF):
     """A real lake with `rows`, read through one connection kept open for all questions about it."""
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(cache, "CACHE_ROOT", root / "cache")
         with cs._writer() as con:
             for cls, table in cs.OBS_TABLES.items():
-                part = rows[rows["series_id"].map(CLASS_OF) == cls]
+                part = rows[rows["series_id"].map(class_of) == cls]
                 part = part.assign(source_version="canary@1#0123456789abcdef/r" + part["run_seq"].astype(str))
                 cs._frame(con, "_rows", part[["series_id", "event_ts_utc", "knowledge_ts_utc", "value", "quality_flag",
                                               "source_version"]])
                 con.execute(f"INSERT INTO lake.{table} SELECT * FROM _rows")
                 cs._register(con, sorted(set(part["series_id"])), cls, "lake_canary", 1, {})
-            for sid in BARS:
+            for sid in (s for s in class_of if s.startswith("ohlcv:")):
                 con.execute("INSERT INTO lake.first_live_mirror SELECT ?, ?::TIMESTAMPTZ, 2", [sid, FIRST_LIVE.isoformat()])
         with cs.reader() as con:
             assert con.execute("SELECT value FROM lake.options() WHERE option_name = 'version'").fetchall() == [("1.0",)]
@@ -153,7 +165,7 @@ def world():
 
 def ask(reader, policy, t0) -> pd.DataFrame:
     got = reader(READERS[policy], t0, ingest_cutoff=CUTOFF)
-    return got.reset_index(drop=True)
+    return got.to_pandas() if isinstance(got, pa.Table) else got.reset_index(drop=True)
 
 
 def assert_same(a: pd.DataFrame, b: pd.DataFrame, t0: pd.Timestamp) -> None:
@@ -186,7 +198,70 @@ def run_canary(readers: dict, policy_of: dict, world, tmp_path: Path) -> None:
 
 
 def test_no_registered_reader_sees_the_future(world, tmp_path):
-    run_canary(cs.CAUSAL_READERS, {k: k for k in cs.CAUSAL_READERS}, world, tmp_path)
+    readers = {**cs.CAUSAL_READERS, **{f"{k}:arrow": partial(r, output="arrow") for k, r in cs.CAUSAL_READERS.items()}}
+    run_canary(readers, {k: k.removesuffix(":arrow") for k in readers}, world, tmp_path)
+
+
+def test_the_arrow_answer_says_when_each_row_became_known(world, tmp_path):
+    rows, _, cutoffs = world
+    with lake(tmp_path, rows):
+        for policy, t0 in ((p, t) for p in READERS for t in (cutoffs[3], cutoffs[-1])):
+            plain = ask(cs.CAUSAL_READERS[policy], policy, t0)
+            table = cs.CAUSAL_READERS[policy](READERS[policy], t0, ingest_cutoff=CUTOFF, output="arrow")
+            assert table.column_names == [*plain.columns, "effective_ts"]
+            eff = pd.Series(table["effective_ts"].to_pandas())
+            assert (eff == expected(rows, policy, t0)["eff"]).all() and (eff <= t0).all() and len(eff)
+            nothing = cs.as_of([], t0, output="arrow")
+            assert nothing.num_rows == cs.latest([], output="arrow").num_rows == 0
+            assert nothing.schema.equals(table.schema) and cs.latest([], output="arrow").schema.equals(table.schema)
+        assert cs.latest(BARS, output="arrow").num_rows == len(cs.latest(BARS))
+
+
+# --- the calculations --------------------------------------------------------------------------------------------------
+
+FEATURES = sorted(op for op, s in TRANSFORMS.items() if s.op_class == "feature")
+GROUP = "ohlcv:hyperliquid-perp:BTC:1h"
+SECOND = "ohlcv:hyperliquid-perp:ETH:1h:close"
+
+
+def question(op: str) -> tuple[list[str], list[Step]]:
+    spec = TRANSFORMS[op]
+    ids = [f"{GROUP}:{k}" for k in ("open", "high", "low", "close")] if spec.input_kind == "ohlc" else [f"{GROUP}:close"]
+    more = {r: SECOND for r in spec.input_roles[1:]}
+    return [*ids, *more.values()], [Step(op, PARAMS[op], more)]
+
+
+def rebuilt(rows: pd.DataFrame, op: str, policy: str, t0: pd.Timestamp):
+    """The same calculation on the pandas rebuild of what was known."""
+    ids, chain = question(op)
+    known = expected(rows, policy, t0, ids)
+    wide = known.pivot(index="event_ts_utc", columns="series_id", values="value")
+    t = wide.index.as_unit("ms").asi8
+    bars = len(ids) >= 4
+    frame = to_grid(t, {s.rsplit(":", 1)[1]: wide[s] for s in ids} if bars else {"value": wide[ids[0]]}, 3_600_000)
+    return run_chain(frame, chain, {SECOND: to_grid(t, {"value": wide[SECOND]}, 3_600_000)} if SECOND in ids else {})
+
+
+def test_no_calculation_sees_the_future(tmp_path):
+    rows, ids = base_rows(CLASS_OF_BARS, LEVELS), list(CLASS_OF_BARS)
+    moments = [D0 + pd.Timedelta(hours=95, seconds=60), D0 + pd.Timedelta(hours=161, minutes=5), D0 + pd.Timedelta(hours=230)]
+
+    def answers(policy, t0):
+        return {op: as_of_transformed(*question(op)[:1], t0, chain=question(op)[1], ingest_cutoff=CUTOFF,
+                                      availability=policy.split(":")[1]) for op in FEATURES}
+
+    with lake(tmp_path / "base", rows, CLASS_OF_BARS):
+        before = {(p, t0): answers(p, t0) for p in READERS for t0 in moments}
+    for policy in READERS:
+        for op, got in before[policy, moments[-1]].items():
+            assert set(got["output_field"]) >= set(TRANSFORMS[op].output_fields) and got["value"].notna().sum() > 20, op
+            for name, want in rebuilt(rows, op, policy, moments[-1]).fields.items():
+                np.testing.assert_array_equal(got.loc[got["output_field"] == name, "value"].to_numpy(), want, err_msg=op)
+        for i, t0 in enumerate(moments):
+            with lake(tmp_path / f"{policy.split(':')[1]}-{i}", perturbed(rows, policy, t0, i, ids), CLASS_OF_BARS):
+                for op, got in answers(policy, t0).items():
+                    assert not (got["event_ts_utc"] > t0).any()
+                    pd.testing.assert_frame_equal(got, before[policy, t0][op], check_exact=True, obj=f"{op} at {t0}")
 
 
 def test_a_mutable_series_and_an_unsuited_policy_raise(world, tmp_path):
@@ -258,7 +333,8 @@ def test_the_base_lake_holds_every_case(world):
 # --- the registry is complete ------------------------------------------------------------------------------------------
 
 def unregistered_readers(root: Path, modules=cs.CAUSAL_MODULES) -> list[str]:
-    known = {r.func.__name__ for r in cs.CAUSAL_READERS.values()}
+    known = {getattr(r, "func", r).__name__ for m in cs.CAUSAL_MODULES
+             for r in importlib.import_module(m.removesuffix(".py").replace("/", ".")).CAUSAL_READERS.values()}
     found = []
     for rel in modules:
         for node in ast.parse((root / rel).read_text(encoding="utf-8")).body:
