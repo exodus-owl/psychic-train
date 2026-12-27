@@ -1327,6 +1327,21 @@ Telegram replies: `status`, `pause`, `resume`, `requeue <SYMBOL>`, `requeue def:
 `<DataRoot>\llm_onboarding\approved\` (owner files are never touched). If Workers AI answers 429/4006 the bot stops
 for the day and alerts; a 409 alert means a second poller uses the bot token.
 
+## Research worker
+
+Heavy calculations run in a process of their own at low priority, so that the site stays fast. The worker reads the research
+lake, writes only its answers, uses no key and asks nothing from the internet.
+
+- `deploy\start-research-worker.ps1` sets the same data roots as `start-api.ps1` and runs
+  `python -m api.scripts.research_worker run`. `-DryRun` prints what it would do.
+- `deploy\register-research-worker-task.ps1` registers `mysite-research-worker`: at logon, current user, Limited, 3 restarts,
+  no time limit, `IgnoreNew`. `-Unregister` removes it; `-DryRun` prints.
+- It takes no job until `mysite_research_worker` is on in `<DataRoot>\state\system_toggles.json`.
+
+Check, with `SCREENER_DATA_ROOT` and `SCREENER_CACHE_ROOT` set as the launcher sets them:
+`python -m api.scripts.research_worker enqueue canary_selftest`, and a minute later `... research_worker status`.
+On Linux: `deploy/systemd/mysite-research-worker.service`.
+
 ## Stream keys
 
 Keyed narrative collectors (`github_dev`, `youtube_channels`, `farcaster`, `tiktok_rotated`) run inside the nightly

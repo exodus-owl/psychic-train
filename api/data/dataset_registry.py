@@ -888,6 +888,18 @@ DEFAULT_WORKERS: tuple[WorkerSpec, ...] = (
         aliases=("pair_archive",),
         heartbeat_worker_name=None,
     ),
+    WorkerSpec(
+        worker_id="mysite_research_worker",
+        display_name="Research Worker (heavy calculations in their own process)",
+        report_group="Research Store",
+        serves_sections=("/system",),
+        depends_on_systems=(),
+        enabled=False,
+        disabled_reason="research lake off until the owner turns it on",
+        aliases=("research_worker",),
+        # Its heartbeat is in the research queue, which the API does not open before Step 2.
+        heartbeat_worker_name=None,
+    ),
 )
 
 REGISTRY = DatasetRegistry(DEFAULT_SPECS)
