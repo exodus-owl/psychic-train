@@ -20,6 +20,8 @@ export interface OnchainGrowthPoint {
 export interface OnchainGrowthSeries {
   source: string;
   method: string;
+  /** How this chain's count differs from the others; null when it does not. */
+  definition_note: string | null;
   attribution: string;
   redistributable: boolean;
   max_gap_days: number;
@@ -105,7 +107,7 @@ export interface OnchainGrowthResponse {
   generated_utc: string;
   metric: OnchainMetric;
   grid_dates: string[];
-  attribution: string;
+  attributions: string[];
   params: GrowthParams;
   chains: ChainGrowth[];
   comparison: Comparison;

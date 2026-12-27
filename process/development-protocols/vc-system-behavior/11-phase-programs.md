@@ -281,7 +281,7 @@ STEP 6: EVL (Execute-Validate-Loop — Level 2)
   Orchestrator-owned post-DONE sweep.
   Execute-validate-fix loops: scoped to the failing gate only. No scope expansion.
   Root cause broader than gate → follow-up plan stub (not scope-expand).
-  Under /goal: orchestrator auto-accepts known gaps. Records in phase report + backlog note.
+  Under /goal: a gap that stays open is recorded (phase report + backlog note) and waits for the owner, who accepts it by name (D-54).
   Emit: PHASE_COMPLETE: EVL — EVL HANDOFF SUMMARY emitted; preliminary packet written
 ```
 
@@ -324,7 +324,7 @@ A multi-phase program must END with one final, comprehensive **whole-system E2E 
 3. Re-run the whole-system E2E from the start after each fix iteration.
 4. Continue until: all cross-phase scenarios pass (SUCCESS → proceed to closeout), or the 10-cycle cap is reached.
 
-**Cap-exhaustion behavior under /goal:** On cap-exhaustion, do NOT halt forever. Classify the program **"delivered-with-gaps"**, write backlog notes for every failing cross-phase scenario, and finish (proceed to closeout). A /goal program never ends in an infinite halt waiting on a human. (Interactive sessions surface a structured summary and ask instead.)
+**Cap-exhaustion behavior under /goal:** On cap-exhaustion, do NOT halt forever. Classify the program **"delivered-with-gaps"**, write backlog notes for every failing cross-phase scenario, write the report and end the run. Nothing merges and the program is not complete until the owner accepts each gap by name (D-54). (Interactive sessions surface a structured summary and ask instead.)
 
 **Scope discipline:** This gate is whole-system / cross-phase only. It does NOT re-run or scope-expand any individual per-phase EVL — those remain scoped to their own slices and already ran during their phases.
 

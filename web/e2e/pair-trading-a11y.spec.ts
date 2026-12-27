@@ -41,6 +41,7 @@ const STUDY_WORDS = /\b(expected|likely|will|signal|edge|abnormal)\b/;
 /** Opens the inspector from the keyboard, as `pair-trading-timeline.spec.ts` does: the roving mark, then Enter
  *  (at 375 px the first mark in the DOM can sit outside the drawn window). */
 async function openInspector(page: Page): Promise<void> {
+  await page.getByTestId("pt-tl-lanes").scrollIntoViewIfNeeded();
   const roving = page.locator('.pt-tl-marks [tabindex="0"]').first();
   await expect(roving).toBeAttached({ timeout: 45_000 });          // the lanes redraw after a filter
   await roving.focus();

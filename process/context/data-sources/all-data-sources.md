@@ -367,13 +367,27 @@ Chain list: `api/data/chains.json`. Cache: `api/data/cache/onchain/{source}/{cha
 - Chain keys used: `ethereum`, `base`, `arbitrum`, `optimism`, **`polygon_pos`** (Polygon),
   `robinhood` (Robinhood Chain, launched 2026-07-01). Metric keys `daa` → `active_addresses`,
   `txcount` → `transactions`. Full history comes back in one call, so there is no backfill script.
-- **Licence: CC BY 4.0 → `redistributable=True`**, on condition of the attribution, verbatim and
-  shown once per page: **"Source: growthepie, https://www.growthepie.com."**
+- **Licence: CC BY-NC 4.0 since 24-12-2026 → `redistributable=True`, non-commercial use only**; commercial use needs
+  permission, and access may change in 2027. Requests are 6 seconds apart. Attribution, verbatim and shown once per page: **"Source: growthepie, https://www.growthepie.com."**
 
-### L2BEAT — cross-check only (`api/data/l2beat_adapter.py`)
+### Coin Metrics Community — Tron (`api/data/coinmetrics_adapter.py`, `fetch_activity`)
 
-- **Keyless.** Activity (transactions) for base, arbitrum, optimism and robinhood; Optimism's slug is
-  **`op-mainnet`**; request full history with **`range=max`**.
+- **Keyless.** `https://community-api.coinmetrics.io/v4/timeseries/asset-metrics`, asset `trx`: `AdrActCnt` →
+  `active_addresses`, `TxCnt` → `transactions`, both in one request, daily from 2018-06-25.
+- `AdrActCnt` counts senders and receivers. The page says so on the Tron panel and at the comparison; compare the trend,
+  not the level. On 25-12-2026 the transactions differed 0.001 % from TRONSCAN's.
+- **Never use asset `bnb`:** it is the old token on Ethereum and stops on 2019-04-22. `sol` is refused (403).
+- **Licence: CC BY-NC 4.0**, non-commercial, with attribution. Metrics of the community tier can change at any time.
+- A new provider: an adapter plus one entry in `api/data/onchain_sources.py`.
+
+### ETHBEAT (formerly L2BEAT) — cross-check only (`api/data/ethbeat_adapter.py`)
+
+- **Keyless.** `https://api.ethbeat.org/v1/activity/{id}?range=max` for ethereum, base, arbitrum, optimism,
+  **`polygon-pos`** and robinhood; `txCount`, never `uopsCount`. L2BEAT's own API answers 410 since 15-12-2026; its files
+  under `onchain/l2beat/` stay on disk and are no longer read.
+- Over 60 days to 25-12-2026 the median ratio to growthepie lay between 1.0000 and 1.0005 for all six chains.
+- When it fails or stops, the page says "Cross-check unavailable" and its row on /system is unavailable; the dataset
+  itself stays current.
 - **Personal use → `redistributable=False`.** Raw values are archived but never served; the API
   exposes only a divergence % against growthepie (display-only).
 
@@ -383,8 +397,9 @@ Chain list: `api/data/chains.json`. Cache: `api/data/cache/onchain/{source}/{cha
   user's free account is **read-only**, and Dune's terms make API output personal/internal only.
   No `DUNE_API_KEY` exists anywhere in the repo.
 - **Etherscan V2, Artemis** — rejected as paid-gated for the needed volume/chains.
-- **Consequence:** Solana, BNB Chain and Tron have **no free keyless source**; they stay in
-  `chains.json` and render as "source unavailable". New-addresses is not tracked (no free source).
+- **BscScan** — its terms forbid automated collection and building datasets.
+- **Consequence:** Solana and BNB Chain have **no free keyless source** yet (the owner wants one; research running since
+  27-12-26); they stay in `chains.json` and render as "source unavailable". New-addresses is not tracked (no free source).
 
 ## Libraries
 

@@ -303,42 +303,48 @@ test.describe("RFC-004 unified freshness strip and ChartStatus across all pages"
     await expect(page.getByTestId("spaghetti-legend")).toBeVisible();
     await expect(page.getByTestId("strip-retry")).toHaveCount(0);
     const initialBoardCalls = boardCalls;
+    const pollSummary = async (ms: number) => {
+      await Promise.all([
+        page.waitForResponse((r) => r.url().includes("/api/freshness/summary")),
+        page.clock.runFor(ms),
+      ]);
+    };
 
     // 1. Unrelated background dataset in-flight does NOT show Refreshing… on /screener
     mode = "other_in_flight";
-    await page.clock.runFor(65_000);
+    await pollSummary(65_000);
     await expect(page.getByTestId("strip-banner-refreshing")).toHaveCount(0);
 
     // 2. Domain dataset in-flight shows Refreshing… -> revision advances -> board refreshes in place
     mode = "refreshing";
     inFlight = true;
-    await page.clock.runFor(65_000);
+    await pollSummary(65_000);
     await expect(page.getByTestId("strip-banner-refreshing")).toHaveText("Refreshing…");
 
     inFlight = false;
     rev = 2;
-    await page.clock.runFor(2_000);
+    await pollSummary(2_000);
     await expect.poll(() => boardCalls).toBeGreaterThan(initialBoardCalls);
 
     // 3a. Unrelated global upstream_degraded does NOT show Upstream provider degraded on healthy /screener
     mode = "other_degraded";
-    await page.clock.runFor(65_000);
+    await pollSummary(65_000);
     await expect(page.getByTestId("strip-banner-degraded")).toHaveCount(0);
 
     // 3b. Domain-scoped upstream degraded + schema-drift alert
     mode = "degraded";
-    await page.clock.runFor(65_000);
+    await pollSummary(65_000);
     await expect(page.getByTestId("strip-banner-degraded")).toHaveText("Upstream provider degraded");
     await expect(page.getByTestId("strip-schema-drift")).toContainText("Schema drift quarantined");
 
     // 4. Bootstrapping
     mode = "bootstrapping";
-    await page.clock.runFor(65_000);
+    await pollSummary(65_000);
     await expect(page.getByTestId("strip-banner-bootstrapping")).toHaveText("Bootstrapping…");
 
     // 5. Supervisor stopped
     mode = "stopped";
-    await page.clock.runFor(65_000);
+    await pollSummary(65_000);
     await expect(page.getByTestId("strip-banner-supervisor_stopped")).toHaveText("Supervisor stopped");
 
     // 6. API unreachable keeps rendered screener content visible

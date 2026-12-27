@@ -29,6 +29,7 @@ class GrowthPoint(BaseModel):
 class GrowthSeries(BaseModel):
     source: str
     method: str
+    definition_note: str | None = None  # how this chain's count differs from the others
     attribution: str
     redistributable: bool
     max_gap_days: int
@@ -54,7 +55,7 @@ class FloorRamp(BaseModel):
 
 
 class CrossCheck(BaseModel):
-    """Display-only (verdict: L2BEAT is never a series, never redistributed)."""
+    """Display-only: never a series, never redistributed. Without `latest_common_date` it has no recent data."""
     source: str
     redistributable: bool
     display_only: bool = True
@@ -112,7 +113,7 @@ class OnchainGrowthResponse(BaseModel):
     generated_utc: str
     metric: Metric
     grid_dates: list[str]
-    attribution: str
+    attributions: list[str]  # one line per provider that is on the page
     params: GrowthParams
     chains: list[ChainGrowth]
     comparison: Comparison

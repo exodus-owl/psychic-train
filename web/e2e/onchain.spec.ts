@@ -11,6 +11,7 @@ import { readFixtureManifest } from "./fixture-config";
 
 interface ChainFact {
   label: string;
+  source: string;
   launch_date: string;
   pre_launch_points: number;
   state: string;
@@ -31,8 +32,7 @@ interface OnchainFacts {
   cross_check: { chains: string[]; divergence_pct: number };
   no_tx_archive: { chain: string; reason: string };
   spike: { chain: string; peak_date: string; peak_value: number; peak_value_tx: number };
-  attribution: string;
-  attribution_url: string;
+  attributions: string[];
 }
 
 interface GrowthResponse {
@@ -94,7 +94,7 @@ test("1. page loads from a real request with the method note in the collapsible 
   await expect(page.getByTestId("onchain-empty")).toHaveCount(0);
 });
 
-test("2. six live panels with singular shared provenance and zero per-card source boilerplate", async ({ page }) => {
+test("2. live panels with singular shared provenance; only a chain with another source names it", async ({ page }) => {
   const facts = getFacts();
   await openOnchain(page);
   const cards = page.getByTestId("onchain-panels").locator("> section");
@@ -103,7 +103,7 @@ test("2. six live panels with singular shared provenance and zero per-card sourc
     const card = page.getByTestId(`onchain-panel-${id}`);
     await expect(card).toContainText(facts.chains[id].label);
     expect(await card.evaluate((el) => el.children.length)).toBe(4);
-    await expect(page.getByTestId(`onchain-panel-${id}-source`)).toHaveCount(0);
+    await expect(page.getByTestId(`onchain-panel-${id}-source`)).toHaveCount(facts.chains[id].source === "growthepie" ? 0 : 1);
   }
   const shared = page.getByTestId("onchain-shared-provenance");
   await expect(shared).toBeVisible();
@@ -209,7 +209,7 @@ test("9. range picker re-fetches with ?start= and moves the visible range", asyn
   expect(visible.toDate).toBe(facts.seed_today);
 });
 
-test("10. metric switch re-fetches transactions, updates shared provenance, and shows L2BEAT cross-check", async ({ page }) => {
+test("10. metric switch re-fetches transactions, updates shared provenance, and shows ETHBEAT cross-check", async ({ page }) => {
   const facts = getFacts();
   await openOnchain(page);
   for (const id of facts.cross_check.chains) {
@@ -222,7 +222,7 @@ test("10. metric switch re-fetches transactions, updates shared provenance, and 
   await expect(page.getByTestId("onchain-shared-provenance")).toContainText("Method: transactions per UTC day");
   for (const id of facts.cross_check.chains) {
     const note = page.getByTestId(`onchain-panel-${id}-crosscheck`);
-    await expect(note).toContainText("Cross-check vs L2BEAT (display only)");
+    await expect(note).toContainText("Cross-check vs ETHBEAT (display only)");
     await expect(note).toContainText(`${facts.cross_check.divergence_pct.toFixed(1)}`);
     await expect(note).toContainText(`on ${facts.seed_today}`);
   }
@@ -259,13 +259,13 @@ test("12. unavailable chains render as labelled cards, never a zero", async ({ p
   }
 });
 
-test("13. attribution footer carries growthepie string verbatim on shared bar even when drawer is closed", async ({ page }) => {
+test("13. attribution footer carries each provider's string verbatim on shared bar even when drawer is closed", async ({ page }) => {
   const facts = getFacts();
   await openOnchain(page);
   await expect(page.getByTestId("onchain-provenance-drawer")).not.toHaveAttribute("open", "");
   await expect(page.getByTestId("onchain-attribution")).toBeVisible();
-  await expect(page.getByTestId("onchain-attribution-text")).toHaveText(facts.attribution);
-  await expect(page.getByTestId("onchain-attribution-text").locator("a")).toHaveAttribute("href", facts.attribution_url);
+  await expect(page.getByTestId("onchain-attribution-text")).toHaveText(facts.attributions);
+  await expect(page.getByTestId("onchain-attribution-text").locator("a")).toHaveCount(facts.attributions.length);
   await expect(page.getByTestId("onchain-attribution")).toHaveCount(1);
 });
 
@@ -482,10 +482,10 @@ test("21. AC-11: modifier-gated wheel zoom, independent scopes, drag-pan, and do
   expect(await compChart.getAttribute("data-visible-range")).toBe(initialCompRange);
 
   // Bring comparison chart cleanly into viewport, then Ctrl+wheel zooms ONLY comparison
-  await compChart.scrollIntoViewIfNeeded();
-  const cbox = await compChart.boundingBox();
+  const compPlot = compChart.locator('[role="img"]').first();
+  await compPlot.hover();
+  const cbox = await compPlot.boundingBox();
   expect(cbox).not.toBeNull();
-  await page.mouse.move(cbox!.x + cbox!.width * 0.5, cbox!.y + cbox!.height * 0.5);
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -350);
   await page.keyboard.up("Control");
@@ -509,10 +509,8 @@ test("21. AC-11: modifier-gated wheel zoom, independent scopes, drag-pan, and do
 
   // Ctrl+wheel on ethereum panel zooms all chain panels without changing comparison
   const compAfterReset = await compChart.getAttribute("data-visible-range");
-  await ethChart.scrollIntoViewIfNeeded();
-  const ebox = await ethChart.boundingBox();
-  expect(ebox).not.toBeNull();
-  await page.mouse.move(ebox!.x + ebox!.width * 0.5, ebox!.y + ebox!.height * 0.5);
+  const ethPlot = ethChart.locator('[role="img"]').first();
+  await ethPlot.hover();
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -350);
   await page.keyboard.up("Control");

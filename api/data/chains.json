@@ -1,5 +1,5 @@
 {
-  "_comment": "User-editable chain list for the chain participant growth page. Add, remove or disable (\"enabled\": false) a chain here; no code change or restart needed. Each chain has an \"id\" (lowercase, unique), a \"label\", an optional \"launch_date\" (YYYY-MM-DD or null) and optional \"limited_history\" (true for chains too new for long-run comparison). \"metrics\" may contain \"active_addresses\" and \"transactions\". Each metric has \"source\": \"growthepie\" (with \"source_key\" = growthepie's chain key, see https://api.growthepie.xyz/v1/master.json) or \"none\" (with \"unavailable_reason\"; the chain is shown as unavailable, never dropped or zero-filled). Optional \"cross_check\": {\"source\": \"l2beat\", \"source_key\": \"<l2beat project slug>\"} adds an L2BEAT transaction-count sanity check. Never put API keys or secrets in this file. Bad entries are skipped with a warning in the API log.",
+  "_comment": "User-editable chain list for the chain participant growth page. Add, remove or disable (\"enabled\": false) a chain here; no code change or restart needed. Each chain has an \"id\" (lowercase, unique), a \"label\", an optional \"launch_date\" (YYYY-MM-DD or null) and optional \"limited_history\" (true for chains too new for long-run comparison). \"metrics\" may contain \"active_addresses\" and \"transactions\". Each metric has \"source\": \"growthepie\" (with \"source_key\" = growthepie's chain key, see https://api.growthepie.xyz/v1/master.json), \"coinmetrics\" (with \"source_key\" = the Coin Metrics asset, for example trx) or \"none\" (with \"unavailable_reason\"; the chain is shown as unavailable, never dropped or zero-filled). Optional \"cross_check\": {\"source\": \"ethbeat\", \"source_key\": \"<ethbeat id>\"} adds an ETHBEAT transaction-count sanity check. Never put API keys or secrets in this file. Bad entries are skipped with a warning in the API log.",
   "chains": [
     {
       "id": "ethereum",
@@ -9,7 +9,8 @@
       "metrics": {
         "active_addresses": {"source": "growthepie", "source_key": "ethereum"},
         "transactions": {"source": "growthepie", "source_key": "ethereum"}
-      }
+      },
+      "cross_check": {"source": "ethbeat", "source_key": "ethereum"}
     },
     {
       "id": "base",
@@ -20,7 +21,7 @@
         "active_addresses": {"source": "growthepie", "source_key": "base"},
         "transactions": {"source": "growthepie", "source_key": "base"}
       },
-      "cross_check": {"source": "l2beat", "source_key": "base"}
+      "cross_check": {"source": "ethbeat", "source_key": "base"}
     },
     {
       "id": "arbitrum",
@@ -31,7 +32,7 @@
         "active_addresses": {"source": "growthepie", "source_key": "arbitrum"},
         "transactions": {"source": "growthepie", "source_key": "arbitrum"}
       },
-      "cross_check": {"source": "l2beat", "source_key": "arbitrum"}
+      "cross_check": {"source": "ethbeat", "source_key": "arbitrum"}
     },
     {
       "id": "optimism",
@@ -42,7 +43,7 @@
         "active_addresses": {"source": "growthepie", "source_key": "optimism"},
         "transactions": {"source": "growthepie", "source_key": "optimism"}
       },
-      "cross_check": {"source": "l2beat", "source_key": "op-mainnet"}
+      "cross_check": {"source": "ethbeat", "source_key": "optimism"}
     },
     {
       "id": "polygon",
@@ -52,7 +53,8 @@
       "metrics": {
         "active_addresses": {"source": "growthepie", "source_key": "polygon_pos"},
         "transactions": {"source": "growthepie", "source_key": "polygon_pos"}
-      }
+      },
+      "cross_check": {"source": "ethbeat", "source_key": "polygon-pos"}
     },
     {
       "id": "robinhood",
@@ -64,7 +66,7 @@
         "active_addresses": {"source": "growthepie", "source_key": "robinhood"},
         "transactions": {"source": "growthepie", "source_key": "robinhood"}
       },
-      "cross_check": {"source": "l2beat", "source_key": "robinhood"}
+      "cross_check": {"source": "ethbeat", "source_key": "robinhood"}
     },
     {
       "id": "solana",
@@ -90,10 +92,10 @@
       "id": "tron",
       "label": "Tron",
       "enabled": true,
-      "launch_date": null,
+      "launch_date": "2018-06-25",
       "metrics": {
-        "active_addresses": {"source": "none", "unavailable_reason": "source-unavailable"},
-        "transactions": {"source": "none", "unavailable_reason": "source-unavailable"}
+        "active_addresses": {"source": "coinmetrics", "source_key": "trx"},
+        "transactions": {"source": "coinmetrics", "source_key": "trx"}
       }
     }
   ]

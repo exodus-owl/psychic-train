@@ -223,10 +223,10 @@ Per-gate decision policy for a running autopilot session:
 | INNOVATE approach selection | Orchestrator self-selects the recommended approach from the Decision Summary |
 | Strategy-compare confirms | Orchestrator auto-selects recommended strategy |
 | ENTER VALIDATE suggestion | Auto-proceeds |
-| PVL supplement cycles | Auto-runs up to 10-cycle cap; gaps beyond cap become known-gaps in phase report |
+| PVL supplement cycles | Auto-runs up to 10-cycle cap; then stops and puts the open gaps to the owner (D-54) |
 | ENTER EXECUTE MODE gate | Standing consent granted by autopilot trigger (see EXECUTE CONSENT field in goal block) |
 | High-risk evidence pack | **PAUSES and asks — manual-first always** |
-| EVL cycles | Auto-runs up to 10-cycle cap; gaps become known-gaps |
+| EVL cycles | Auto-runs up to 10-cycle cap; then stops and puts the failing gates to the owner (D-54) |
 | Post-EXECUTE cleanup | Auto-classifies; routes to UPDATE PROCESS autonomously or surfaces DONE_WITH_CONCERNS if ambiguous |
 | Feasibility-probe (needs-live-provider cost class) | **PAUSES and asks — manual-first always (double opt-in per vc-feasibility-test)** |
 | Cascade BLOCKED (two consecutive phases BLOCKED-skipped) | **PAUSES and asks — program-level hard stop** |

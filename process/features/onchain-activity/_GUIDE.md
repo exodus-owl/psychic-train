@@ -9,7 +9,7 @@ Tracks raw on-chain participant growth per chain — daily active addresses and 
 ## Key Source Files
 
 - **Backend (`api/`):**
-  - `api/data/{growthepie,l2beat}_adapter.py` & `api/data/chains.json` — provider adapters and tracked-chain config
+  - `api/data/onchain_sources.py` — one row per provider; `api/data/{growthepie,coinmetrics,ethbeat}_adapter.py` & `api/data/chains.json` — provider adapters and tracked-chain config
   - `api/analytics/onchain/growth.py` — `EMA7` / `EMA28`, 194-day gate, `detect_floor_ramp`, and spike-aware `compute_spike_bounds` (`y_cap`, `peak_value`, `peak_date`, `spike_dates`)
   - `api/analytics/onchain/comparison.py` — `Index = 100`, `% above 180-day low`, and `rolling_z_score` (`rolling-180d-z-ema28`, raw counts excluded)
   - `api/analytics/onchain/response.py`, `api/models/onchain_activity.py`, `api/routers/onchain_activity.py` — `/api/onchain/growth` and `/api/onchain/chains`

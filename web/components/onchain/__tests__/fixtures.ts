@@ -2,6 +2,7 @@ import type { ChainGrowth, FloorRampState, OnchainGrowthResponse, OnchainMetric 
 
 export const GRID = ["2025-09-20", "2025-09-21", "2025-09-22", "2025-09-25", "2026-09-19", "2026-09-20"];
 export const ATTRIBUTION = "Source: growthepie, https://www.growthepie.com.";
+export const TRON_ATTRIBUTION = "Source: Coin Metrics Community, https://coinmetrics.io/.";
 
 function live(id: string, label: string, state: FloorRampState, over: Partial<ChainGrowth> = {}): ChainGrowth {
   return {
@@ -15,6 +16,7 @@ function live(id: string, label: string, state: FloorRampState, over: Partial<Ch
     series: {
       source: "growthepie",
       method: "unique addresses active per UTC day (growthepie daa)",
+      definition_note: null,
       attribution: ATTRIBUTION,
       redistributable: true,
       max_gap_days: 1,
@@ -69,7 +71,7 @@ export function makeResponse(metric: OnchainMetric = "active_addresses", start =
     cross_check:
       metric === "transactions"
         ? {
-            source: "l2beat",
+            source: "ethbeat",
             redistributable: false,
             display_only: true,
             latest_common_date: GRID[5],
@@ -111,14 +113,23 @@ export function makeResponse(metric: OnchainMetric = "active_addresses", start =
     robinhood,
     unavailable("solana", "Solana"),
     unavailable("bnb", "BNB Chain"),
-    unavailable("tron", "Tron"),
+    live("tron", "Tron", "neutral", {
+      launch_date: "2018-06-25",
+      series: {
+        ...live("tron", "Tron", "neutral").series!,
+        source: "coinmetrics",
+        method: "unique addresses that sent or received per UTC day (Coin Metrics AdrActCnt)",
+        definition_note: metric === "active_addresses" ? "Coin Metrics counts senders and receivers." : null,
+        attribution: TRON_ATTRIBUTION,
+      },
+    }),
   ];
-  const liveIds = ["ethereum", "base", "arbitrum", "optimism", "polygon", "robinhood"];
+  const liveIds = ["ethereum", "base", "arbitrum", "optimism", "polygon", "robinhood", "tron"];
   return {
     generated_utc: "2026-09-21T06:00:00Z",
     metric,
     grid_dates: GRID,
-    attribution: ATTRIBUTION,
+    attributions: [ATTRIBUTION, TRON_ATTRIBUTION],
     params: {
       ema_span: 28,
       ema_fast_span: 7,
@@ -154,6 +165,7 @@ export function allUnavailableResponse(): OnchainGrowthResponse {
   return {
     ...r,
     grid_dates: [],
+    attributions: [],
     chains: r.chains.filter((c) => c.status === "unavailable"),
     comparison: { ...r.comparison, series: [] },
   };

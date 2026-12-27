@@ -184,7 +184,7 @@ export function limitedHistoryText(chain: ChainGrowth): string | null {
 export function methodNote(params: GrowthParams): string {
   const pct = (x: number) => `${Math.round(x * 100)}%`;
   return (
-    `Daily values per chain from growthepie. Panels default to ${params.ema_fast_span}-day and ${params.ema_span}-day EMAs (daily raw values toggleable); extreme single-day spikes are capped visually with ceiling markers while the true peak stays disclosed. ` +
+    `Daily values per chain, from the source named above unless a panel names its own. Panels default to ${params.ema_fast_span}-day and ${params.ema_span}-day EMAs (daily raw values toggleable); extreme single-day spikes are capped visually with ceiling markers while the true peak stays disclosed. ` +
     `A floor is a ${params.window_days}-day low of the ${params.ema_span}-day EMA; a ramp is a recovery of ${pct(params.recovery_pct)} above that floor held for ${params.sustain_days} days. ` +
     `"Near floor" means within ${pct(params.floor_state_pct)} of the ${params.window_days}-day low. ` +
     `Markers need ${params.min_history_days} days of history. Raw counts are not comparable across chains — use the normalised comparison.`
@@ -241,7 +241,3 @@ export function formatSignedPct(v: number | null, digits = 2): string {
   return `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%`;
 }
 
-/** True when any displayed chain is served from growthepie (drives the CC BY footer). */
-export function usesGrowthepie(resp: OnchainGrowthResponse): boolean {
-  return resp.chains.some((c) => c.series?.source === "growthepie");
-}

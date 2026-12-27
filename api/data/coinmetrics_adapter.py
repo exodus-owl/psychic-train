@@ -1,11 +1,65 @@
-"""Coin Metrics Community PriceUSD: day D is the D+1 midnight fixing."""
+"""Coin Metrics Community: the bitcoin PriceUSD fixing (day D is the D+1 midnight), and daily chain activity."""
+import math
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
+
+import httpx
 
 from api.data.htf_transport import SourceError, iso_day, number, request_json, utc_stamp
 from api.models.htf import HtfSeries
 
 URL = 'https://community-api.coinmetrics.io/v4/timeseries/asset-metrics'
 ORIGIN = '2010-07-18'
+ATTRIBUTION = 'Source: Coin Metrics Community, https://coinmetrics.io/.'
+# Our metric name -> theirs. AdrActCnt counts an address once a day, as sender or as receiver.
+ACTIVITY_METRICS = {'active_addresses': 'AdrActCnt', 'transactions': 'TxCnt'}
+
+
+@dataclass
+class ActivitySeries:
+    status: str                                                         # "ok" or "unavailable"
+    points: list[tuple[str, float]] = field(default_factory=list)       # (YYYY-MM-DD UTC, value), ascending
+    reason: str | None = None
+
+
+def _activity_rows(asset: str, metrics: tuple[str, ...], client: httpx.Client) -> tuple[list[dict], str | None]:
+    try:
+        resp = client.get(URL, params={
+            'assets': asset, 'metrics': ','.join(ACTIVITY_METRICS[m] for m in metrics), 'frequency': '1d',
+            'paging_from': 'start', 'page_size': 10000})
+    except httpx.HTTPError as exc:
+        return [], f'fetch-failed: {type(exc).__name__}'
+    if resp.status_code != 200:
+        return [], f'http-{resp.status_code}'
+    try:
+        payload = resp.json()
+    except ValueError:
+        return [], 'invalid-json'
+    rows = payload.get('data') if isinstance(payload, dict) else None
+    if not isinstance(rows, list) or not all(
+            isinstance(r, dict) and r.get('asset') == asset and isinstance(r.get('time'), str) for r in rows):
+        return [], 'unexpected-shape'
+    if payload.get('next_page_url'):
+        return [], 'truncated'                      # 10,000 days in one page; more would be a silent cut
+    return rows, None
+
+
+def fetch_activity(asset: str, metrics: tuple[str, ...], client: httpx.Client) -> dict[str, ActivitySeries]:
+    """The whole daily history of the asked metrics in one request. Never raises for a bad answer."""
+    rows, problem = _activity_rows(asset, metrics, client)
+    out = {}
+    for metric in metrics:
+        points = {}
+        for row in rows:
+            try:
+                value = float(row.get(ACTIVITY_METRICS[metric]))        # numbers arrive as text
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(value) and value >= 0:
+                points[iso_day(row['time'][:10])] = value
+        out[metric] = ActivitySeries('ok', sorted(points.items())) if points else ActivitySeries(
+            'unavailable', reason=problem or 'no-data')
+    return out
 
 
 def parse(payload, *, observed_at):

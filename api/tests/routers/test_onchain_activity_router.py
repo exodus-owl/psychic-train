@@ -10,6 +10,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
+import pandas as pd
 import pytest
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.testclient import TestClient
@@ -26,7 +27,7 @@ CHAINS = {"chains": [
     {"id": "alpha", "label": "Alpha", "enabled": True, "launch_date": None,
      "metrics": {"active_addresses": {"source": "growthepie", "source_key": "alpha"},
                  "transactions": {"source": "growthepie", "source_key": "alpha"}},
-     "cross_check": {"source": "l2beat", "source_key": "alpha"}},
+     "cross_check": {"source": "ethbeat", "source_key": "alpha"}},
     {"id": "newbie", "label": "Newbie", "enabled": True, "launch_date": (TODAY - timedelta(days=40)).isoformat(),
      "limited_history": True,
      "metrics": {"active_addresses": {"source": "growthepie", "source_key": "newbie"},
@@ -55,7 +56,7 @@ def archive(isolated_cache, tmp_path, monkeypatch):
     for m in ("active_addresses", "transactions"):
         cache.merge_onchain_series("growthepie", "alpha", m, _points(start, 400, lambda i: 1000 + i, skip={100, 101, 102}), **kw)
         cache.merge_onchain_series("growthepie", "newbie", m, _points(TODAY - timedelta(days=59), 60, lambda i: 1 if i < 20 else 500), **kw)
-    cache.merge_onchain_series("l2beat", "alpha", "transactions", _points(start, 400, lambda i: (1000 + i) * 1.01), **kw)
+    cache.merge_onchain_series("ethbeat", "alpha", "transactions", _points(start, 400, lambda i: (1000 + i) * 1.01), **kw)
 
     def no_network(*a, **k):
         raise AssertionError("network call from a read-only endpoint")
@@ -153,12 +154,22 @@ def test_gzip(archive, client):
     assert any(m.cls is GZipMiddleware for m in app.user_middleware)
 
 
+def test_a_cross_check_that_stopped_days_ago_is_not_shown_as_a_comparison():
+    from api.analytics.onchain.response import cross_check_summary
+
+    days = pd.date_range("2026-12-01", "2026-12-25")
+    series = pd.Series(100.0, index=days)
+    assert cross_check_summary("ethbeat", series, series[:-3]).latest_common_date == "2026-12-22"
+    stopped = cross_check_summary("ethbeat", series, series[:-4])
+    assert (stopped.source, stopped.latest_common_date, stopped.latest_divergence_pct) == ("ethbeat", None, None)
+
+
 def test_chains_endpoint(archive, client):
     body = client.get("/api/onchain/chains").json()
     by = {c["id"]: c for c in body["chains"]}
     assert set(by) == {"alpha", "newbie", "solana", "off"}
     assert by["off"]["enabled"] is False
-    assert by["alpha"]["cross_check_source"] == "l2beat"
+    assert by["alpha"]["cross_check_source"] == "ethbeat"
     assert {m["metric"]: m["unavailable_reason"] for m in by["solana"]["metrics"]} == {
         "active_addresses": "source-unavailable", "transactions": "source-unavailable"}
 
