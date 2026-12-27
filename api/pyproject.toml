@@ -19,6 +19,8 @@ dependencies = [
     "exchange-calendars==4.13.3",
     "pytrends==4.9.2",
     "pandera==0.37.1",
+    "polars==2.2.0",
+    "river==0.27.0",
 ]
 
 [dependency-groups]
