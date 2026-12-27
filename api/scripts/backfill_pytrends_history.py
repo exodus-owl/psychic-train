@@ -47,7 +47,7 @@ from typing import Callable
 
 import pandas as pd
 
-from api.data import cache
+from api.data import cache, pytrends_adapter
 
 SOURCE = "pytrends"
 BACKFILLED = "backfilled"
@@ -203,12 +203,10 @@ def _batch_daily(df: pd.DataFrame | None, terms: list[str]) -> dict[str, dict[st
 
 
 def chained_daily(narratives: list[dict], today: date, trendreq_factory: Callable | None = None,
-                  ) -> tuple[dict[str, dict[str, "pytrends_adapter.ChainedValue"]], int]:
+                  ) -> tuple[dict[str, dict[str, pytrends_adapter.ChainedValue]], int]:
     """date -> keyword -> ChainedValue over the 269-day window, using the same
     batch plan and anchor as the nightly job (anchor = first narrative's
     primary keyword)."""
-    from api.data import pytrends_adapter
-
     keywords = [kw for n in narratives for kw in n["keywords"]]
     anchor = narratives[0]["keywords"][0] if narratives else None
     batches = pytrends_adapter.plan_batches(keywords, anchor)

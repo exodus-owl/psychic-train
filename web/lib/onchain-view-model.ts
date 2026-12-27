@@ -21,12 +21,13 @@ import type {
  */
 export const CHAIN_SLOT_ORDER = ["ethereum", "base", "arbitrum", "optimism", "polygon", "robinhood"] as const;
 const CHAIN_COLORS = [SERIES.primary, SERIES.secondary, SERIES.green, SERIES.amber, SERIES.pink, SERIES.darkGreen];
-/** A chain outside the six slots gets muted ink, never a generated 7th hue. */
+/** A chain outside the six slots gets a neutral ink, never a generated 7th hue. Two of them need two inks. */
 export const UNSLOTTED_COLOR = "#65594d";
+const UNSLOTTED_INKS: Readonly<Record<string, string>> = { bnb: "#241d17" };
 
 export function chainColor(id: string): string {
   const slot = (CHAIN_SLOT_ORDER as readonly string[]).indexOf(id);
-  if (slot < 0) return UNSLOTTED_COLOR;
+  if (slot < 0) return UNSLOTTED_INKS[id] ?? UNSLOTTED_COLOR;
   return CHAIN_COLORS[slot];
 }
 

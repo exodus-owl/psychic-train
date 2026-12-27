@@ -243,7 +243,7 @@ CREDENTIAL_WORDS = ("authorization", "bearer", "credential", "securestring", "pa
 
 
 def _securestring_allowed(path: Path) -> bool:
-    return path.name in ("set-lse-key.ps1", "set-telegram-key.ps1", "set-llm-keys.ps1", "set-attention-keys.ps1",
+    return path.name in ("set-lse-key.ps1", "set-fred-key.ps1", "set-telegram-key.ps1", "set-llm-keys.ps1", "set-attention-keys.ps1",
                          "set-stream-keys.ps1", "_common.ps1")
 
 
@@ -348,9 +348,10 @@ def test_no_credentials_or_literal_remote_hosts_in_deploy_scripts():
                 f"{path.name} mentions {word!r}"
             )
         # T52 / RFC-005: "securestring" is allowed only in DPAPI key scripts and the
-        # Import-LseApiKey / Import-TelegramConfig / Import-LlmKeys / Import-AttentionKeys functions of _common.ps1.
+        # Import-LseApiKey / Import-FredApiKey / Import-TelegramConfig / Import-LlmKeys / Import-AttentionKeys functions of _common.ps1.
         if path.name == "_common.ps1":
             rest = code.replace(_function_body(path.read_text(encoding="utf-8"), "Import-LseApiKey"), "")
+            rest = rest.replace(_function_body(path.read_text(encoding="utf-8"), "Import-FredApiKey"), "")
             rest = rest.replace(_function_body(path.read_text(encoding="utf-8"), "Import-TelegramConfig"), "")
             rest = rest.replace(_function_body(path.read_text(encoding="utf-8"), "Import-LlmKeys"), "")
             rest = rest.replace(_function_body(path.read_text(encoding="utf-8"), "Import-AttentionKeys"), "")

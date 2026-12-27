@@ -778,14 +778,15 @@ _ONCHAIN_SHAPES: dict[str, tuple[str, list[tuple[str, float, float]]]] = {
                                ("2026-09-26", 800_000, 800_000)]),
     # Short series, under the 194-day gate.
     "robinhood": ("2026-06-20", [("2026-06-30", 100, 100), ("2026-09-26", 1_000, 5_000)]),
-    # The chain with another provider (Coin Metrics).
+    # The chains with another provider (AWS raw data, Coin Metrics).
+    "bnb": ("2020-08-20", [("2020-08-28", 500, 500), ("2026-09-26", 2_000_000, 2_000_000)]),
     "tron": ("2018-06-01", [("2018-06-24", 2_000, 2_000), ("2026-09-26", 3_000_000, 3_000_000)]),
 }
 # Hand-derived from the shapes above, then confirmed against the real
 # detector by api/tests/scripts/test_seed_onchain_fixture.py.
 _ONCHAIN_EXPECTED_STATES = {
     "ethereum": "neutral", "base": "floor", "arbitrum": "ramping",
-    "optimism": "floor", "polygon": "floor", "robinhood": "not-enough-history", "tron": "floor",
+    "optimism": "floor", "polygon": "floor", "robinhood": "not-enough-history", "bnb": "floor", "tron": "floor",
 }
 
 
@@ -863,7 +864,9 @@ def build_onchain_fixture(seed_today: str = ONCHAIN_SEED_TODAY) -> dict:
             "peak_value_tx": ONCHAIN_SPIKE[2] * ONCHAIN_TX_SCALE,
         },
         "attributions": ["Source: growthepie, https://www.growthepie.com.",
-                         "Source: Coin Metrics Community, https://coinmetrics.io/."],
+                         "Source: Coin Metrics Community, https://coinmetrics.io/.",
+                         "Source: AWS Public Blockchain Data, BNB Chain dataset, "
+                         "https://registry.opendata.aws/aws-public-blockchain/."],
     }
     return {"rows": rows, "facts": facts}
 
