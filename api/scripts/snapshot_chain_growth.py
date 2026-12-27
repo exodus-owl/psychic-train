@@ -9,8 +9,9 @@ revision window in `cache.merge_onchain_series`. Because every run fetches the
 full series, the first run is the backfill; there is no separate backfill
 script (`--only` refills chosen chains by hand).
 
-Chains whose metrics have `source: "none"` (solana, bnb) are skipped
-before any fetch and never get a file. Two requests to the same provider are at
+Chains whose metrics have `source: "none"` (solana) are skipped before any
+fetch and never get a file; a source with a dataset of its own (bnb) is left to
+that job. Two requests to the same provider are at
 least REQUEST_SPACING_SECONDS apart, in the scheduled run too. Each
 (source, chain, metric) series is isolated: a failure prints its own line and
 never aborts the run.
@@ -72,8 +73,8 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _merge(source: str, chain_id: str, metric: str, points: list[tuple[str, float]],
-           today: str, now_iso: str, window_days: int) -> SeriesSummary:
+def merge_series(source: str, chain_id: str, metric: str, points: list[tuple[str, float]],
+                 today: str, now_iso: str, window_days: int) -> SeriesSummary:
     # Step R (R1): Write-Audit-Publish. The archive never corrects a value older than its revision window, so a
     # wrong value stored here would be permanent.
     key = f"{source}/{chain_id}/{metric}"
@@ -147,6 +148,9 @@ def run_snapshot(*, now: datetime | None = None, only: set[str] | None = None,
                 if spec.source_key is None:
                     skipped.append(f"{chain.id}/{metric}: skipped ({spec.unavailable_reason or 'source-unavailable'})")
                     continue
+                if SOURCES[spec.source].fetch is None:
+                    skipped.append(f"{chain.id}/{metric}: skipped (dataset {SOURCES[spec.source].dataset_id})")
+                    continue
                 wanted.setdefault((spec.source, spec.source_key), []).append(metric)
             requests = [(source, key, group) for (source, key), metrics in wanted.items()
                         for group in ([tuple(metrics)] if SOURCES[source].all_metrics_in_one_request else [(m,) for m in metrics])]
@@ -167,7 +171,7 @@ def run_snapshot(*, now: datetime | None = None, only: set[str] | None = None,
                                                        reason=problem or (series.reason if series else None)))
                         continue
                     try:
-                        summaries.append(_merge(source, chain.id, metric, series.points, today, now_iso, window_days))
+                        summaries.append(merge_series(source, chain.id, metric, series.points, today, now_iso, window_days))
                     except Exception as exc:
                         summaries.append(SeriesSummary(source, chain.id, metric, ok=False, reason=f"error: {exc!r}"))
             if chain.cross_check is not None and wanted:
@@ -181,7 +185,7 @@ def run_snapshot(*, now: datetime | None = None, only: set[str] | None = None,
                     if act.status != "ok":
                         summaries.append(SeriesSummary(source, chain.id, CROSS_CHECK_METRIC, ok=False, reason=act.reason))
                     else:
-                        summaries.append(_merge(source, chain.id, CROSS_CHECK_METRIC, act.points, today, now_iso, window_days))
+                        summaries.append(merge_series(source, chain.id, CROSS_CHECK_METRIC, act.points, today, now_iso, window_days))
                 except Exception as exc:
                     summaries.append(SeriesSummary(source, chain.id, CROSS_CHECK_METRIC, ok=False, reason=f"error: {exc!r}"))
     return summaries, skipped

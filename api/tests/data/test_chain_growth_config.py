@@ -36,12 +36,21 @@ def test_shipped_config_loads_all_nine(caplog):
         "polygon": "polygon-pos", "robinhood": "robinhood"}
     assert by["robinhood"].launch_date == "2026-07-01" and by["robinhood"].limited_history is True
     assert [by["tron"].metric(m) for m in cfg.METRICS] == [cfg.MetricSource(source="coinmetrics", source_key="trx")] * 2
-    for cid in ("solana", "bnb"):
-        for m in cfg.METRICS:
-            ms = by[cid].metric(m)
-            assert ms.source == "none" and ms.unavailable_reason == "source-unavailable"
+    assert [by["bnb"].metric(m) for m in cfg.METRICS] == [cfg.MetricSource(source="aws_bnb", source_key="bnb")] * 2
+    for m in cfg.METRICS:
+        ms = by["solana"].metric(m)
+        assert ms.source == "none" and ms.unavailable_reason == "source-unavailable"
     for c in chains[:6]:
         assert [m for m, _ in c.metrics] == ["active_addresses", "transactions"]
+
+
+def test_every_source_names_an_existing_dataset_and_only_its_own_job_may_lack_a_fetch():
+    from api.data.dataset_registry import REGISTRY
+    from api.data.onchain_sources import SOURCES
+
+    assert all(REGISTRY.get(s.dataset_id) is not None for s in SOURCES.values())
+    assert {name for name, s in SOURCES.items() if s.fetch is None} == {
+        name for name, s in SOURCES.items() if s.dataset_id != "onchain_growth"}
 
 
 def test_shipped_config_has_no_secrets_or_dune():

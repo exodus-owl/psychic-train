@@ -32,11 +32,11 @@ def _now() -> datetime:
 def test_fixture_is_pure_bounded_and_skips_config_unavailable_chains():
     fixture = build_onchain_fixture()
     facts = fixture["facts"]
-    assert {src for src, *_ in fixture["rows"]} == {"growthepie", "coinmetrics", "ethbeat"}
+    assert {src for src, *_ in fixture["rows"]} == {"growthepie", "coinmetrics", "aws_bnb", "ethbeat"}
     assert all(d <= ONCHAIN_SEED_TODAY for *_, pts, _ in fixture["rows"] for d, _ in pts)
     seeded = {cid for _, cid, *_ in fixture["rows"]}
     assert seeded == set(facts["live_ids"])
-    assert set(facts["unavailable_ids"]) == {"solana", "bnb"}
+    assert set(facts["unavailable_ids"]) == {"solana"}
     assert not seeded & set(facts["unavailable_ids"])
     # D2: every live chain has pre-launch points; D3: polygon has no tx archive.
     assert all(c["pre_launch_points"] > 0 for c in facts["chains"].values())
@@ -74,7 +74,7 @@ def test_growth_response_over_the_seed_matches_the_manifest(isolated_cache, metr
     tron = by_id["tron"].series
     assert tron.source == "coinmetrics" and "Coin Metrics" in tron.method and "Coin Metrics" in tron.attribution
     assert [c.id for c in r.chains if c.series and c.series.definition_note] == (
-        ["tron"] if metric == "active_addresses" else [])
+        ["bnb", "tron"] if metric == "active_addresses" else [])
     for cid in facts["unavailable_ids"]:
         assert by_id[cid].status == "unavailable" and by_id[cid].series is None
 

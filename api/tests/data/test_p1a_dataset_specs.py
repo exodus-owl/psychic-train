@@ -87,6 +87,8 @@ def test_freshness_payload_adds_rows_only():
         "portfolio_hl",
         # Pin move (Step V V-0a, 25-12-26): Binance option marks archive.
         "direction_option_marks",
+        # Pin move (on-chain PR C1, 27-12-26): BNB Chain activity.
+        "onchain_bnb",
     }
     assert dr.REGISTRY.get("perp_positioning").domain == "perp"
     assert dr.REGISTRY.get("attention_perp_oi").domain == "attention"

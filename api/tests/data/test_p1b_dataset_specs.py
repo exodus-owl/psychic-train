@@ -95,4 +95,6 @@ def test_existing_dataset_rows_are_literally_unchanged():
         "portfolio_hl",
         # Pin move (Step V V-0a, 25-12-26): Binance option marks archive.
         "direction_option_marks",
+        # Pin move (on-chain PR C1, 27-12-26): BNB Chain activity.
+        "onchain_bnb",
     }
