@@ -25,4 +25,18 @@ describe("Perp failure isolation and response races",()=>{
   await act(async()=>{resolveBtc(response("BTC",999));await btc;});
   expect(screen.getByTestId("perp-readout")).toHaveAttribute("data-value","456");expect(screen.queryByTestId("perp-model-card-one")).toBeNull();expect(screen.queryByTestId("perp-model-confirm")).toBeNull();
  });
+ it("shows waiting status while busy-retrying and a working Retry button when series load fails",async()=>{
+  vi.mocked(api.fetchPerpModels).mockResolvedValue(models);vi.mocked(api.fetchPerpHistory).mockResolvedValue([]);vi.mocked(api.fetchPerpHandover).mockResolvedValue({status:"no confirmed perp reading",entries:[]});
+  let calls=0;
+  vi.mocked(api.fetchPerpSeries).mockImplementation(async(_sym,_s,_e,opts)=>{
+   calls+=1;
+   if(calls===1){opts?.onRetry?.(2,4,503);throw new Error("API request failed: /api/perp/series?symbol=BTC -> 503");}
+   return response("BTC",789);
+  });
+  render(<PerpWorkbench/>);
+  const retryBtn=await screen.findByTestId("perp-series-retry");
+  expect(retryBtn).toHaveTextContent("Retry");
+  fireEvent.click(retryBtn);
+  await waitFor(()=>expect(screen.getByTestId("perp-readout")).toHaveAttribute("data-value","789"));
+ });
 });

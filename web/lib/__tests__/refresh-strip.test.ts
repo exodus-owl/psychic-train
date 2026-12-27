@@ -415,5 +415,45 @@ describe("refresh-strip", () => {
     expect(onchainModel.first).toBeNull();
     expect(onchainModel.overdue).toBeNull();
     expect(isOverdue(live(status()), T("2026-10-03T14:00:00Z"), { domain: "onchain", dom: onchainDom, inFlight: true })).toBe(false);
+
+    // QD-10 (F3): Refreshing must never hide supervisor_stopped, degraded, or bootstrapping warnings.
+    const degradedWhileRefreshing = summaryBannerModel(
+      mkState({
+        summary: {
+          ...baseSummary,
+          in_flight: true,
+          in_flight_datasets: ["screener_ohlcv"],
+          global_banner: "refreshing",
+          domains: {
+            ...baseSummary.domains,
+            screener: { ...baseSummary.domains.screener, status: "warning", alerts: ["schema_drift"] },
+          },
+        },
+      }),
+      "screener",
+      T("2026-10-03T12:17:00Z"),
+      false,
+    );
+    expect(degradedWhileRefreshing.kind).toBe("degraded");
+    expect(degradedWhileRefreshing.text).toBe("Upstream provider degraded");
+    expect(degradedWhileRefreshing.refreshing).toBe(true);
+    expect(degradedWhileRefreshing.schemaDriftAlert).toContain("Schema drift quarantined");
+
+    const stoppedWhileRefreshing = summaryBannerModel(
+      mkState({
+        summary: {
+          ...baseSummary,
+          in_flight: true,
+          in_flight_datasets: ["screener_ohlcv"],
+          global_banner: "supervisor_stopped",
+        },
+      }),
+      "screener",
+      T("2026-10-03T12:17:00Z"),
+      false,
+    );
+    expect(stoppedWhileRefreshing.kind).toBe("supervisor_stopped");
+    expect(stoppedWhileRefreshing.text).toBe("Supervisor stopped");
+    expect(stoppedWhileRefreshing.refreshing).toBe(true);
   });
 });

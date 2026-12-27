@@ -77,6 +77,8 @@ export function PerpWorkbench() {
   const [symbol,setSymbol]=useState<PerpSymbol>("BTC");
   const [data,setData]=useState<PerpSeriesResponse|null>(null);
   const [seriesError,setSeriesError]=useState("");
+  const [seriesRetryNote,setSeriesRetryNote]=useState("");
+  const [seriesRetryTick,setSeriesRetryTick]=useState(0);
   const [extra,setExtra]=useState<string[]>([]);
   const [overlay,setOverlay]=useState("");
   const [marker,setMarker]=useState("");
@@ -93,6 +95,7 @@ export function PerpWorkbench() {
   const [history,setHistory]=useState<PerpHistoryEntry[]|null>(null);
   const [handover,setHandover]=useState<PerpHandoverResponse|null>(null);
   const [modelError,setModelError]=useState("");
+  const [modelRetryNote,setModelRetryNote]=useState("");
   const [busy,setBusy]=useState(false);
   const actionInFlight=useRef(false);
   const generation=useRef(0);
@@ -100,9 +103,13 @@ export function PerpWorkbench() {
 
   async function reloadCanonical(actionError = "") {
     const token=++canonicalGeneration.current;
-    setHistory(null);setHandover(null);
-    const results=await Promise.allSettled([api.fetchPerpModels(),api.fetchPerpHistory(),api.fetchPerpHandover()] as const);
+    setHistory(null);setHandover(null);setModelRetryNote("");
+    const onRetry = (attempt: number, total: number) => {
+      if (token === canonicalGeneration.current) setModelRetryNote(`Server busy — retrying (attempt ${attempt}/${total})…`);
+    };
+    const results=await Promise.allSettled([api.fetchPerpModels({ onRetry }),api.fetchPerpHistory({ onRetry }),api.fetchPerpHandover({ onRetry })] as const);
     if(token!==canonicalGeneration.current)return;
+    setModelRetryNote("");
     const [m,h,a]=results;
     setModels(m.status==="fulfilled"?m.value:null);
     setHistory(h.status==="fulfilled"?h.value:null);
@@ -116,24 +123,32 @@ export function PerpWorkbench() {
     const token=++generation.current;let cancelled=false;
     const symbolChanged = prevSymbolRef.current !== symbol;
     prevSymbolRef.current = symbol;
+    setSeriesError("");setSeriesRetryNote("");
     if (symbolChanged) {
-      setData(null);setSeriesError("");setExtra([]);setOverlay("");setMarker("");setMarkers(null);setSync(null);setHover(null);setRange("1y");
+      setData(null);setExtra([]);setOverlay("");setMarker("");setMarkers(null);setSync(null);setHover(null);setRange("1y");
     }
     const replaceGrid=(next:PerpSeriesResponse)=>{
       setSync(null);
       setHover(null);
       setData(next);
     };
-    api.fetchPerpSeries(symbol).then(async response=>{
+    const onRetry = (attempt: number, total: number) => {
+      if (!cancelled && token === generation.current) setSeriesRetryNote(`Server busy — retrying (attempt ${attempt}/${total})…`);
+    };
+    api.fetchPerpSeries(symbol, undefined, undefined, { onRetry }).then(async response=>{
       if(cancelled||token!==generation.current)return;
+      setSeriesRetryNote("");
       replaceGrid(response);
       if(response.history_from && response.history_from < (response.grid_dates[0]??response.closed_through)) {
-        try { const full=await api.fetchPerpSeries(symbol,response.history_from,response.closed_through); if(!cancelled&&token===generation.current)replaceGrid(full); }
-        catch(e){if(!cancelled)setSeriesError(`Older history unavailable: ${message(e)}`);}
+        try {
+          const full=await api.fetchPerpSeries(symbol,response.history_from,response.closed_through,{ onRetry });
+          if(!cancelled&&token===generation.current){setSeriesRetryNote("");replaceGrid(full);}
+        }
+        catch(e){if(!cancelled&&token===generation.current){setSeriesRetryNote("");setSeriesError(`Older history unavailable: ${message(e)}`);}}
       }
-    }).catch(e=>{if(!cancelled)setSeriesError(message(e));});
+    }).catch(e=>{if(!cancelled&&token===generation.current){setSeriesRetryNote("");setSeriesError(message(e));}});
     return ()=>{cancelled=true;};
-  },[symbol,dataVersion]);
+  },[symbol,dataVersion,seriesRetryTick]);
   useEffect(()=>{
     let cancelled=false;
     if(!data)return;
@@ -180,7 +195,9 @@ export function PerpWorkbench() {
   return <main className="perp-workbench" data-testid="perp-workbench"><header><p className="eyebrow">Closed-daily research</p><h1>Perp workbench</h1><PerpNotes/></header>
     <FreshnessStrip domain="perp" />
     <div className="perp-toolbar"><div role="group" aria-label="Symbol">{(["BTC","ETH"] as const).map(s=><button key={s} data-testid={`perp-symbol-${s}`} aria-pressed={symbol===s} onClick={()=>setSymbol(s)}>{s}</button>)}</div><div role="group" aria-label="Date range">{(["3m","6m","1y","2y","all"] as const).map(p=><button key={p} disabled={!sync} data-testid={`perp-range-${p}`} aria-pressed={range===p} onClick={()=>{if(data){const w=perpPresetWindow(data.grid_dates.length,p);sync?.setWindow?.(w.from,w.to);setRange(p);}}}>{p.toUpperCase()}</button>)}<span aria-live="polite">{range==="custom"?"Custom range":""}</span></div></div>
-    {symbol==="ETH"&&<p className="regime-notice">ETH: display only, never a model input</p>}{seriesError&&<p role="alert">{seriesError}</p>}
+    {symbol==="ETH"&&<p className="regime-notice">ETH: display only, never a model input</p>}
+    {seriesRetryNote&&<p role="status" data-testid="perp-series-retrying">{seriesRetryNote}</p>}
+    {seriesError&&<div role="alert" className="perp-error"><span>{seriesError}</span> <button type="button" data-testid="perp-series-retry" onClick={()=>setSeriesRetryTick(n=>n+1)}>Retry</button></div>}
     <div className="perp-series-region" aria-busy={!data&&!seriesError}>
     {(!seriesError||data)&&<p className="perp-series-status" role="status">{data?"Closed daily series loaded.":"Loading closed daily series…"}</p>}
     {!data&&!seriesError&&<SeriesLoading/>}
@@ -189,7 +206,7 @@ export function PerpWorkbench() {
     <div className="perp-actions" aria-label="Chart navigation"><button disabled={!sync} onClick={()=>sync?.panBy?.(.25)}>Earlier</button><button disabled={!sync} onClick={()=>sync?.panBy?.(-.25)}>Later</button><button disabled={!sync} onClick={()=>sync?.zoomBy?.(.5,1.5)}>Zoom in</button><button disabled={!sync} onClick={()=>sync?.zoomBy?.(.5,1/1.5)}>Zoom out</button><button disabled={!sync} onClick={()=>{sync?.reset?.();setRange("all");}}>Reset range</button><span>Drag to pan; Ctrl/Cmd + wheel to zoom.</span></div>
     {panes.map((pane,i)=><Pane key={pane.id} id={pane.id} series={pane.series} data={data} sync={sync} chartUnavailable={seriesError.startsWith("Charts unavailable:")} lines={lines} overlay={i===0?overlay:""} markers={i===0?markers?.dates??EMPTY_DATES:EMPTY_DATES} last={i===panes.length-1} index={index} onRemove={i>=4?()=>setExtra(old=>old.filter(k=>k!==pane.id)):undefined}/>)}</>}
     </div>
-    {symbol==="BTC"&&<section aria-label="Local model decisions"><h2>Models & local decisions</h2><p>Confirmation records a reading. Approval separately permits hand-over. No action happens without a button click.</p>{modelError&&<p role="alert">{modelError}</p>}{!safe&&<p role="status">History unreadable or not yet loaded. All decisions are disabled.</p>}{models?<ModelCards models={models.models} safe={safe} busy={busy} onAction={act} labels={labels}/>:<p>Models unavailable or loading.</p>}{models?.torn_tail ? <p>Ignored incomplete final history lines: {models.torn_tail}. Existing history is preserved.</p>:null}<h3>Hand-over</h3>{safe&&handover?<><p>{handover.status}</p><ul>{handover.entries.map(e=><li key={e.model_id}>{e.model_name}: {e.reading} · {e.data_day} · version {e.model_version} · confirmed at {e.confirmed_at_utc}</li>)}</ul></>:<p>No hand-over claim available while history is unreadable.</p>}<h3>Local confirmation history</h3><p>Private local record · newest first</p>{history===null?<p>History unavailable.</p>:history.length===0?<p>No local decisions yet.</p>:<ol className="perp-history">{history.map((entry,i)=><li key={i}>{entry.ts_utc} · {entry.model_name} · version {entry.model_version} · {entry.event}{entry.reading!==null?` · ${entry.reading} · ${entry.data_day}`:""}</li>)}</ol>}<button disabled={busy} onClick={()=>void reloadCanonical()}>Reload local state</button></section>}
+    {symbol==="BTC"&&<section aria-label="Local model decisions"><h2>Models & local decisions</h2><p>Confirmation records a reading. Approval separately permits hand-over. No action happens without a button click.</p>{modelRetryNote&&<p role="status" data-testid="perp-models-retrying">{modelRetryNote}</p>}{modelError&&<div role="alert" className="perp-error"><span>{modelError}</span> <button type="button" data-testid="perp-models-retry" disabled={busy} onClick={()=>void reloadCanonical()}>Retry</button></div>}{!safe&&<p role="status">History unreadable or not yet loaded. All decisions are disabled.</p>}{models?<ModelCards models={models.models} safe={safe} busy={busy} onAction={act} labels={labels}/>:<p>Models unavailable or loading.</p>}{models?.torn_tail ? <p>Ignored incomplete final history lines: {models.torn_tail}. Existing history is preserved.</p>:null}<h3>Hand-over</h3>{safe&&handover?<><p>{handover.status}</p><ul>{handover.entries.map(e=><li key={e.model_id}>{e.model_name}: {e.reading} · {e.data_day} · version {e.model_version} · confirmed at {e.confirmed_at_utc}</li>)}</ul></>:<p>No hand-over claim available while history is unreadable.</p>}<h3>Local confirmation history</h3><p>Private local record · newest first</p>{history===null?<p>History unavailable.</p>:history.length===0?<p>No local decisions yet.</p>:<ol className="perp-history">{history.map((entry,i)=><li key={i}>{entry.ts_utc} · {entry.model_name} · version {entry.model_version} · {entry.event}{entry.reading!==null?` · ${entry.reading} · ${entry.data_day}`:""}</li>)}</ol>}<button disabled={busy} onClick={()=>void reloadCanonical()}>Reload local state</button></section>}
   </main>;
 }
 

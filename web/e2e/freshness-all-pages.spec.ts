@@ -206,10 +206,14 @@ test.describe("RFC-004 unified freshness strip and ChartStatus across all pages"
     test.setTimeout(120_000);
     const external = await enforceLoopbackOnly(context);
 
-    let mode: "ok" | "unreachable" | "stopped" | "bootstrapping" | "other_degraded" | "degraded" | "refreshing" | "other_in_flight" = "ok";
+    let mode: "ok" | "unreachable" | "stopped" | "bootstrapping" | "other_degraded" | "degraded" | "degraded_refreshing" | "refreshing" | "other_in_flight" = "ok";
     let rev = 1;
     let inFlight = false;
     let boardCalls = 0;
+    let unreachableAttempts = 0;
+    let summaryServed = 0;
+    let summaryServedKey = "";
+    const currentSummaryKey = () => `${mode}:${inFlight}:${rev}`;
 
     await page.route("**/api/screener/board*", async (route) => {
       boardCalls += 1;
@@ -218,138 +222,140 @@ test.describe("RFC-004 unified freshness strip and ChartStatus across all pages"
 
     await page.route("**/api/freshness/summary", async (route) => {
       if (mode === "unreachable") {
+        unreachableAttempts += 1;
         return route.abort("failed");
       }
+      const key = currentSummaryKey();
+      let payload: ReturnType<typeof makeSummaryPayload>;
       if (mode === "stopped") {
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(
-            makeSummaryPayload({
-              global_banner: "supervisor_stopped",
-              supervisor_alive: false,
-              supervisor: {
-                running: false,
-                state: "stopped",
-                disabled_reason: "worker_crashed",
-                last_heartbeat_utc: E2E_EPOCH,
-                heartbeat_age_seconds: 300,
-                heartbeat_threshold_seconds: 120,
-                last_refresh_utc: E2E_EPOCH,
-                next_refresh_utc: null,
-                collector_running: false,
-                collector_last_heartbeat_utc: null,
-                route_feeder_last_heartbeat_utc: null,
-              },
-            }),
-          ),
+        payload = makeSummaryPayload({
+          global_banner: "supervisor_stopped",
+          supervisor_alive: false,
+          supervisor: {
+            running: false,
+            state: "stopped",
+            disabled_reason: "worker_crashed",
+            last_heartbeat_utc: E2E_EPOCH,
+            heartbeat_age_seconds: 300,
+            heartbeat_threshold_seconds: 120,
+            last_refresh_utc: E2E_EPOCH,
+            next_refresh_utc: null,
+            collector_running: false,
+            collector_last_heartbeat_utc: null,
+            route_feeder_last_heartbeat_utc: null,
+          },
         });
-      }
-      if (mode === "bootstrapping") {
-        const base = makeSummaryPayload({ global_banner: "bootstrapping", bootstrapping: true });
-        base.domains.screener.status = "bootstrapping";
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(base),
+      } else if (mode === "bootstrapping") {
+        payload = makeSummaryPayload({ global_banner: "bootstrapping", bootstrapping: true });
+        payload.domains.screener.status = "bootstrapping";
+      } else if (mode === "other_degraded") {
+        payload = makeSummaryPayload({ global_banner: "upstream_degraded", degraded_count: 1 });
+      } else if (mode === "degraded" || mode === "degraded_refreshing") {
+        payload = makeSummaryPayload({
+          global_banner: mode === "degraded_refreshing" ? "refreshing" : "upstream_degraded",
+          degraded_count: 1,
+          in_flight: mode === "degraded_refreshing",
+          in_flight_datasets: mode === "degraded_refreshing" ? ["screener_ohlcv"] : [],
         });
-      }
-      if (mode === "other_degraded") {
-        const base = makeSummaryPayload({ global_banner: "upstream_degraded", degraded_count: 1 });
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(base) });
-      }
-      if (mode === "degraded") {
-        const base = makeSummaryPayload({ global_banner: "upstream_degraded", degraded_count: 1 });
-        base.domains.screener.status = "warning";
-        base.domains.screener.alerts = ["schema_drift"];
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(base) });
-      }
-      if (mode === "other_in_flight") {
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(
-            makeSummaryPayload({
-              global_banner: "refreshing",
-              in_flight: true,
-              in_flight_datasets: ["onchain_growth"],
-              freshness_revision: rev,
-            }),
-          ),
+        payload.domains.screener.status = "warning";
+        payload.domains.screener.alerts = ["schema_drift"];
+      } else if (mode === "other_in_flight") {
+        payload = makeSummaryPayload({
+          global_banner: "refreshing",
+          in_flight: true,
+          in_flight_datasets: ["onchain_growth"],
+          freshness_revision: rev,
         });
-      }
-      if (mode === "refreshing") {
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(
-            makeSummaryPayload({
-              global_banner: inFlight ? "refreshing" : "ok",
-              in_flight: inFlight,
-              in_flight_datasets: inFlight ? ["screener_ohlcv"] : [],
-              freshness_revision: rev,
-            }),
-          ),
+      } else if (mode === "refreshing") {
+        payload = makeSummaryPayload({
+          global_banner: inFlight ? "refreshing" : "ok",
+          in_flight: inFlight,
+          in_flight_datasets: inFlight ? ["screener_ohlcv"] : [],
+          freshness_revision: rev,
         });
+      } else {
+        payload = makeSummaryPayload();
       }
-      return route.fulfill({
+      await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(makeSummaryPayload()),
+        body: JSON.stringify(payload),
       });
+      summaryServed += 1;
+      summaryServedKey = key;
     });
 
     await page.goto("/screener");
     await expect(page.getByTestId("spaghetti-legend")).toBeVisible();
     await expect(page.getByTestId("strip-retry")).toHaveCount(0);
     const initialBoardCalls = boardCalls;
-    const pollSummary = async (ms: number) => {
-      await Promise.all([
-        page.waitForResponse((r) => r.url().includes("/api/freshness/summary")),
-        page.clock.runFor(ms),
-      ]);
+    // Step the fake clock in 2 s increments (< 10 s CHECK_TIMEOUT_MS) until a new
+    // response for the current mode is served; a single 65 s jump fires the poller's
+    // 10 s AbortController timeout while a 2 s fast poll is still in flight.
+    const pollSummary = async () => {
+      const before = summaryServed;
+      const targetKey = currentSummaryKey();
+      for (let i = 0; i < 40; i += 1) {
+        if (summaryServed > before && summaryServedKey === targetKey) return;
+        await page.clock.runFor(2_000);
+      }
+      throw new Error(`Timed out waiting for /api/freshness/summary response (${targetKey})`);
     };
 
     // 1. Unrelated background dataset in-flight does NOT show Refreshing… on /screener
     mode = "other_in_flight";
-    await pollSummary(65_000);
+    await pollSummary();
     await expect(page.getByTestId("strip-banner-refreshing")).toHaveCount(0);
 
     // 2. Domain dataset in-flight shows Refreshing… -> revision advances -> board refreshes in place
     mode = "refreshing";
     inFlight = true;
-    await pollSummary(65_000);
+    await pollSummary();
     await expect(page.getByTestId("strip-banner-refreshing")).toHaveText("Refreshing…");
 
     inFlight = false;
     rev = 2;
-    await pollSummary(2_000);
+    await pollSummary();
     await expect.poll(() => boardCalls).toBeGreaterThan(initialBoardCalls);
 
     // 3a. Unrelated global upstream_degraded does NOT show Upstream provider degraded on healthy /screener
     mode = "other_degraded";
-    await pollSummary(65_000);
+    await pollSummary();
     await expect(page.getByTestId("strip-banner-degraded")).toHaveCount(0);
 
     // 3b. Domain-scoped upstream degraded + schema-drift alert
     mode = "degraded";
-    await pollSummary(65_000);
+    await pollSummary();
     await expect(page.getByTestId("strip-banner-degraded")).toHaveText("Upstream provider degraded");
+    await expect(page.getByTestId("strip-schema-drift")).toContainText("Schema drift quarantined");
+
+    // 3c. QD-10: Refreshing never hides an active degraded warning
+    mode = "degraded_refreshing";
+    await pollSummary();
+    await expect(page.getByTestId("strip-banner-degraded")).toHaveText("Upstream provider degraded");
+    await expect(page.getByTestId("strip-refreshing-note")).toHaveText("Refreshing…");
     await expect(page.getByTestId("strip-schema-drift")).toContainText("Schema drift quarantined");
 
     // 4. Bootstrapping
     mode = "bootstrapping";
-    await pollSummary(65_000);
+    await pollSummary();
     await expect(page.getByTestId("strip-banner-bootstrapping")).toHaveText("Bootstrapping…");
 
     // 5. Supervisor stopped
     mode = "stopped";
-    await pollSummary(65_000);
+    await pollSummary();
     await expect(page.getByTestId("strip-banner-supervisor_stopped")).toHaveText("Supervisor stopped");
 
-    // 6. API unreachable keeps rendered screener content visible
+    // 6. QD-6: 1 failed poll does NOT show unreachable and retries after 5 s; 2nd consecutive failure shows unreachable
     mode = "unreachable";
-    await page.clock.runFor(65_000);
+    for (let i = 0; i < 35 && unreachableAttempts < 1; i += 1) {
+      await page.clock.runFor(2_000);
+    }
+    expect(unreachableAttempts).toBe(1);
+    await expect(page.getByTestId("strip-banner-unreachable")).toHaveCount(0);
+    await expect(page.getByTestId("strip-banner-supervisor_stopped")).toHaveText("Supervisor stopped");
+    await page.clock.runFor(5_500);
+    await expect.poll(() => unreachableAttempts).toBe(2);
     await expect(page.getByTestId("strip-banner-unreachable")).toHaveText("API server unreachable (retrying…)");
     await expect(page.getByTestId("spaghetti-legend")).toBeVisible();
 

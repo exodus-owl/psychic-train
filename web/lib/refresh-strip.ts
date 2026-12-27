@@ -60,6 +60,7 @@ export interface RetryControlModel {
 export interface SummaryBannerModel {
   kind: BannerKind;
   text: string | null;
+  refreshing?: boolean;
   clock: string | null;
   alerts: string[];
   schemaDriftAlert: string | null;
@@ -279,17 +280,6 @@ export function summaryBannerModel(
     ? summary.global_banner === "bootstrapping" || summary.bootstrapping
     : dom?.status === "bootstrapping";
 
-  if (isRefreshing) {
-    return {
-      kind: "refreshing",
-      text: "Refreshing…",
-      clock,
-      alerts,
-      schemaDriftAlert,
-      retry,
-    };
-  }
-
   if (
     summary.global_banner === "supervisor_stopped" &&
     summary.supervisor.disabled_reason !== "SCREENER_REFRESH_WORKER=0"
@@ -297,17 +287,7 @@ export function summaryBannerModel(
     return {
       kind: "supervisor_stopped",
       text: "Supervisor stopped",
-      clock,
-      alerts,
-      schemaDriftAlert,
-      retry,
-    };
-  }
-
-  if (isBootstrapping) {
-    return {
-      kind: "bootstrapping",
-      text: "Bootstrapping…",
+      refreshing: isRefreshing,
       clock,
       alerts,
       schemaDriftAlert,
@@ -323,6 +303,31 @@ export function summaryBannerModel(
     return {
       kind: "degraded",
       text: "Upstream provider degraded",
+      refreshing: isRefreshing,
+      clock,
+      alerts,
+      schemaDriftAlert,
+      retry,
+    };
+  }
+
+  if (isBootstrapping) {
+    return {
+      kind: "bootstrapping",
+      text: "Bootstrapping…",
+      refreshing: isRefreshing,
+      clock,
+      alerts,
+      schemaDriftAlert,
+      retry,
+    };
+  }
+
+  if (isRefreshing) {
+    return {
+      kind: "refreshing",
+      text: "Refreshing…",
+      refreshing: true,
       clock,
       alerts,
       schemaDriftAlert,

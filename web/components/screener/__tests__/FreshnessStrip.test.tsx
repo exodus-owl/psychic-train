@@ -161,10 +161,13 @@ describe("FreshnessStrip", () => {
     expect(text("strip-overdue")).toBe("Refresh overdue: expected 14:30 CEST");
   });
 
-  it("a failed check keeps the last items and sets the failure line and the announcer", async () => {
-    renderStrip([status({ server_time: "2026-10-03T12:17:00Z" }), new Error("down")]);
+  it("two consecutive failed checks keep the last items and set the failure line and the announcer", async () => {
+    renderStrip([status({ server_time: "2026-10-03T12:17:00Z" }), new Error("down"), new Error("still down")]);
     await advance(0);
     await advance(60_000);
+    // First failure stays quiet and retries after 5 s.
+    expect(screen.queryByTestId("strip-failed")).toBeNull();
+    await advance(5_000);
     expect(text("strip-failed")).toBe("Could not check the server. Last answer from the server: 14:17 CEST.");
     expect(text("strip-announcer")).toBe("Could not check the server");
     expect(text("strip-refreshed")).toBe("Server refreshed 14:15 CEST (3 min ago)");
