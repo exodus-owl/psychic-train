@@ -60,8 +60,6 @@
       ],
       "layer": "contract",
       "routedFrom": [
-        "AGENTS.md",
-        "CLAUDE.md",
         "process/context/generated-skills-catalog.json"
       ],
       "allowlisted": false,
@@ -244,8 +242,6 @@
       ],
       "layer": "helper",
       "routedFrom": [
-        "AGENTS.md",
-        "CLAUDE.md",
         "process/context/generated-skills-catalog.json"
       ],
       "allowlisted": false,
@@ -374,7 +370,6 @@
       ],
       "layer": "contract",
       "routedFrom": [
-        "AGENTS.md",
         "process/context/generated-skills-catalog.json"
       ],
       "allowlisted": false,
@@ -424,8 +419,6 @@
       ],
       "layer": "contract",
       "routedFrom": [
-        "AGENTS.md",
-        "CLAUDE.md",
         "process/context/generated-skills-catalog.json"
       ],
       "allowlisted": false,
@@ -506,7 +499,6 @@
       ],
       "layer": "contract",
       "routedFrom": [
-        "CLAUDE.md",
         "process/context/generated-skills-catalog.json"
       ],
       "allowlisted": false,

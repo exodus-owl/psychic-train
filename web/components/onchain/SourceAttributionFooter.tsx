@@ -1,12 +1,9 @@
+import { Fragment } from "react";
 import { INK } from "@/lib/onchain-view-model";
 
 const URL_RE = /(https?:\/\/[^\s]+?)(\.?)$/;
 
-/**
- * growthepie's CC BY attribution, rendered once per page (E6). The text is the
- * API's `attribution` string verbatim; the URL inside it becomes a link.
- */
-export function SourceAttributionFooter({ attribution }: { attribution: string }) {
+function Attribution({ attribution }: { attribution: string }) {
   const m = URL_RE.exec(attribution);
   const body = m ? (
     <>
@@ -19,10 +16,22 @@ export function SourceAttributionFooter({ attribution }: { attribution: string }
   ) : (
     attribution
   );
+  return <span data-testid="onchain-attribution-text">{body}</span>;
+}
+
+/**
+ * The providers' CC BY-NC attributions, rendered once per page (E6). Each text is
+ * the API's string verbatim; the URL inside it becomes a link.
+ */
+export function SourceAttributionFooter({ attributions }: { attributions: string[] }) {
   return (
     <footer data-testid="onchain-attribution" style={{ fontSize: 12, color: INK.secondary, marginTop: 16 }}>
-      <span data-testid="onchain-attribution-text">{body}</span>{" "}
-      <span>(CC BY 4.0). L2BEAT figures are a display-only cross-check.</span>
+      {attributions.map((a) => (
+        <Fragment key={a}>
+          <Attribution attribution={a} />{" "}
+        </Fragment>
+      ))}
+      <span>(CC BY-NC 4.0, non-commercial use only). ETHBEAT (formerly L2BEAT) figures are a display-only cross-check.</span>
     </footer>
   );
 }

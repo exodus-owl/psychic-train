@@ -24,15 +24,22 @@ This block is byte-identical in CLAUDE.md and AGENTS.md. It decides what a sessi
 **Your role is decided by the session's FIRST message only.**
 
 - **WORKER:** the first message is a task envelope whose first line is exactly `ROLE: WORKER`. Work in the direct lane. The envelope is your EXECUTE approval: do not wait for ENTER EXECUTE MODE, do not orchestrate, do not spawn sessions or subagent chains, and load only the files the envelope names. The envelope overrides any orchestrator wording elsewhere in this file, but never the hard rules at the end of this block.
-- **PLANNER:** any other first message (a session the user opened, or the Master Planner). Read the PLANNER set. Read master-planner.md only when dispatching, accepting or merging tasks, spawning workers or updating the registry. Rules in this file marked "In planner posture" apply to PLANNER sessions only.
+- **DIRECT:** any other first message, so every session the owner opens. Do the work yourself: research, plan and, after the owner's go, build (D-54). No chain of helper agents; a read-only scout is fine. Whoever made something never approves it: a fresh session or the other app checks the plan before the build and reviews the code before the merge.
+- **PLANNER:** only when the owner asks this session to dispatch work to other sessions. Read the PLANNER set and master-planner.md, which holds all its rules.
 
-**Building a big upgrade step (D-53):** the session the user opens for it plans and builds the step itself, without helper agents. A fresh session checks the plan first; another reviews and tests each PR. Read "How a step is built" in `process/context/planning/big-upgrade-map.md`; it replaces the planner-posture rules on delegating and spawning.
+**DIRECT set:**
+
+1. this file (CLAUDE.md or AGENTS.md)
+2. current-state.md: observed truth, stamped with commit and time
+3. the plan, spec or brief of the task. For a big upgrade step also "How a step is built" in `process/context/planning/big-upgrade-map.md` (D-53)
+
+Open when the task touches it: north-star.md (scope or direction), `process/MASTER-PLAN.md` (what is open), `process/context/all-context.md` (where a document is).
 
 **PLANNER set** (cap 64,000 bytes):
 
 1. this file (CLAUDE.md or AGENTS.md)
 2. north-star.md: direction
-3. current-state.md: observed truth, stamped with commit and time
+3. current-state.md
 4. `process/MASTER-PLAN.md`: the task registry
 5. `process/context/all-context.md`, from the top through the line before `## Context Group Lifecycle`: the router
 6. the task brief (the task folder's PLAN or SPEC)
@@ -44,13 +51,13 @@ This block is byte-identical in CLAUDE.md and AGENTS.md. It decides what a sessi
 3. the task PLAN or SPEC the envelope names
 4. operating-instructions.md, only when the envelope names it
 
-**On demand, either role:** architecture.md (layout, runtimes, data flow), operating-instructions.md (commands, test tiers RT0-RT4, worktree, branch and merge rules), decisions.md, master-planner.md, context-changelog.md, orchestration.md and the other protocols in `process/development-protocols/`. The root context docs above live next to all-context.md. A worker that opens one notes it in report heading 11.
+**On demand, every role:** architecture.md (layout, runtimes, data flow), operating-instructions.md (commands, test tiers RT0-RT4, worktree, branch and merge rules), decisions.md, context-changelog.md, orchestration.md and the other protocols in `process/development-protocols/`. The root context docs above live next to all-context.md. A worker that opens one notes it in report heading 11.
 
 **Hard rules for every role:**
 
-- Phase locking: stay inside your phase or task scope; no file edits in RESEARCH or INNOVATE; no scope expansion.
-- Approval gates: no implementation without approval. For a PLANNER that is the user's explicit ENTER EXECUTE MODE; for a WORKER it is its envelope. Push and merge follow the standing owner permissions below. Deploy, deletion and spend still require approval in the worker envelope or explicit user approval; never bypass these gates.
-- Commit policy: nobody pushes directly to `main`. A PLANNER session and direct user work commit on a branch (`claude/<task-id>-<slug>` or a short descriptive branch) and open a PR; a WORKER commits on its own task branch. Eligible PRs may be merged by the responsible agent/session under the standing owner permission below.
+- Phase locking: stay inside your phase or task scope; no file edits in RESEARCH or INNOVATE; no scope expansion. Report a problem you find outside your scope; do not fix it silently and do not keep quiet about it.
+- Approval gates: no implementation without approval. For a DIRECT or PLANNER session that is the user's explicit ENTER EXECUTE MODE, or a plain go for a quick fix; for a WORKER it is its envelope. Push and merge follow the standing owner permissions below. Deploy, deletion and spend still require approval in the worker envelope or explicit user approval; never bypass these gates.
+- Commit policy: nobody pushes directly to `main`. A DIRECT or PLANNER session commits on a branch (`claude/<task-id>-<slug>` or a short descriptive branch) and opens a PR; a WORKER commits on its own task branch. Eligible PRs may be merged by the responsible agent/session under the standing owner permission below.
 - No secrets in files, commits, prompts or logs.
 - When unsure, stop and report instead of guessing.
 <!-- ENTRY-SET:END -->
@@ -66,88 +73,50 @@ These permissions apply to future sessions unless the user explicitly withholds 
 - Changes under `.github/` are allowed when the task needs them. Keep them minimal and covered by a guard test.
 - No secrets in files, commits, prompts or logs.
 - Live provider calls from tests remain forbidden.
+- **Outside facts go to Gemini Deep Research first (owner, 26-12-26).** Does a question depend on facts outside our code, data and machine (sources, APIs, limits, terms, prices, versions, methods, hardware)? Then give the owner a Deep Research prompt at once, before any probe or search of your own. Reading our own code, logs and earlier research first is fine. Afterwards check the report's important claims, write a change note, and build only after the owner's go. Exceptions: one quick lookup for an approved task, a live outage, or the owner asks you to look it up. How the result is handled: `process/context/planning/big-upgrade-map.md`, "Outside facts".
 
 ## RIPER-5 Spec-Driven Development System
 
-This project uses RIPER-5: strict, mode-based phases that prevent premature implementation. Shared workflow rules live in [process/development-protocols/all-development-protocols.md](process/development-protocols/all-development-protocols.md) (router), read on demand:
+`RESEARCH -> SPEC -> INNOVATE -> PLAN -> VALIDATE -> EXECUTE -> UPDATE PROCESS`. Each step needs the owner's "go" or its command. Skip SPEC and INNOVATE when the "how" is already clear. An existing active plan is resumed first, never written again.
 
-- [orchestration.md](process/development-protocols/orchestration.md): delegation, status codes (`DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`, `NEEDS_CONTEXT`), context isolation, Intent Routing, QUICK FIX lane, PVL/EVL loop routing
-- [master-planner.md](process/development-protocols/master-planner.md): planner posture rules, task lifecycle, worker envelope and report templates
-- [implementation-standards.md](process/development-protocols/implementation-standards.md), [plan-lifecycle.md](process/development-protocols/plan-lifecycle.md), [phase-programs.md](process/development-protocols/phase-programs.md), [context-maintenance.md](process/development-protocols/context-maintenance.md), [autopilot.md](process/development-protocols/autopilot.md), [communication-standards.md](process/development-protocols/communication-standards.md)
-
-Plan-shape references: `.claude/skills/vc-generate-plan/references/example-simple-prd.md`, `.claude/skills/vc-generate-plan/references/example-complex-prd.md`, `.claude/skills/vc-generate-phase-program/references/program-goal-charter-template.md`.
-
-**Context routing discipline:** `all-*.md` entrypoints are routers, not the full knowledge. Follow their routing tables to the deeper file(s) before proposing or executing operational steps.
-
-### Planner posture
-
-In planner posture the session routes, delegates and monitors; it does not do phase work itself. The delegation list (with the trivial-question exception), the execute-agent preflight, strategy and model rules live in master-planner.md section 2; the full routing logic in orchestration.md. A WORKER (see the block above) executes its own task directly and ignores this subsection.
-
-- In planner posture, no inline execution: the session never edits source files or runs validate-contract gate commands itself; EXECUTE is a spawned `vc-execute-agent`, the EVL gate run a spawned `vc-tester`.
-- In planner posture, before spawning `vc-execute-agent`, run the preflight in master-planner.md: exactly one plan file, its path passed explicitly; ask the user when several exist.
-- In planner posture, invoke `vc-agent-strategy-compare` at every phase transition. Model policy: EXECUTE = opus; every other phase = sonnet.
-
-### Core Protocol
-
-The complete protocol is defined in the agent files under `.claude/agents/` (mirrored in `.codex/agents/`): `vc-research-agent`, `vc-spec-agent`, `vc-innovate-agent`, `vc-plan-agent`, `vc-validate-agent`, `vc-execute-agent`, `vc-fast-mode-agent`, `vc-update-process-agent`, `vc-quick-fix-agent`. Specialists: `vc-tester`, `vc-debugger`, `vc-code-reviewer`, `vc-code-simplifier`, `vc-ui-ux-designer`, `vc-git-manager`.
-
-Key Requirements:
-
-- In planner posture every response in an explicit RIPER-5 workflow should begin with `[MODE: MODE_NAME]`. A WORKER's responses do not need the prefix (its report format is in master-planner.md section 9).
-- Only one mode per response, except FAST MODE
-- Explicit mode transitions are required
-- Phase-locked activities are strictly enforced
-
-RIPER-5 Phase Table (approval triggers apply in planner posture; a WORKER's envelope is its approval):
-
-| Phase | Agent | Trigger | Artifact |
+| Phase | What it gives | Edits allowed | Agent (PLANNER only) |
 |---|---|---|---|
-| RESEARCH | vc-research-agent | "ENTER RESEARCH MODE" or feature request | findings in chat |
-| SPEC | vc-spec-agent | "ENTER SPEC MODE" or "go" | `*_SPEC_*.md` in the task folder |
-| INNOVATE | vc-innovate-agent | "go" or "ENTER INNOVATE MODE" | Decision Summary |
-| PLAN | vc-plan-agent | "go" or "ENTER PLAN MODE" | `*_PLAN_*.md` in a task folder |
-| VALIDATE | vc-validate-agent | "ENTER VALIDATE MODE" or after PLAN | validate-contract in the plan |
-| EXECUTE | vc-execute-agent | explicit "ENTER EXECUTE MODE" | source changes, test results |
-| UPDATE PROCESS | vc-update-process-agent | "ENTER UPDATE PROCESS MODE" | archive, context updates |
+| RESEARCH | findings, with the open outside questions as Gemini prompts | none | vc-research-agent |
+| SPEC | `*_SPEC_*.md` in the task folder | that document | vc-spec-agent |
+| INNOVATE | the choice, what was rejected and why | none | vc-innovate-agent |
+| PLAN | `*_PLAN_*.md` in a task folder, with a proof for every requirement | that document | vc-plan-agent |
+| VALIDATE | the independent check, with a `Gate:` line in the plan | that section | vc-validate-agent |
+| EXECUTE | code and test results, after "ENTER EXECUTE MODE" | what the plan names | vc-execute-agent |
+| UPDATE PROCESS | archived plan, updated context docs | process docs | vc-update-process-agent |
 
-QUICK FIX lane (`ENTER QUICK FIX MODE`, "quick fix", "hotfix"): read-only scout, one-line confirm, one `vc-quick-fix-agent`, scoped check; no plan, no EVL. Scope guard: void for schema, auth, API contract, billing, migration, multi-feature or more than about 100 lines (`QUICK_FIX_ABORT`). Detail: orchestration.md §QUICK FIX Lane.
+**Gates**
 
-## Routing
+- **Before the build:** the plan has `Gate: PASS` from someone who did not write it. With `CONDITIONAL` or `BLOCKED`, every finding is fixed and checked again by the checker, or the owner accepts it by name. A number of fix rounds never opens this gate.
+- **Before the merge:** someone who did not build it reviews the exact head and runs the plan's gate tests again, also when the builder reports green. Every finding is fixed, or shown to be wrong with evidence.
+- A failing test is fixed at its cause. It is never skipped, loosened or simply run again until it passes. The same failure twice in a row: stop and report.
 
-- **Step 0, skill discovery:** run `node .claude/skills/vc-context-discovery/scripts/discover-skills.mjs` (reads the generated skills catalog) to list every skill by layer with trigger keywords; match them to the request and name the matches in the subagent prompt. Never silently skip a matched skill.
-- **Intent and precedence:** feature -> RIPER-5; question -> research or direct answer; trivial fix -> `vc-execute-agent`; bug -> `vc-debugger`; an existing active plan always resumes first. Full rules: orchestration.md §Intent Routing.
-- **Context to pass:** `process/context/all-context.md`, `process/context/tests/all-tests.md` for testers and executors, the exact plan path, and the active-plan folders to avoid duplicate plans.
+**Quick fix** (`ENTER QUICK FIX MODE`, "quick fix", "hotfix"): at most about 30 changed lines of code in one feature, tests not counted. Say in one line what changes and why, wait for the go, then edit. Always run the tests of the changed part, and add one when the fix changes behavior. No plan document; the review before the merge stays. Not for schema, auth, API contract, billing, migration, a new dependency or anything that touches orders or money: those need a plan.
 
-## Phase Transition Rules
+**Models:** the strongest available model for plans, plan checks, reviews, debugging and code. A lighter model only for searching, mechanical edits and formatting.
 
-Outer order: RESEARCH -> SPEC -> INNOVATE -> PLAN -> VALIDATE -> EXECUTE -> UPDATE PROCESS; the phase-program inner loop skips SPEC. Each transition needs the user's "go" or the explicit mode command, and the next phase's strategy from `vc-agent-strategy-compare`.
+**Skills:** use one when it clearly fits the task. `node .claude/skills/vc-context-discovery/scripts/discover-skills.mjs` lists them.
 
-- PLAN -> VALIDATE -> EXECUTE: EXECUTE is legal only after `Gate: PASS`, a recorded PVL fix cycle (`wc -l < results.tsv` >= 3) or the user's explicit acceptance of CONDITIONAL gaps. `PHASE_COMPLETE: VALIDATE` MUST NOT be emitted after a first-pass CONDITIONAL or BLOCKED verdict.
-- EXECUTE -> UPDATE PROCESS: an independent `vc-tester` re-runs the validate-contract gates even when the execute agent reports green; then a closeout packet and the user's explicit command.
-- Full rules: orchestration.md §PVL/EVL Loop Routing.
+**Answers:** answer first, plain language, short. Name the phase when it changes, not in every answer. Full text: `process/development-protocols/communication-standards.md`.
 
-## Shared Process Folder
+## Where the Rest Lives
 
-Codex and Claude share `process/`. Plans live in task folders `{slug}_{dd-mm-yy}/` under `process/general-plans/active/` or `process/features/{feature}/active/`, with reports and references inside the same folder. The feature list is in all-context.md. Rules: plan-lifecycle.md (§Task-Folder Framework, §Feature Folder Lifecycle).
-
-## Key Principles
-
-- Phase locking: RESEARCH read-only; SPEC writes the requirements doc only; INNOVATE discusses only; PLAN and VALIDATE write artifacts only; EXECUTE implements the approved plan only; UPDATE PROCESS documents and archives.
-- Never skip directly to implementation for substantial work.
-- Never modify files in RESEARCH or INNOVATE.
-- Never start EXECUTE without explicit approval (in planner posture the user's ENTER EXECUTE MODE; for a WORKER its envelope).
-- Always preserve user agency at phase transitions.
-- Communication: answer first, plain language, TL;DR: communication-standards.md.
-
-## Where Moved Sections Live
-
-| Former section | Now |
+| Topic | File in `process/development-protocols/` unless named otherwise |
 |---|---|
-| Orchestrator role, delegation list, preflight | master-planner.md section 2 |
-| Mode detection, intent routing, closeout packet, drift scoring | orchestration.md (§Intent Routing, §Post-EXECUTE Cleanup Checkpoint) and the `vc-generate-closeout` skill |
-| Skill registry table, workflow ownership layers | `discover-skills.mjs` (generated catalog) |
-| Agent list and tool notes | `.claude/agents/`, `.codex/agents/` |
-| Validator registry, Tier-1 audits | all-context.md and `process/development-protocols/vc-system-behavior/12-reference.md` |
-| Feature folder lifecycle, legacy sibling dirs | plan-lifecycle.md |
+| Router of all protocols | `all-development-protocols.md` |
+| PLANNER rules, worker envelope and report, budgets | `master-planner.md` |
+| Delegation, status codes, fix loops of a PLANNER, intent routing | `orchestration.md` |
+| Autopilot, phase programs | `autopilot.md`, `phase-programs.md` |
+| Coding standards, commits, pushes, merges (D-28) | `implementation-standards.md` |
+| Task folders, feature folders, archiving | `plan-lifecycle.md` |
+| Tests | `process/context/tests/all-tests.md` |
+| Agents, skills, validators | `.claude/agents/`, `.claude/skills/`, `vc-system-behavior/12-reference.md` |
+| Plan examples | `.claude/skills/vc-generate-plan/references/` |
+
+An `all-*.md` file is a router: follow its table to the deeper file before you act on it.
 
 Troubleshooting: missing subagent -> check `.claude/agents/` and `.codex/agents/`; missing skill for Codex -> check that `.agents/skills/` holds the same folder as `.claude/skills/`; plan conflicts -> date-stamped names, check `git status`.

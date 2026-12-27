@@ -76,6 +76,15 @@ function representatives(): string[] {
 
 // Each injection is one `uv run` and every state is read on all three views: minutes, not the 30 s default.
 test.describe.configure({ mode: "serial", timeout: 900_000 });
+// Multiple describes in this file open /pair-trading/timeline (via VIEWS or keys), which probes optional Step-2
+// /api/catalog/series (404 until Step 2). Allow only that exact path and status 404.
+test.use({
+  allowExpectedErrors: {
+    http: [{ url: /\/api\/catalog\/series\b/, status: 404 }],
+    console: [/Failed to load resource:.*404/],
+    reason: "/pair-trading/timeline probes optional Step-2 /api/catalog/series (404 until Step 2)",
+  },
+});
 
 test.describe("Pair Trading shell (PT-UI-1)", () => {
   test.use({ viewport: { width: 1440, height: 900 }, timezoneId: "Europe/Brussels" });
@@ -316,13 +325,6 @@ test.describe("PT-UI-2c1 Coverage tab", () => {
 });
 
 test.describe("PT-UI-2a as known on", () => {
-  test.use({
-    allowExpectedErrors: {
-      http: [{ url: /\/api\/catalog\/series\b/, status: 404 }],
-      console: [/Failed to load resource:.*404/],
-      reason: "VIEWS includes /pair-trading/timeline which probes optional Step-2 /api/catalog/series (404 until Step 2)",
-    },
-  });
   test("one control on every page writes tl_asof; the banner, the live-only notes, kept by every view link, Live clears it",
     async ({ page }) => {
       await openView(page, "/pair-trading");

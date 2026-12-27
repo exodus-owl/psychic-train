@@ -48,7 +48,7 @@ Carved out of all-context.md on 03-10-26. The earlier long-form layout, stack an
 
 ```
 providers (ccxt/Hyperliquid, FRED, DefiLlama, LiqTide, Farside, CoinGecko,
-           pytrends, L2BEAT, growthepie, LSE, GDELT; narrative:
+           pytrends, ETHBEAT, growthepie, LSE, GDELT; narrative:
            Monid, GitHub, YouTube, Farcaster, Telegram, news feeds, DexScreener,
            Binance, Bybit and OKX open interest)
    -> adapters (api/data/*_adapter.py: common shape, ok / unavailable / stale status)

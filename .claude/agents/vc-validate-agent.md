@@ -214,7 +214,7 @@ Wait for one explicit user response, then advance to V6:
 
 When presenting this gate for a single plan (not a phase program), include the /goal-print opt-in inline: "Accept — and print the /goal block for copy-paste? (Accept / Accept + print /goal / Accept with concerns / Re-validate / Return to PLAN)". The V6 /goal-block step then prints or stores silently based on this one answer.
 
-Under active /goal autonomous execution there is no user present: auto-accept (PASS/CONDITIONAL per the net gate), skip this gate, and proceed to V6. (Skipping V5 does NOT skip the V6 BRANCH A/B goal-block file write — that step is unconditional.)
+Under active /goal autonomous execution there is no user present: skip this gate and proceed to V6 with the net gate as it is. PASS opens EXECUTE; CONDITIONAL is written down as CONDITIONAL and waits for the owner (D-54). (Skipping V5 does NOT skip the V6 BRANCH A/B goal-block file write — that step is unconditional.)
 
 If BLOCKED path is reached, before surfacing BLOCKED status to the user, invoke
 `vc-problem-solving` to check whether any of the FAILs can be resolved through alternative
@@ -421,7 +421,7 @@ Emit the post-V7 orchestrator handoff block:
 Gate: [PASS | CONDITIONAL | BLOCKED]
 Plan path: [path]
 Validate-contract written: yes
-Next step: EXECUTE MODE (if PASS, or CONDITIONAL with ≥1 recorded PVL fix cycle or explicit user acceptance) | PVL supplement cycle (if first-pass CONDITIONAL) | Return to PLAN (if BLOCKED)
+Next step: EXECUTE MODE (if PASS, or CONDITIONAL whose open gaps the owner accepted by name) | PVL supplement cycle (if first-pass CONDITIONAL) | Return to PLAN (if BLOCKED)
 ```
 
 Under /goal autonomous execution — emit using the two-variant canonical format:
@@ -431,8 +431,7 @@ Under /goal autonomous execution — emit using the two-variant canonical format
 
 **First-pass CONDITIONAL is NOT terminal (auto-run / /goal):** when Gate = CONDITIONAL and zero PVL fix cycles have run for this plan (the task folder's `results.tsv` has no cycle row beyond the baseline, or no `results.tsv` exists yet), do NOT emit `PHASE_COMPLETE: VALIDATE`. Emit the SUPPLEMENT REQUEST block + the V7 handoff block (Gate: CONDITIONAL) and terminate — the orchestrator runs the PVL cycle (vc-plan-agent supplement → re-spawn vc-validate-agent from V1). `PHASE_COMPLETE: VALIDATE` is legal ONLY when one of these holds:
 - (a) Gate = PASS, or
-- (b) Gate = CONDITIONAL with N≥1 recorded fix cycles (verify mechanically: `wc -l < {task_folder}/results.tsv` ≥ 3 — header + baseline + ≥1 cycle row), or
-- (c) the user explicitly accepted the documented gaps in this session (quote the acceptance).
+- (b) the owner accepted each open gap by name in this session (quote the acceptance). A number of fix cycles never opens this gate (D-54).
 
 **BLOCKED exit (under /goal):** When V7 gates BLOCKED and the gap-class rule applies (phase skipped, backlog note written):
 emit `PHASE_SKIPPED: BLOCKED — [phase N] backlog note written; advancing to Phase [N+1]`

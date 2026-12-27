@@ -18,7 +18,6 @@ import {
   methodNote,
   rangeStart,
   staleDays,
-  usesGrowthepie,
   visibleRangeFrom,
   type RangeKey,
 } from "@/lib/onchain-view-model";
@@ -285,7 +284,7 @@ export function OnchainDashboard({ fetchData = fetchOnchainGrowth }: OnchainDash
               )}
             </div>
             <div className={styles.provenanceAttribution}>
-              {usesGrowthepie(data) && <SourceAttributionFooter attribution={data.attribution} />}
+              {data.attributions.length > 0 && <SourceAttributionFooter attributions={data.attributions} />}
             </div>
           </div>
           <details className={styles.methodDrawer} data-testid="onchain-provenance-drawer">
@@ -345,6 +344,7 @@ export function OnchainDashboard({ fetchData = fetchOnchainGrowth }: OnchainDash
                 gridDates={data.grid_dates}
                 gridTimes={gridTimes}
                 generatedUtc={data.generated_utc}
+                sharedSource={primarySeries?.source ?? null}
                 sync={sync}
                 hoverIndex={hoverIndex}
                 showRaw={panelShowRaw}

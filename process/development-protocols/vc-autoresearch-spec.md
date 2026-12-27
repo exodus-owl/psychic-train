@@ -184,7 +184,7 @@ vc-autoresearch is invoked directly — no RIPER-5 plan or validate-contract req
 
 **PVL kickoff prompt (when not under /goal):** At the start of a PVL-backed autoresearch run, the skill prompts once: "Auto-run (no pauses between cycles) or confirm before each fix batch?" The choice is sticky for the full loop. Under `/goal`, always auto — no prompts.
 
-Under `/goal` generally: all termination conditions auto-accepted except regression budget (more than 2 regression flags in one iteration — pauses for user review).
+Under `/goal` generally: the loop ends by itself on every termination condition, without a prompt; more than 2 regression flags in one iteration pause it for user review. Ending is not accepting: gaps still open at `max_iterations` or a plateau wait for the owner, who accepts each by name (D-54).
 
 ---
 

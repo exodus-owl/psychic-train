@@ -5,9 +5,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from api.data import cache, growthepie_adapter, l2beat_adapter
+from api.data import cache, coinmetrics_adapter, ethbeat_adapter, growthepie_adapter
+from api.data.coinmetrics_adapter import ActivitySeries
 from api.data.growthepie_adapter import GrowthepieSeries
-from api.data.l2beat_adapter import ActivityPoint, L2beatActivity
+from api.data.ethbeat_adapter import EthbeatActivity
 from api.scripts import snapshot_chain_growth as snap
 
 NOW = datetime(2026, 9, 25, 22, 0, tzinfo=timezone.utc)
@@ -17,7 +18,8 @@ PTS = [("2026-09-23", 10.0), ("2026-09-24", 11.0)]
 class Calls:
     def __init__(self):
         self.growthepie: list[tuple[str, str]] = []
-        self.l2beat: list[str] = []
+        self.ethbeat: list[str] = []
+        self.coinmetrics: list[tuple[str, tuple[str, ...]]] = []
         self.sleeps: list[float] = []
 
 
@@ -35,14 +37,23 @@ def fakes(monkeypatch):
             return GrowthepieSeries(chain_key, metric, "unavailable", reason="http-429")
         return GrowthepieSeries(chain_key, metric, "ok", points=list(PTS))
 
-    def fake_l2(project, range_="max", client=None):
-        calls.l2beat.append(project)
-        if behaviour.get("l2beat") == "unavailable":
-            return L2beatActivity(project, "unavailable", range_, reason="http-500")
-        return L2beatActivity(project, "ok", range_, points=[ActivityPoint(d, v, None) for d, v in PTS])
+    def fake_eb(project, client):
+        calls.ethbeat.append(project)
+        if behaviour.get("ethbeat") == "unavailable":
+            return EthbeatActivity(project, "unavailable", reason="http-500")
+        return EthbeatActivity(project, "ok", points=list(PTS))
 
     monkeypatch.setattr(growthepie_adapter, "fetch_chain_metric", fake_gp)
-    monkeypatch.setattr(l2beat_adapter, "fetch_activity", fake_l2)
+    def fake_cm(asset, metrics, client):
+        calls.coinmetrics.append((asset, metrics))
+        mode = behaviour.get("coinmetrics", "ok")
+        if mode == "raise":
+            raise RuntimeError("boom")
+        half = ActivitySeries("unavailable", reason="no-data")
+        return {m: half if mode == "unavailable" or m == mode else ActivitySeries("ok", list(PTS)) for m in metrics}
+
+    monkeypatch.setattr(ethbeat_adapter, "fetch_activity", fake_eb)
+    monkeypatch.setattr(coinmetrics_adapter, "fetch_activity", fake_cm)
     return calls, behaviour
 
 
@@ -59,21 +70,47 @@ def test_full_run_writes_live_chains_and_skips_none_sources(isolated_cache, fake
     summaries, skipped = _run(calls)
     files = _files(isolated_cache)
     assert "growthepie/base/active_addresses.parquet" in files
-    assert "l2beat/base/transactions.parquet" in files
+    assert "ethbeat/base/transactions.parquet" in files
+    assert calls.ethbeat == ["ethereum", "base", "arbitrum", "optimism", "polygon-pos", "robinhood"]
     assert "growthepie/polygon/transactions.parquet" in files
-    for none_chain in ("solana", "bnb", "tron"):
+    assert calls.coinmetrics == [("trx", ("active_addresses", "transactions"))]  # one request for both
+    assert {f for f in files if "/tron/" in f} == {"coinmetrics/tron/active_addresses.parquet", "coinmetrics/tron/transactions.parquet"}
+    for none_chain in ("solana", "bnb"):
         assert not any(f.split("/")[1] == none_chain for f in files)
         assert not any(k == none_chain for k, _ in calls.growthepie)
         assert any(line.startswith(f"{none_chain}/") and "skipped" in line for line in skipped)
     assert all(s.ok for s in summaries) and snap.exit_code(summaries) == 0
 
 
-def test_spacing_between_every_request(isolated_cache, fakes):
+def test_requests_to_one_provider_are_spaced_and_the_whole_run_fits_its_budget(isolated_cache, fakes, monkeypatch):
     calls, _ = fakes
-    _run(calls)
-    n_requests = len(calls.growthepie) + len(calls.l2beat)
-    assert n_requests == 16
-    assert calls.sleeps == [snap.REQUEST_SPACING_SECONDS] * (n_requests - 1)
+    clock, at = [0.0], {"growthepie": [], "ethbeat": []}
+    for name, module, attr in (("growthepie", growthepie_adapter, "fetch_chain_metric"), ("ethbeat", ethbeat_adapter, "fetch_activity")):
+        def timed(*a, _name=name, _real=getattr(module, attr), **kw):
+            at[_name].append(clock[0])
+            clock[0] += 1.5  # the answer itself
+            return _real(*a, **kw)
+        monkeypatch.setattr(module, attr, timed)
+
+    def sleep(seconds):
+        clock[0] += seconds
+
+    summaries, _ = snap.run_snapshot(now=NOW, sleep=sleep, monotonic=lambda: clock[0])
+    assert (len(at["growthepie"]), len(at["ethbeat"])) == (12, 6) and all(s.ok for s in summaries)
+    for times in at.values():
+        assert min(b - a for a, b in zip(times, times[1:])) >= snap.REQUEST_SPACING_SECONDS
+    assert clock[0] < snap.DEFAULT_MAX_WALL_SECONDS / 2
+
+
+def test_one_request_for_two_series_fails_or_succeeds_per_series(isolated_cache, fakes):
+    calls, behaviour = fakes
+    behaviour["coinmetrics"] = "active_addresses"
+    summaries, _ = _run(calls, only={"tron"})
+    assert [(s.key, s.ok, s.reason) for s in summaries] == [
+        ("coinmetrics/tron/active_addresses", False, "no-data"), ("coinmetrics/tron/transactions", True, None)]
+    behaviour["coinmetrics"] = "raise"
+    summaries, _ = _run(calls, only={"tron"})
+    assert [(s.ok, "boom" in s.reason) for s in summaries] == [(False, True)] * 2
 
 
 def test_partial_failure_leaves_others_written(isolated_cache, fakes, tmp_path_factory, monkeypatch):
@@ -102,7 +139,7 @@ def test_all_unavailable_exit_2(isolated_cache, fakes):
     calls, behaviour = fakes
     for key in ("ethereum", "base", "arbitrum", "optimism", "polygon_pos", "robinhood"):
         behaviour[key] = "unavailable"
-    behaviour["l2beat"] = "unavailable"
+    behaviour["ethbeat"] = behaviour["coinmetrics"] = "unavailable"
     summaries, _ = _run(calls)
     assert summaries and not any(s.ok for s in summaries)
     assert snap.exit_code(summaries) == 2
@@ -112,7 +149,7 @@ def test_all_unavailable_exit_2(isolated_cache, fakes):
 def test_only_flag_limits_chains(isolated_cache, fakes):
     calls, _ = fakes
     _run(calls, only={"ethereum"})
-    assert {k for k, _ in calls.growthepie} == {"ethereum"} and calls.l2beat == []
+    assert {k for k, _ in calls.growthepie} == {"ethereum"} and calls.ethbeat == ["ethereum"]
 
 
 def test_dry_run_writes_nothing_and_restores_root(isolated_cache, fakes, capsys):
@@ -126,7 +163,7 @@ def test_dry_run_writes_nothing_and_restores_root(isolated_cache, fakes, capsys)
 def test_verify_only_makes_no_adapter_calls(isolated_cache, fakes, capsys):
     calls, _ = fakes
     assert snap.main(["--verify-only"]) == 0
-    assert calls.growthepie == [] and calls.l2beat == []
+    assert calls.growthepie == [] and calls.ethbeat == []
     assert "no chain-growth archive rows" in capsys.readouterr().out
     _run(calls)
     calls.growthepie.clear()
@@ -162,15 +199,20 @@ def test_pooled_client_reused_and_wall_budget_guarded(isolated_cache, monkeypatc
         seen_clients.append(client)
         return GrowthepieSeries(chain_key, metric, "ok", points=list(PTS))
 
-    def fake_l2(project, range_="max", client=None):
+    def fake_eb(project, client):
         seen_clients.append(client)
-        return L2beatActivity(project, "ok", range_, points=[ActivityPoint(d, v, None) for d, v in PTS])
+        return EthbeatActivity(project, "ok", points=list(PTS))
+
+    def fake_cm(asset, metrics, client):
+        seen_clients.append(client)
+        return {m: ActivitySeries("ok", list(PTS)) for m in metrics}
 
     monkeypatch.setattr(growthepie_adapter, "fetch_chain_metric", fake_gp)
-    monkeypatch.setattr(l2beat_adapter, "fetch_activity", fake_l2)
+    monkeypatch.setattr(ethbeat_adapter, "fetch_activity", fake_eb)
+    monkeypatch.setattr(coinmetrics_adapter, "fetch_activity", fake_cm)
 
     summaries, _ = snap.run_snapshot(now=NOW, sleep=lambda _s: None)
-    assert len(seen_clients) == 16
+    assert len(seen_clients) == 19
     assert seen_clients[0] is not None
     assert all(c is seen_clients[0] for c in seen_clients)
     assert all(s.ok for s in summaries)

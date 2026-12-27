@@ -312,6 +312,13 @@ export function ComparisonOverlay({
       <p data-testid="onchain-comparison-method" className={styles.methodSubline}>
         {METHOD_COPY[method] ?? method}. Range start: {startDate}. Raw counts are never plotted on this chart.
       </p>
+      {chains
+        .filter((c) => c.series?.definition_note && activeIds.has(c.id))
+        .map((c) => (
+          <p key={c.id} data-testid={`onchain-comparison-note-${c.id}`} className={styles.methodSubline}>
+            {c.label}: {c.series?.definition_note}
+          </p>
+        ))}
 
       <ul data-testid="onchain-comparison-legend" className={styles.legendBar}>
         {cohortSeries.map((s) => {
