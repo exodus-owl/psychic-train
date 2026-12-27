@@ -65,7 +65,8 @@ jobs:
       - name: pytest
         run: uv run --project api pytest api/ -q
 
-      # Tests that measure time or build many lakes run alone, on one worker.
+      # Tests that measure time or build many lakes run alone, on one worker. On both machines: API_TEST_SHARD splits
+      # these too, so with `if: matrix.shard == 1` half of the causal canary would never run.
       - name: pytest (timing)
         run: uv run --project api pytest api/ -q -m timing -n 0
 
