@@ -2,7 +2,7 @@
 name: plan:step-2-catalog
 description: "Step 2 of the big upgrade with MF-3 and S34: a library of calculations that never see the future, cross-section operations for the momentum factor, and one catalog API over every series the site holds. Five PRs, no page change."
 date: 27-12-26
-status: PLANNED; waits for the plan check (D-53) and ENTER EXECUTE MODE
+status: PLANNED; plan check PASS (27-12-26); waits for ENTER EXECUTE MODE
 metadata:
   node_type: memory
   type: plan
@@ -11,7 +11,7 @@ metadata:
 # Step 2 + MF-3 + S34: series catalog and calculations - PLAN
 
 **Date**: 27-12-26
-**Status**: PLANNED. The builder writes no Gate line.
+**Status**: PLANNED, plan check PASS. The Gate line is the checker's; the builder only copied it.
 **Complexity**: COMPLEX (five PRs, five new packages, one new router)
 
 Spec: `process/research/specs/step-02-catalog-transforms-spec.md` (spec branches, `570e221e`), called "S2" below, with its addenda MF-3 and S34 and its "Audit fixes" table, which wins over older text. Momentum factor: `momentum-factor_SPEC_14-12-26.md` section 7, AC-MF-15 and AC-MF-16. S2 holds every formula, limit, field and gate. This plan does not repeat them; it fixes the order, the open points and the differences.
@@ -198,5 +198,5 @@ Plan check r1 by agy on `00f4de6d`: CONDITIONAL, four findings (`step-2-plan-rev
 
 ## Validate Contract (D-53)
 
-- **Plan validator:** _(a session that did not write this plan)_
-- **Gate:** PENDING
+- **Plan validator:** agy (Antigravity), which did not write this plan. r1 on `00f4de6d`: CONDITIONAL, four findings. r2 on `741534e7`: all resolved, no new mistake (`step-2-plan-review-r2_27-12-26.md`). Copied here by the builder, 27-12-26.
+- **Gate:** PASS
