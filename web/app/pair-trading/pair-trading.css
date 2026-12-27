@@ -2819,6 +2819,14 @@
 :root[data-palette="dusk"] .pt-section input {
   color-scheme: dark;
 }
+/* Compact Pair-page timetable: keep the stage inside the viewport width so an initial fallback render cannot stretch
+   the grid column to 720 px before ResizeObserver fires at 375 px. */
+.pt-pair-timetable,
+.pt-pair-timetable__stage {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
 /* A pressed Timeline chip outside a button group (the Event-aligned view switch) reads as pressed like the others. */
 .app-main .pt-section button.pt-tl-chip[aria-pressed="true"] {
   background: var(--sh-3);

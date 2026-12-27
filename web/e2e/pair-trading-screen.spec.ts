@@ -104,7 +104,9 @@ test.describe("/pair-trading", () => {
 
   test("the identity drawer shows evidence and lineage", async ({ page }) => {
     await page.goto("/pair-trading");
+    await expect(page.getByTestId("pt-since-POL")).not.toHaveText("loading");
     await page.getByTestId("pt-detail-POL").click();
+    await expect(page.getByTestId("pt-coin-drawer")).toBeVisible();
     await page.getByTestId("pt-coin-drawer-identity").locator("summary").click();  // Bundle B: a drawer disclosure
     await expect(page.getByTestId("pt-coin-detail-markets")).toContainText("POLUSDT");
     await expect(page.getByTestId("pt-coin-detail-markets")).toContainText("venue announcement");
