@@ -56,6 +56,7 @@ Abbreviations for sources: **RECOVERY** = `process/general-plans/completed/maste
 | D-36 | No data collection on GitHub | 07-12-26 | active |
 | D-37 | Live checkout is never worked in | 07-12-26 | active |
 | D-38 | LLM provider for narrative onboarding | 07-12-26 | active |
+| D-39 | Deep bitemporal retention and DuckLake allowlist | 21-12-26 | active (Step 1 PR 1 built the store; everything ships turned off) |
 | D-48 | Data reliability layer and 0 USD repair agent | 21-12-26 | active (R1 built; R2 to R5 to come) |
 | D-50 | What may be removed, and how | 22-12-26 | active (amendments take effect with Step C phase C4) |
 | D-51 | Pages that answer first, and checks that run | 23-12-26 | active |
@@ -64,7 +65,7 @@ Abbreviations for sources: **RECOVERY** = `process/general-plans/completed/maste
 
 D-32 and D-33 were each given out twice. Next to D-2, "D-32" means the BTC markers (1) and "D-33" the Perp exception (2); in collector and proxy documents they mean the other one.
 
-**Approved, not in this file yet:** D-39 to D-47, D-49 and D-52 (owner, 14-12-26 to 23-12-26), for the big upgrade. D-48 and D-50 were added by Step R phase R1; D-51 by Step Q E-1. Each is appended here, word for word, by the first PR of its step. Their text: `governance-d39-d42-draft.md`; which PR records which: `process/context/planning/big-upgrade-map.md`. Until then nothing in the code may rely on them. **The next free number is D-54.**
+**Approved, not in this file yet:** D-40 to D-47, D-49 and D-52 (owner, 14-12-26 to 23-12-26), for the big upgrade. D-48 and D-50 were added by Step R phase R1; D-51 by Step Q E-1; D-39 by Step 1 PR 1. Each is appended here, word for word, by the first PR of its step. Their text: `governance-d39-d42-draft.md`; which PR records which: `process/context/planning/big-upgrade-map.md`. Until then nothing in the code may rely on them. **The next free number is D-54.**
 
 ## Entries
 
@@ -337,6 +338,46 @@ D-32 and D-33 were each given out twice. Next to D-2, "D-32" means the BTC marke
 ### D-38 LLM provider for narrative onboarding
 - **Decision:** Cloudflare Workers AI free plan; main `@cf/qwen/qwen3.8-27b` (default reasoning, `max_tokens` 10000), fallback `@cf/openai/gpt-oss-120b`; neuron cap 9000/day with a 14-call reserve. OpenRouter/Nemotron dropped over NVIDIA trial terms. Feature mode `live` until the owner disables it; every placement still needs owner approval in Telegram.
 - **Date:** 07-12-26 (PRs #255, #257). **Status:** active.
+
+### D-39 Deep bitemporal retention and DuckLake allowlist (APPROVED 21-12-26 by the owner; specified in `step-01-bitemporal-lakehouse-spec.md`)
+- **Decision:** (owner, 21-12-26) my_site keeps a canonical, append-only **bitemporal lakehouse** at
+  `<SCREENER_DATA_ROOT>/lake/`: DuckDB + the DuckLake extension, a **SQLite catalog in WAL mode**, and **immutable,
+  partitioned Parquet** data files. Every stored observation is one row
+  `(series_id, event_ts_utc, knowledge_ts_utc, value, quality_flag, source_version)`; every series has exactly one
+  `vintage_class` from the closed set `bitemporal_alfred | immutable_snapshot | raw_exchange | mutable_warning`. A
+  revision is a new row with a later `knowledge_ts_utc`; application code never updates or deletes a lake row.
+  The North Star data choice "Storage: … Lean retention: about 200 bars of 15m data per coin; nothing stored that no
+  page shows" is **amended for the lake only**: the lake keeps full depth (full ALFRED vintages for FRED series, every
+  closed exchange bar seen, an immutable daily snapshot of each revisable feed, daily Hyperliquid universe membership
+  including `isDelisted` contracts) even where no page shows it yet. The 200-bar UI cache and every existing page
+  cache keep their current behaviour.
+  **Allowlist (by file name, nothing else):** `DUCKDB_CONNECT_ALLOWLIST` += `api/data/catalog_store.py` (the only
+  lake connection and the only DuckLake `ATTACH`); `SQLITE_CONNECT_ALLOWLIST` += `api/data/catalog_store.py`
+  (catalog bootstrap `journal_mode=WAL`, daily `wal_checkpoint(PASSIVE)` and online backup via the SQLite backup
+  API, each only while the writer lock is held and every DuckDB lake connection in that process is closed) and
+  += `api/data/experiments_queue.py` (the only connection to `<SCREENER_DATA_ROOT>/state/research/experiments.sqlite3`; a
+  separate named entry, approved by the owner 09-12-26).
+- **Date:** 21-12-26. **Reason:** research is valid only on data as it was knowable at the time (roadmap §1.1).
+  Today FRED is cached latest-vintage only (keyless `fredgraph.csv`, overwrite per refresh), sub-daily OHLCV is trimmed
+  to 200 bars and gap-replaced, `onchain` keeps one `previous_value` per date inside a 14-day window, DefiLlama and
+  Farside are overwrite-merged, `first_seen_audit` stores only a value hash, and the narrative exchange snapshot drops
+  delisted perps. Each destroys history that cannot be re-fetched.
+- **Alternatives:** keep lean retention and recompute on read (rejected: revisions and delistings are gone at the
+  provider; the D-24 reasoning); a single `.duckdb` file (rejected: one read-write process only, roadmap §1.3);
+  PostgreSQL catalog (deferred: a server to run; roadmap §8.2 "upgradeable to Postgres if multi-writer load grows");
+  ArcticDB (rejected: BSL licence, §8.2); QuestDB/TimescaleDB (deferred: daemon overhead, §8.2); rewriting the seven
+  existing stores (rejected: migration risk, §1.2).
+- **Consequences:** `<SCREENER_DATA_ROOT>` grows monotonically (sized in the Step 1 SPEC); the lake is outside the
+  checkout, never committed, and written only by PC supervisor jobs (D-36). It is additive and rollback-safe:
+  the lake systems ship turned off (existing `system_toggles.json` mechanism) and, off or with `lake/` deleted, every
+  page and endpoint stays byte-identical. DuckDB extensions (`ducklake`, `sqlite`) are installed only by
+  `api/scripts/install_duckdb_extensions.py`, run once per machine and by one explicit `ci.yml` step; runtime code
+  only `LOAD`s them. ALFRED uses a free FRED API key stored with DPAPI by `deploy/set-fred-key.ps1` and loaded only
+  by `start-api.ps1` (`0600 EnvironmentFile=` on Linux). Archived history is never
+  corrected retroactively (North Star non-goal kept and generalised). The catalog file is backed up with the SQLite
+  backup API, never by copying a live WAL file (§8.2 "must back up the SQL catalog database"). Step 1 SPEC:
+  `process/research/specs/step-01-bitemporal-lakehouse-spec.md`.
+- **Status:** **APPROVED 21-12-26 by the owner** (decisions brief, option A). Recorded in `decisions.md` with the Step 1 PR.
 
 ### D-48 Data reliability layer and 0 USD repair agent (APPROVED 21-12-26 by the owner; specified in `step-R-data-reliability-layer-spec.md` r3.5)
 

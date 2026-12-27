@@ -272,3 +272,13 @@ When `SCREENER_DATA_ROOT` is set (e.g., `%LOCALAPPDATA%\my_site\data` on Windows
 To migrate an existing repo-local cache non-destructively while preserving originals and `pair_trading/supply/archive` timestamps, stop all `mysite-*` tasks and run `deploy\migrate-data-root.ps1` (`-DryRun` first).
 
 
+
+## 15. Research lake (Step 1, D-39; turned off)
+
+The lake lives in `<SCREENER_DATA_ROOT>/lake/`. Running code never downloads anything, so each machine needs its DuckDB extensions once, and again after a DuckDB upgrade:
+
+```bash
+uv run --project api python -m api.scripts.install_duckdb_extensions
+```
+
+It prints three lines (`ducklake`, `parquet`, `sqlite_scanner`) and exits 0. Without them the lake reports `duckdb_extension_missing`, and `test_catalog_store.py` and `test_causal_canary.py` fail; they never skip. To test without touching your own profile, set `USERPROFILE` (Windows) or `HOME` (Linux) to an empty folder for both commands.

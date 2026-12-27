@@ -110,13 +110,15 @@ SERIES_NONNEG = _contract("series-nonneg", ("value",), _value_mask("value", 0.0,
 SERIES_POSITIVE = _contract("series-positive", ("value",), _value_mask("value", None, None, True))
 # RRPONTSYD: billions, near 0 with quarter-end peaks (P5).
 SERIES_RRP = _contract("series-rrp", ("value",), _value_mask("value", 0.0, 10_000.0, False))
+# Lake series hold funding, premiums and flows too: any finite number.
+SERIES_FINITE = _contract("series-finite", ("value",), _value_mask("value", None, None, False))
 ETF_FLOWS = _contract("etf-flows", ("net_flow_usd_m",), _value_mask("net_flow_usd_m", None, None, False))
 LIQTIDE_LATEST = _contract("liqtide-latest", ("tide_score",), _liqtide_mask)
 
 _SERIES_CONTRACTS: dict[str, FrameContract] = {"DTWEXBGS": SERIES_POSITIVE, "RRPONTSYD": SERIES_RRP}
 
 ALL_CONTRACTS: tuple[FrameContract, ...] = (
-    BARS_CRYPTO, BARS_EQUITY, SERIES_NONNEG, SERIES_POSITIVE, SERIES_RRP, ETF_FLOWS, LIQTIDE_LATEST,
+    BARS_CRYPTO, BARS_EQUITY, SERIES_NONNEG, SERIES_POSITIVE, SERIES_RRP, SERIES_FINITE, ETF_FLOWS, LIQTIDE_LATEST,
 )
 
 
@@ -130,5 +132,7 @@ def contract_for(dataset_id: str, subsource_id: str, columns: pd.Index) -> Frame
         return ETF_FLOWS if "net_flow_usd_m" in columns else LIQTIDE_LATEST
     if dataset_id == "fred_liquidity":
         return _SERIES_CONTRACTS.get(subsource_id, SERIES_NONNEG)
+    if dataset_id.startswith("lake_"):
+        return SERIES_FINITE
     # DefiLlama supply, on-chain counts and any other one-value feed: finite and >= 0.
     return SERIES_NONNEG

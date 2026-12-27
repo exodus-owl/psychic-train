@@ -58,8 +58,16 @@ jobs:
       - name: Install api/ dependencies
         run: uv sync --project api
 
+      # The research lake only loads extensions; this is the one place CI downloads them (D-39).
+      - name: Install DuckDB extensions
+        run: uv run --project api python -m api.scripts.install_duckdb_extensions
+
       - name: pytest
         run: uv run --project api pytest api/ -q
+
+      # Tests that measure time or build many lakes run alone, on one worker.
+      - name: pytest (timing)
+        run: uv run --project api pytest api/ -q -m timing -n 0
 
   web:
     name: web — vitest, tsc, island build

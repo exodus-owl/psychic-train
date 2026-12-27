@@ -38,17 +38,19 @@ def test_xdist_is_pinned_in_the_dev_group_only():
 
 def test_addopts_runs_parallel_and_keeps_integration_opt_in():
     opts = _addopts()
-    assert "-m 'not integration'" in opts
+    assert "-m 'not integration and not timing'" in opts
     assert "-n auto" in opts
     assert "--dist worksteal" in opts
 
 
 def test_ci_runs_the_default_command_so_it_inherits_the_parallel_addopts():
     """CI must not pin a worker count or force a single process: GitHub sets CI=true and the hook then uses every
-    core. A `-n 0`, `-p no:xdist` or fixed `-n <k>` in ci.yml would silently undo the speed-up."""
+    core. A `-n 0`, `-p no:xdist` or fixed `-n <k>` in ci.yml would silently undo the speed-up. The `timing` tests are
+    the one exception: they measure time, so they run after it on one worker."""
     text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
     pytest_lines = [ln.strip() for ln in text.splitlines() if "pytest api/" in ln and "run:" in ln]
-    assert pytest_lines == ["run: uv run --project api pytest api/ -q"]
+    assert pytest_lines == ["run: uv run --project api pytest api/ -q",
+                            "run: uv run --project api pytest api/ -q -m timing -n 0"]
 
 
 @pytest.mark.parametrize(
