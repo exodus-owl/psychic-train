@@ -32,7 +32,7 @@ Probes ran in throwaway environments; nothing was installed in the project.
 | # | Fact | Consequence |
 |---|---|---|
 | F1 | `uv lock` with the five pins resolves. The only existing package that changes is `narwhals` 2.26.0 to 2.31.0. New besides the pins: `polars-runtime-32`, `numba` 0.68.1, `llvmlite` 0.50.0, `joblib`, `cloudpickle`, `array-api-compat` | S2-G14 can pass as written |
-| F2 | DuckDB 2.0.1: `.arrow()` gives a reader that is not read yet and keeps the connection busy; the next query raises `ResourceInUseException`. `.to_arrow_table()` reads whole and leaves the connection free. On `execute()` it warns about an extra copy; on `sql()` it does not | P1 |
+| F2 | DuckDB 2.0.1: `con.sql(...).arrow()` gives a reader that is not read yet and keeps the connection busy; the next query raises `ResourceInUseException`. (`con.execute(...)` has no `.arrow()`.) `.to_arrow_table()` reads whole and leaves the connection free. On `execute()` it warns about an extra copy; on `sql()` it does not | P1; step 2 adds the open readers to the DuckDB guard |
 | F3 | Polars `rolling_mean(2, min_samples=1)` on `[1, 2, null, 4]` gives 2.0 at the empty place | P2 |
 | F4 | `PageHinkley` with river's own settings (threshold 50) gives 6 false alarms per 10,000 points on average over 12 seeds, 9 at most. The gate allows 1. Threshold 100: 2 at most. Threshold 150: 1 at most, and a shift of 2 standard deviations is found within 91 points. ADWIN: 0 false alarms | P3 |
 | F5 | `river.drift` takes 9 s to import the first time and brings `scipy` and `narwhals`. `dcor`, `stumpy` and `ruptures` together take 60 s the first time and 13 s after that | P4 |
@@ -40,7 +40,7 @@ Probes ran in throwaway environments; nothing was installed in the project.
 | F7 | The refused words (`VALUE_WORDS`) live only in `api/tests/pair_trading/no_verdict.py:37`. S34 R9 needs them at run time | P5 |
 | F8 | On-chain has three providers now (`growthepie`, `coinmetrics`, and `aws-bnb` with PR #386), each with its own dataset, and the check series `ethbeat`. S2's inventory names only growthepie | P6 |
 | F9 | `cached_reads_only()` exists in `fred_adapter`, `defillama_adapter`, `etf_flows_adapter` and `ccxt_adapter` | The `regime` source uses the first three |
-| F10 | `catalog_store.SERIES_ID` does not know `1w`, which S2 adds for the catalog only | The catalog has its own pattern; a test keeps the two equal apart from `1w` |
+| F10 | `catalog_store.SERIES_ID` does not know `1w`, which S2 adds for the catalog only. Step 1 PR 6 adds `2h` (Binance funding), which S2's lists do not have | P10 |
 | F11 | Since #376 every PR runs the browser tests on a production build | S2-G13's page proof runs by itself |
 
 ## Points decided here
@@ -55,7 +55,8 @@ Probes ran in throwaway environments; nothing was installed in the project.
 | P6 | On-chain series | The source reads `onchain_sources.SOURCES` and the cross-check names, so a new provider appears by itself, with its own `dataset_id`. A series whose name does not fit the pattern is logged and left out; it never breaks the list |
 | P7 | Licence | `SeriesMeta` gets no licence field. growthepie and Coin Metrics allow non-commercial use only; the owner decides before Step 11 whether such a series may steer an order |
 | P8 | Lake off | It is off until the owner's switch-on. All tests build their own lake. On the site every series then comes from today's caches as `mutable_warning`, and a question with `as_of_ms` answers `refused_mutable` |
-| P9 | Order | Calculations first, then the API. Only PR 5 needs Step 1's worker (Step 1 PR 4), so Step 2 can start now |
+| P9 | Order | Calculations first, then the API. PR 1, 2 and 3 need nothing that is not on main, so Step 2 can start now. PR 4 needs Step 1 PR 2 (`maintain()`), PR 5 needs Step 1's worker (Step 1 PR 4) |
+| P10 | Intervals (differs from S2, which writes them out) | No list of intervals is written again. The grid in `base.py`, `cadence`, `native_step_ms` and the catalog's id pattern all come from `catalog_store.INTERVAL_SECONDS` plus `1w` (604,800 s); `cadence` also has `event`. `2h` then works the moment Step 1 PR 6 merges, before or after any PR of Step 2 |
 
 ## The five PRs
 
@@ -64,7 +65,7 @@ Probes ran in throwaway environments; nothing was installed in the project.
 | 1 Calculations | `transforms/` base, registry, pipeline, `causal/` with the 11 feature operations; Arrow output (P1); canary over every feature operation; import guards; `polars` and `river` | S2-G7, G8, G9, G10 (part), G14 (part) | Step 1 PR 1 (merged) |
 | 2 Cross-section (MF-3) | `causal/derive/`, `causal/xs/`, the plain MF-3 features, `panel_pipeline`, the panel canary | AC-MF-15, AC-MF-16, G10 extended | PR 1 |
 | 3 Catalog list | `api/models/catalog.py`, `api/routers/catalog.py` with `GET /series` and `ids=` (R2), `registry.py`, `sources.py` for the eight domains of S2's inventory | S2-G1, G2, R3 | PR 1 |
-| 4 Catalog query | `POST /query`, `query.py`, `decimate.py`, `transform_scope.py` (R1, R8, R9), error form (R7), markers (R6), loaded range (R4), `event_composite` | S2-G3, G4, G5, G6, G7b, G12 (CI part), G13 | PR 2 and 3 |
+| 4 Catalog query | `POST /query`, `query.py`, `decimate.py`, `transform_scope.py` (R1, R8, R9), error form (R7), markers (R6), loaded range (R4), `event_composite` | S2-G3, G4, G5, G6, G7b, G12 (CI part), G13 | PR 2 and 3, Step 1 PR 2 |
 | 5 Diagnostics | `retrospective/`, `jobs.py`, `GET /jobs/{id}`, queue schema 2, worker dispatch; `ruptures`, `stumpy`, `dcor` | S2-G10, G11, G12, G14 | PR 4, Step 1 PR 4 |
 
 PR 2 and PR 3 touch different files and may be reviewed at the same time.
@@ -77,23 +78,25 @@ PR 2 and PR 3 touch different files and may be reviewed at the same time.
 
 ## Blast Radius
 
-- One new router. No existing answer, page, job, dataset or file format changes.
+- One new router. No existing answer, page, job or dataset changes. One file format does: PR 5 takes the research queue from schema 1 to 2.
 - `api/pyproject.toml` and `api/uv.lock` change in PR 1 and PR 5: the PC then installs the packages and restarts the API by itself. PR 2, 3 and 4 need one restart by hand after the merge, and say so.
-- New packages take disk space on the PC; not measured yet. PR 1 and PR 5 write down the number.
+- **Disk.** C: has about 10.6 GB free (27-12-26), and Step 1's store stops below 3 GB. Before PR 1 and before PR 5 merge, the builder installs the new lock in a throwaway environment on the PC and writes down the growth of the environment and of the `uv` cache. If less than 5 GB would stay free on C:, the PR waits for the owner.
+- **Memory.** The PC has 7.9 GB, about 1.5 GB of it free with the site running. Step 25 measures it; its limits stand there.
 - **Shared files:** `api/uv.lock`, `test_freshness_coverage_guards.py` and `test_causal_canary.py` with Step 1's PRs; `current-state.md` and `MASTER-PLAN.md` with E-2. Whoever merges second takes over the first.
-- Way back: remove one `include_router` line. Nothing is stored except diagnostic job files, which delete themselves after 7 days.
+- Way back, PR 1 to 4: remove one `include_router` line. Nothing is stored.
+- Way back, PR 5, once it has run: `experiments.sqlite3` is then at schema 2, and Step 1's code refuses it (`queue_schema:2`), so the worker would stop. After the revert: stop the API and the worker, rename `state/research/experiments.sqlite3` with its `-wal` and `-shm` files, delete `state/research/job_blobs/`, start both; an empty queue at schema 1 is made by itself. Only queue rows and diagnostic answers are lost, and they can be calculated again. PR 5 puts these steps in `BOOTSTRAP.md`, and step 22 tests them.
 
 ## Implementation Checklist (failing test first, one commit each)
 
 **PR 1 Calculations**
 1. Pins of `polars` and `river`; compare the lock with F1. A subprocess proves that `import api.main` loads neither.
-2. Arrow output (P1), with the canary over both forms.
-3. `base.py`: the grid, windows, gap rules M1 to M7 and the helper of P2, each with a planted mistake.
+2. Arrow output (P1), with the canary over both forms. `as_of([], ...)` and `latest([])` give an empty `pyarrow.Table` with every column and type, `effective_ts` included. `open_result_calls` in `test_duckdb_2_rules.py` also refuses `arrow`, `to_arrow_reader`, `fetch_arrow_reader` and `fetch_record_batch`, red on a planted call.
+3. `base.py`: the grid (intervals from P10; a test adds an interval to `INTERVAL_SECONDS` and finds it in the grid), windows, gap rules M1 to M7 and the helper of P2, each with a planted mistake.
 4. `robust_z` (179 flat points, then a breakout), `pct_rank` (equal to `htf_evidence.normalized`, bit for bit), `fisher_corr` (equal to `co_movement`, bit for bit).
 5. `kalman_beta`, `cusum`, `page_hinkley` (P3), `adwin`.
 6. The three volatility operations and `drawdown`, against closed formulas.
-7. `registry.py`, `run_chain`, `feature_pipeline`, `as_of_transformed` with its `CAUSAL_READERS`; canary and prefix test over every registered feature operation; a planted centred window is red.
-8. Import guards of S2-G10, each red on a planted import.
+7. `registry.py`, `run_chain`, `feature_pipeline`, `as_of_transformed` with its `CAUSAL_READERS`; canary and prefix test over every registered feature operation; a planted centred window is red. Two subprocesses, one with `POLARS_MAX_THREADS=1` and one with the default, give identical bytes for every feature operation.
+8. Import guards of S2-G10, each red on a planted import. `test_transform_separation.py::test_no_strategy_returns` guards D-52: the registered names equal the closed list of S2, MF-3 and S34, so a new operation is a deliberate change, and nothing under `transforms/`, `analytics/catalog/` or `routers/catalog.py` imports `api.analytics.backtest`. Red on a planted `strategy_return` operation and on a planted import. PR 2, 4 and 5 extend the list with their own operations only.
 
 **PR 2 Cross-section**
 9. The plain features; `log_return(L=1, s=0)` is the one definition that Step 5 takes over.
@@ -102,15 +105,34 @@ PR 2 and PR 3 touch different files and may be reviewed at the same time.
 12. `panel_pipeline` in the fixed order of stages; the panel canary with every instrument disturbed after `t0`.
 
 **PR 3 Catalog list**
-13. Models; the router with its guard entry; `CATALOG_DOMAINS` equal to the registered sources, both ways.
+13. Models, with `cadence` and the id pattern from P10 (a `2h` series is listed as soon as the store knows `2h`); the router with its guard entry; `CATALOG_DOMAINS` equal to the registered sources, both ways.
 14. One source per commit: lake, screener, regime (inside F9's `cached_reads_only()`), bitcoin context, on-chain (P6), perp, narrative and pair trading. Each passes the no-network fixture and leaves the data root unchanged.
 15. `GET /series` with filters, cursor and `ids`; 2,000 series within 300 ms.
 
 **PR 4 Catalog query**
-16. Checks and error form, one failing case per rule. 17. Reading, bars, `as_of_dates`. 18. Decimation, against pandas for bars. 19. Scope, other names and refused words (P5). 20. `event_composite`. 21. Speed test; every existing page answer byte for byte as before.
+16. Checks and error form, one failing case per rule.
+17. Reading, bars, `as_of_dates`.
+18. Decimation, against pandas for bars.
+19. Scope, other names and refused words (P5).
+20. `event_composite`.
+21. Load and safety (S2-G12, G13):
+    - the speed test: 6 series of 100,000 points, p95 at most 1.5 s;
+    - a question above 2,000,000 native points answers `budget-exceeded` before it reads them, not a timeout;
+    - 8 questions at once while `catalog_store.maintain()` runs: no open lake connection overlaps the `sqlite3` window (Step 1 G8's instruments), and a blocked question answers `lake_maintenance` within 5 s;
+    - every existing page answer byte for byte as before.
 
 **PR 5 Diagnostics**
-22. Queue schema 2 and job files, with a kill between two writes. 23. The five diagnostics against their references. 24. Worker dispatch and heartbeat (P4). 25. Thirty minutes of mixed questions on the PC.
+22. Queue schema 2 and job files (S2-G11), each case red first:
+    - a kill between two writes leaves no half job and no orphan file;
+    - worker off, or heartbeat older than 60 s: `unavailable` with its reason, no row and no file;
+    - the same question while a job is `queued`, `claimed` or `done`, also from several callers at once: one job, one `in.arrow`;
+    - a `job_id` that is not a canonical UUID4: 422;
+    - the API process never runs a diagnostic itself (`retrospective` stays out of its `sys.modules`);
+    - each new `job_blobs/<job_id>/` has mode `2770` (POSIX only; skipped on Windows, runs in CI);
+    - the way back of "Blast Radius": a schema 1 queue starts after the rename.
+23. The five diagnostics against their references.
+24. Worker dispatch and heartbeat (P4).
+25. Thirty minutes of mixed questions and diagnostic jobs on the PC: 0 restarts of `mysite-api`, largest heartbeat gap under 60 s. Written down: the highest memory of `mysite-api` with `polars` and `river` loaded, that of `mysite-research-worker` with its libraries loaded, both before and after, and the lowest free memory of the PC. If free memory falls below 500 MB at any moment, the step fails and the owner decides.
 
 ## Public Contracts
 
@@ -126,7 +148,7 @@ As in Step 1's plan: gates green on the exact head in CI, tests seen failing fir
 
 - S2-G1 to S2-G14, AC-MF-15 and AC-MF-16 pass in the PR named above.
 - Canary: largest difference exactly 0.0 for every feature operation and every cross-section operation.
-- No strategy return on real prices is shown or computed (D-52).
+- No strategy return on real prices is shown or computed (D-52): `test_no_strategy_returns`, step 8.
 
 ## Verification Evidence
 
@@ -158,6 +180,21 @@ None before the build. Before Step 11: P7.
 
 - One branch per PR from the newest `main`: `claude/step2-pr<n>-<slug>`.
 - Read S2 again before each PR, with its addenda and "Audit fixes"; the code moves.
+
+## Repairs r1 (builder, 27-12-26)
+
+Plan check r1 by agy on `00f4de6d`: CONDITIONAL, four findings (`step-2-plan-review-r1_27-12-26.md`). Each was checked against the code and the spec; all four are right and taken over.
+
+| Finding | Repair |
+|---|---|
+| 1 `2h` | F10, new P10, steps 3 and 13 |
+| 2a maintenance and point cap | PR 4 needs Step 1 PR 2; P9; step 21 |
+| 2b Polars threads | step 7 |
+| 2c jobs | step 22 |
+| 2d D-52 | step 8, acceptance criteria |
+| 3 disk, memory, way back | Blast Radius, steps 22 and 25. The limit of 500 MB free memory is the builder's choice |
+| 4a open readers | F2, step 2. Three other DuckDB calls that also give an open reader are refused too |
+| 4b empty Arrow answer | step 2 |
 
 ## Validate Contract (D-53)
 
