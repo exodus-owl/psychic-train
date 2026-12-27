@@ -97,4 +97,5 @@ def test_existing_dataset_rows_are_literally_unchanged():
         "direction_option_marks",
         # Pin move (Step 1 PR 2, 26-12-26): the research store, off by default.
         "lake_ohlcv_mirror", "lake_snapshot_archive", "lake_hl_universe", "lake_perp_mirror", "lake_maintenance",
+        "lake_archive_ingest", "lake_hl_funding_backfill",  # Step 1 PR 5
     }

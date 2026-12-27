@@ -24,9 +24,11 @@ US = pd.Timedelta("1us")
 CUTOFF = 1000                                           # every base row belongs to a run up to this one
 N = 200
 FIRST_LIVE = D0 + pd.Timedelta(hours=120)
-BARS = [f"ohlcv:hyperliquid-perp:{c}:1h:close" for c in ("BTC", "ETH", "SOL")]
+BARS = [*(f"ohlcv:hyperliquid-perp:{c}:1h:close" for c in ("BTC", "ETH", "SOL")),
+        "ohlcv:hyperliquid-perp-all:BTC:1h:close", "funding:hyperliquid-perp-all:BTC:1h:rate"]
 EVENTS = ["funding:binance:BTC:-:rate"]
-SNAPS = [f"stablecoins:defillama:{c}:1d:circulating_usd" for c in ("all", "usdt", "usdc")]
+SNAPS = [*(f"stablecoins:defillama:{c}:1d:circulating_usd" for c in ("all", "usdt", "usdc")),
+         "perp:hyperliquid-ctx:BTC:1h:premium"]
 FRED = [f"macro:fred:{c}:-:value" for c in ("WALCL", "RRPONTSYD", "DTWEXBGS")]
 CLASS_OF = {**{s: "raw_exchange" for s in BARS + EVENTS}, **{s: "immutable_snapshot" for s in SNAPS},
             **{s: "bitemporal_alfred" for s in FRED}}

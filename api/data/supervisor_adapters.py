@@ -1767,6 +1767,18 @@ def _lake_job(name: str) -> Callable[[JobContext], DatasetRunResult]:
     return run
 
 
+def run_lake_archive_ingest(ctx: JobContext) -> DatasetRunResult:
+    from api.data import lake_archive_ingest
+
+    return lake_archive_ingest.run(ctx)
+
+
+def run_lake_hl_funding_backfill(ctx: JobContext) -> DatasetRunResult:
+    from api.data import hl_funding_backfill_adapter
+
+    return _hl_archive_result(hl_funding_backfill_adapter.run(ctx.now_utc))
+
+
 def build_default_handlers() -> dict[str, Callable[[JobContext], DatasetRunResult]]:
     """Return handlers for every `DatasetSpec` in `api.data.dataset_registry.REGISTRY`."""
     return {
@@ -1795,4 +1807,6 @@ def build_default_handlers() -> dict[str, Callable[[JobContext], DatasetRunResul
         "lake_hl_universe": _lake_job("lake_hl_universe"),
         "lake_perp_mirror": _lake_job("mirror_perp"),
         "lake_maintenance": _lake_job("maintenance"),
+        "lake_archive_ingest": run_lake_archive_ingest,
+        "lake_hl_funding_backfill": run_lake_hl_funding_backfill,
     }

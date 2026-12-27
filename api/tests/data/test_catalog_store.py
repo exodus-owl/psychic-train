@@ -233,6 +233,13 @@ def test_500_series_are_one_run_and_one_snapshot(lake):
         assert con.execute("SELECT count(*) FROM lake.series_registry").fetchall() == [(501,)]
 
 
+def test_a_question_larger_than_its_memory_spills_to_disk(lake):
+    put(rows("ohlcv:x:A:1h:close", [1.0]))
+    with cs.reader(memory_limit="30MB") as con:
+        con.execute("CREATE TEMP TABLE big AS SELECT i, hash(i)::VARCHAR || hash(i + 1)::VARCHAR AS s FROM range(1500000) t(i)")
+        assert con.execute("SELECT count(*) FROM (SELECT * FROM big ORDER BY s)").fetchall() == [(1500000,)]
+
+
 def test_a_failed_run_leaves_nothing(lake, monkeypatch):
     put(rows(CLOSE, [1.0]))
     with monkeypatch.context() as m:

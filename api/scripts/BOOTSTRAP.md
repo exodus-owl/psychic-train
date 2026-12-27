@@ -281,4 +281,10 @@ The lake lives in `<SCREENER_DATA_ROOT>/lake/`. Running code never downloads any
 uv run --project api python -m api.scripts.install_duckdb_extensions
 ```
 
-It prints three lines (`ducklake`, `parquet`, `sqlite_scanner`) and exits 0. Without them the lake reports `duckdb_extension_missing`, and `test_catalog_store.py` and `test_causal_canary.py` fail; they never skip. To test without touching your own profile, set `USERPROFILE` (Windows) or `HOME` (Linux) to an empty folder for both commands.
+Three jobs fill it with history (each off until its switch in `system_toggles.json` is on):
+
+- `lake_archive_ingest` stores the Hyperliquid archives (candles, funding, hourly contexts). It looks for new files every 15 minutes; the first load takes about 7 minutes. Its progress is in `lake/archive_ingest.json`. If the catalog is ever restored from a backup, delete that file: everything is read again and nothing is stored twice.
+- `lake_hl_funding_backfill` fetches the full funding history since May 2023, between 00:30 and 07:30, in about 8 nights.
+- `uv run --project api python -m api.scripts.lake_backfill_ohlcv` (by hand, once) stores up to 5,000 older bars per coin and timeframe of the Screener and Pairs lists. Turn the `lake_*` jobs off while it runs. It can be stopped and started again.
+
+The install command prints three lines (`ducklake`, `parquet`, `sqlite_scanner`) and exits 0. Without them the lake reports `duckdb_extension_missing`, and `test_catalog_store.py` and `test_causal_canary.py` fail; they never skip. To test without touching your own profile, set `USERPROFILE` (Windows) or `HOME` (Linux) to an empty folder for both commands.

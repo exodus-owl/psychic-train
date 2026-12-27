@@ -41,6 +41,7 @@ def test_redirected_cache_root_is_not_a_split(monkeypatch, tmp_path):
     ("api.scripts.backfill_oi_archive", ["--dry-run"]),
     ("api.scripts.refresh_attention", ["--dry-run"]),
     ("api.scripts.propose_list_change", ["--initial", "youtube"]),
+    ("api.scripts.lake_backfill_ohlcv", ["--dry-run"]),
 ])
 def test_hand_run_writer_scripts_refuse_a_split(default_cache_root, monkeypatch, tmp_path, module, argv):
     import importlib
