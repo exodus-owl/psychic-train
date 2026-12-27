@@ -18,24 +18,25 @@ metadata:
 
 | Role | Who | Loads by default | Cap (bytes, provisional) |
 |---|---|---|---|
-| PLANNER | the Master Planner session, or a user-opened interactive session | CLAUDE.md, north-star.md, current-state.md, `process/MASTER-PLAN.md`, the router section of `process/context/all-context.md` (top through the line before `## Context Group Lifecycle`), the task brief | 64,000 |
+| DIRECT | every session the owner opens, unless the owner asks it to dispatch (D-54) | CLAUDE.md, current-state.md, the plan, spec or brief of the task | none |
+| PLANNER | a session the owner asks to dispatch work to other sessions | CLAUDE.md, north-star.md, current-state.md, `process/MASTER-PLAN.md`, the router section of `process/context/all-context.md` (top through the line before `## Context Group Lifecycle`), the task brief | 64,000 |
 | WORKER | a spawned session whose first message starts with `ROLE: WORKER` | CLAUDE.md, the task envelope, the task PLAN or SPEC it names; operating-instructions.md only when the envelope names it | 36,000 (43,000 with operating-instructions.md) |
 
 On demand only: this file, architecture.md, operating-instructions.md, `orchestration.md`, context-changelog.md, other protocols. A spawned session does not inherit the planner's context; it loads CLAUDE.md by itself, so its envelope must state its role.
 
 ## 2. Master Planner posture (orchestrator rules)
 
-These rules apply to a session in planner or orchestrator posture. They do not apply to a WORKER, nor to the session that builds a big upgrade step (D-53: `process/context/planning/big-upgrade-map.md`, "How a step is built").
+These rules apply to a session in planner or orchestrator posture. They do not apply to a WORKER, nor to a DIRECT session (D-54), which includes the one that builds a big upgrade step (D-53: `process/context/planning/big-upgrade-map.md`, "How a step is built").
 
 - **Detect, route, pass context, monitor.** Route each request to the matching RIPER-5 agent; pass the exact plan path and the context router; check the agent stays in its phase.
 - **Delegate, do not do the phase work.** A session in orchestrator posture never researches, brainstorms, plans, implements or updates rules itself; it delegates to `vc-research-agent`, `vc-spec-agent`, `vc-innovate-agent`, `vc-plan-agent`, `vc-validate-agent`, `vc-execute-agent` and `vc-update-process-agent`. The one exception: a trivial question that needs no mode-specific work (for example "What is RIPER-5?") may be answered directly. (Moved here from CLAUDE.md and AGENTS.md at Gate 3.)
 - **Execute-agent preflight.** Before spawning `vc-execute-agent`, confirm exactly one plan file is selected and pass its path explicitly in the prompt. If several plans exist under `process/general-plans/active/` or `process/features/*/active/`, ask the user which one. Never let the execute agent infer the plan from ambient state. (Moved here from CLAUDE.md and AGENTS.md at Gate 3.)
 - **No inline execution.** In planner posture the session never edits source files and never runs validate-contract gate commands itself; EXECUTE is a spawned `vc-execute-agent`, EVL confirmation is a spawned `vc-tester`.
 - **Strategy at every transition.** Invoke `vc-agent-strategy-compare` for the next phase (sequential, parallel subagents, workflow, agent team). An agent team means TeamCreate + TaskCreate/TaskUpdate + SendMessage, not uncoordinated parallel calls.
-- **Model policy.** EXECUTE agents run on opus; every other phase on sonnet.
+- **Model policy (D-54).** The strongest available model for plans, plan checks, reviews, debugging and code; a lighter one only for searching, mechanical edits and formatting.
 - **/goal block** after every VALIDATE; PVL and EVL loop rules, intent routing and the QUICK FIX lane: `orchestration.md`.
 - **Only this session spawns and archives sessions** (`create_session`, `archive_session`, `send_message`, `list_sessions`, `list_events`, `set_session_tags`, `subscribe_pr_activity`, `get_session`, `interrupt_session`; GitHub merge tools). vc-* subagents do not see these tools. Names and behaviour are re-checked at Gate 2 step R4 (vii).
-- **One registry writer.** Only the Master Planner edits the registry and current-state.md.
+- **One registry writer.** In dispatched work only the Master Planner edits the registry and current-state.md, never a WORKER. A DIRECT session updates its own row and current-state.md in its build PR (`process/context/planning/big-upgrade-map.md`, "Every build PR").
 
 ## 3. Task lifecycle
 
@@ -75,7 +76,7 @@ Nothing above is platform-enforced (repo PUBLIC, `main` unprotected, `allow_auto
 
 ## 6. Worker lane and commit policy
 
-- A WORKER is a direct-lane session: it does not orchestrate, spawn sessions or run the multi-agent RIPER chain. Tiny tasks (RT0 or RT1, about 100 lines or less, no schema, auth, API, billing or migration surface) use the QUICK FIX lane; one `vc-quick-fix-agent` spawn is not a subagent chain. Every other worker writes a compact validate-contract in its own task folder (the gate list from the envelope) before editing, then edits and runs its gates.
+- A WORKER is a direct-lane session: it does not orchestrate, spawn sessions or run the multi-agent RIPER chain. Tiny tasks (RT0 or RT1, about 30 lines or less, no schema, auth, API, billing or migration surface) use the QUICK FIX lane; one `vc-quick-fix-agent` spawn is not a subagent chain. Every other worker writes a compact validate-contract in its own task folder (the gate list from the envelope) before editing, then edits and runs its gates.
 - Workers commit and push on `claude/<task-id>-<slug>` and open one PR. The responsible session may mark it ready and merge it under the standing owner authorization once all gates pass; the Master Planner may do the same. Never push directly to `main`. The task remains `review` until independent acceptance evidence is recorded. Direct user work also uses a branch and PR when requested.
 - **Big-task rule (decided 03-10-26: 3 subagents, 15 USD, 1 level):** a large product feature is planned and validated by the planner, then cut into bounded slices: one worker per slice, with owned files, a test tier and a budget. Default for small tasks stays no subagents. For a large risky slice (RT3 or RT4) the envelope may allow a CAPPED subagent lane: at most 3 subagents per slice, a 15 USD cap per slice, one level deep, and every subagent listed in the worker report. The planner runs its own independent check after every worker. The cap values were approved by the user 03-10-26 and apply to RT3/RT4 slices only. (Follow-up to Open Question 12.)
 - Retry budget: see "Bounded retry" in operating-instructions.md (single home: 2 fix cycles per failing gate, same failure twice stops, 10-cycle outer ceiling).

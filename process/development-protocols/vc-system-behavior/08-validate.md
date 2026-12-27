@@ -20,9 +20,9 @@ The VALIDATE phase turns a written plan into an executable contract. It runs a l
 
 ## Agent and Tools
 
-**Agent:** `vc-validate-agent` (sonnet)
+**Agent:** `vc-validate-agent` (strongest model, D-54)
 
-VALIDATE is planning/analysis work, not source-code execution, so it runs on sonnet. Only phases that carry out real code or build execution (EXECUTE) run on opus. See the model-selection policy in `.claude/skills/vc-agent-strategy-compare/SKILL.md` §Model Selection Policy.
+VALIDATE decides whether a plan is right, so it runs on the strongest available model (D-54). See the model-selection policy in `.claude/skills/vc-agent-strategy-compare/SKILL.md` §Model Selection Policy.
 
 **Tools:** Read, Grep, Glob, Bash, Write (only inside `process/`) — no source code modifications
 
@@ -288,7 +288,7 @@ The recommended option is derived from the V3 net gate: PASS → Accept/advance;
 4. **Request plan changes → loop back to PLAN** → BLOCKED, return to PLAN (recommended on BLOCKED).
 5. **Re-run specific agents** → re-run those agents only, then re-present this gate (max 3 re-runs per session before escalating to BLOCKED).
 
-This gate is bidirectional: options 1–2 advance, options 3–4 loop back (re-VALIDATE or back-to-PLAN). Under `/goal`, the recommended option auto-proceeds (see V5).
+This gate is bidirectional: options 1–2 advance, options 3–4 loop back (re-VALIDATE or back-to-PLAN). Under `/goal`, the recommended option auto-proceeds (see V5), except option 2: only the owner accepts concerns, each by name (D-54).
 
 ---
 
@@ -309,9 +309,9 @@ The agent self-decides:
 
 ### 10-Cycle Cap
 
-10 CONDITIONAL cycles maximum. After 10 cycles without reaching PASS: accept remaining CONCERNs as known-gaps (write a backlog note for each), write the validate-contract with CONDITIONAL status listing all accepted CONCERNs, and proceed to EXECUTE.
+10 CONDITIONAL cycles maximum. After 10 cycles without reaching PASS: write the validate-contract with CONDITIONAL status listing every open CONCERN and stop. EXECUTE opens only when the owner accepts each one by name (D-54).
 
-Record in phase report: `Inner PVL CONDITIONAL cap reached at 10 cycles — [N] concerns accepted.`
+Record in phase report: `Inner PVL CONDITIONAL cap reached at 10 cycles — [N] concerns open, waiting for the owner.`
 
 ### BLOCKED Gap Class Rule (under /goal inner loop)
 
@@ -357,7 +357,7 @@ All of these must be present:
 - `Dimension findings:` 4 rows — infra/setup-fit | test-coverage | breaking-changes | security-surface — with status per dimension
 - `Open gaps:` list of CONCERNs/FAILs from V3 net gate (empty list if PASS)
 - `What This Coverage Does NOT Prove:` prose section — required even when PASS; enumerates what each test gate does NOT cover. **Hard E2E rule:** if any developed behavior lands in this section (i.e. it is left without a planned automated gate where automation was possible), the contract cannot be PASS — it is at most CONDITIONAL, and a test-building backlog stub must be created for that behavior. Only a developed surface with genuinely no automatable surface (rare, justified Known-Gap) may remain PASS while listing items here.
-- `Accepted by:` user name/date OR `session (autonomous, /goal execution)` with a structured concern list
+- `Accepted by:` user name/date with each accepted concern by name; `session (autonomous, /goal execution)` only for a PASS (D-54)
 
 ### NEEDS_CONTEXT Sub-Case
 

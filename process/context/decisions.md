@@ -60,6 +60,7 @@ Abbreviations for sources: **RECOVERY** = `process/general-plans/completed/maste
 | D-50 | What may be removed, and how | 22-12-26 | active (amendments take effect with Step C phase C4) |
 | D-51 | Pages that answer first, and checks that run | 23-12-26 | active |
 | D-53 | One session builds a big upgrade step; fresh sessions check it | 24-12-26 | active |
+| D-54 | Every session the owner opens works directly; strong models check; gates open on solved findings | 26-12-26 | active |
 
 D-32 and D-33 were each given out twice. Next to D-2, "D-32" means the BTC markers (1) and "D-33" the Perp exception (2); in collector and proxy documents they mean the other one.
 
@@ -385,6 +386,13 @@ D-32 and D-33 were each given out twice. Next to D-2, "D-32" means the BTC marke
 - **Alternatives:** the seven-agent RIPER chain per step (rejected: about 59,000 tokens of agent prompts per round, and more handovers); one session without independent checks (rejected: quality).
 - **Consequences:** the delegation, spawning and strategy-comparison rules do not bind the builder of a step; phases, approvals, merge gates and the model policy are unchanged. Other work keeps the existing rules. Full rule: `process/context/planning/big-upgrade-map.md`, "How a step is built".
 - **Status:** active.
+
+### D-54 Every session the owner opens works directly; strong models check; gates open on solved findings
+- **Decision:** (1) A session the owner opens does the work itself (role DIRECT). The planner posture applies only when the owner asks a session to dispatch work to others. (2) The strongest available model makes plans, checks them, reviews, debugs and writes code; a lighter one only searches, edits mechanically and formats. (3) A build starts on `Gate: PASS`, or when the owner accepts each open finding by name; a number of fix rounds no longer opens it. (4) A quick fix is at most about 30 changed lines of code and always runs the tests of the changed part. (5) A DIRECT session loads the instruction file, current-state.md and its plan; the 64,000-byte set is for a PLANNER. (6) No `[MODE:]` label on every answer and no skill search for every request.
+- **Date:** 26-12-26. **Reason:** the owner asked which rules hold quality back. The rules contradicted D-53, asked for a lighter model where a mistake costs most, and could open the build with findings still unsolved.
+- **Alternatives:** keep both sets of rules side by side (rejected: each session had to work out which one counts); wait for Step C, which rewrites these files anyway (rejected: every step until then would be built under the old rules).
+- **Consequences:** widens D-53 from big upgrade steps to all work, and D-10 to every role. Amends D-8 with the DIRECT set. D-12's ceilings stay. Approvals, merge gates, protected `main`, the live checkout and the ban on live provider calls are unchanged. Stronger models use more of the owner's plan limit. Older text elsewhere that says otherwise yields to this decision.
+- **Status:** active with the merge of its PR, after the owner's diff check.
 
 ### D-51 Pages that answer first, and checks that run (APPROVED 23-12-26 by the owner; specified in `step-Q-ui-craft-and-verification-spec.md` r3.1)
 

@@ -15,7 +15,7 @@ When the orchestrator passes `Work context`, `Feature`, or one exact target (fil
 
 The QUICK FIX lane is correct ONLY when ALL of these hold:
 
-- The change is small and bounded — roughly under ~100 lines and confined to a single feature area.
+- The change is small and bounded — roughly under ~30 changed lines of code (tests not counted) and confined to a single feature area.
 - No schema, auth, API contract, billing/credits, or data-migration surface is touched.
 - No new dependency, agent, runtime surface, or public contract is introduced.
 - The fix target is already known (orchestrator stated `path:line — [what] to [why]`).
