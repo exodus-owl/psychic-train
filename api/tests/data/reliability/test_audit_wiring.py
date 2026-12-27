@@ -85,7 +85,7 @@ def test_liqtide_malformed_latest_is_never_archived(isolated_cache, monkeypatch)
 
 def test_onchain_refused_batch_is_not_merged(isolated_cache, monkeypatch):
     monkeypatch.setattr(snapshot_chain_growth.cache, "merge_onchain_series", _never)
-    s = snapshot_chain_growth._merge("l2beat", "base", "uops", [("2026-11-18", 10.0), ("2026-11-19", -3.0)],
+    s = snapshot_chain_growth.merge_series("l2beat", "base", "uops", [("2026-11-18", 10.0), ("2026-11-19", -3.0)],
                                      "2026-11-20", "2026-11-20T06:00:00Z", 14)
     assert not s.ok and s.reason == "audit:contract"
 

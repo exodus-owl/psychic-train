@@ -22,6 +22,8 @@ AUDITED: dict[str, tuple[str, str]] = {
     "defillama_stablecoins": ("data/defillama_adapter.py", "defillama_stablecoins"),
     "liqtide": ("data/liqtide_adapter.py", "liqtide"),
     "onchain_growth": ("scripts/snapshot_chain_growth.py", "onchain_growth"),
+    # Writes through merge_series, the audited write site of the other chains.
+    "onchain_bnb": ("scripts/snapshot_chain_growth.py", "onchain_growth"),
 }
 # The other equity and LiqTide write sites of the coverage table.
 EXTRA_AUDIT_SITES: tuple[tuple[str, str], ...] = (

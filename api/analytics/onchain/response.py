@@ -199,7 +199,7 @@ def build_growth_response(
                 as_of=chain_last_day,
                 fetched_at=last_as_of,
                 reason="stale-data" if chain_status == "stale" else None,
-                dataset_id="onchain_growth",
+                dataset_id=provider.dataset_id,
             ),
         )
         entries.append((chain, post, item))

@@ -623,6 +623,23 @@ DEFAULT_SPECS: tuple[DatasetSpec, ...] = (
         serves_sections=("/onchain",),
         series_classes=(("active_addresses", "flow_volume"), ("transactions", "flow_volume")),
     ),
+    # On its own: one day takes about a minute and 300 MB, which must not hold up the other chains.
+    DatasetSpec(
+        dataset_id="onchain_bnb",
+        domain="onchain",
+        provider="aws_open_data",
+        recovery_mode="forward_only",
+        calendar_profile="daily_utc_window",
+        freshness_ttl_seconds=21600,
+        stale_after_seconds=259200,
+        proactive_lead_seconds=600,
+        priority=3,
+        handler_id="onchain_bnb",
+        display_name="BNB Chain Activity (counted from AWS raw data)",
+        report_group="On-Chain Activity",
+        serves_sections=("/onchain",),
+        series_classes=(("active_addresses", "flow_volume"), ("transactions", "flow_volume")),
+    ),
     DatasetSpec(
         dataset_id="perp_positioning",
         domain="perp",
