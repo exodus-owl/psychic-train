@@ -146,12 +146,9 @@ class Source:
         return self._listed
 
     def whole_months(self) -> list[str]:
-        """The months of which every file is there. Files come one or two days late, so the last day decides."""
-        months = self.months()
-        if self.part.kind != "open_interest_coin":
-            return sorted(months)
-        newest = max(months, default="")
-        return [m for m in sorted(months) if m < newest or _file_day(months[m][-1]) == _month(m)[1] - DAY]
+        """The months of which every hour is there. The last hour of open interest ends in a file of the next month."""
+        months = sorted(self.months())
+        return months[:-1] if self.part.kind == "open_interest_coin" else months
 
     def _day(self, file: tuple[str, str]) -> pd.Series:
         lines = self.client.lines(*file)

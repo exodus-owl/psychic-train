@@ -230,6 +230,15 @@ def test_a_month_whose_last_file_is_not_there_yet_is_not_finished(world):
     assert not table(OI).duplicated(["event_ts_utc"]).any()
 
 
+def test_a_first_run_before_the_first_file_of_the_new_month_loses_no_hour(world):
+    world.run("2027-01-02T12:05:30Z")                                       # the newest metrics file is that of 31 December
+    df = table(OI)
+    assert df["event_ts_utc"].tolist() == hours(OI_BEGIN, "2027-01-02T12:00:00Z")
+    assert df.set_index("event_ts_utc")["value"]["2026-12-31T23:00:00Z"] == n("2027-01-01T00:00:00Z")
+    world.run("2027-01-03T12:05:30Z")                                       # now that month is read from its files
+    assert table(OI)["event_ts_utc"].tolist() == hours(OI_BEGIN, "2027-01-03T12:00:00Z")
+
+
 @pytest.mark.parametrize("kind, spoil", [
     ("bars", lambda t: [ms(t), "1", "9", "1", str(n(t) * 1.002), "50", 0, "7", 3, "20", "0", "0"]),     # 0.2 % away
     ("bars", lambda t: [ms(t), "1", "9", "1", str(n(t)), "20", 0, "7", 3, "50", "0", "0"]),             # two columns swapped
