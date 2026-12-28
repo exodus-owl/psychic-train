@@ -1802,6 +1802,12 @@ def run_lake_xv_binance_usdm(ctx: JobContext) -> DatasetRunResult:
     return binance_usdm_xv_adapter.run(ctx)
 
 
+def run_lake_xv_binance_hourly(ctx: JobContext) -> DatasetRunResult:
+    from api.data import binance_hourly_adapter
+
+    return binance_hourly_adapter.run(ctx)
+
+
 def build_default_handlers() -> dict[str, Callable[[JobContext], DatasetRunResult]]:
     """Return handlers for every `DatasetSpec` in `api.data.dataset_registry.REGISTRY`."""
     return {
@@ -1835,4 +1841,5 @@ def build_default_handlers() -> dict[str, Callable[[JobContext], DatasetRunResul
         "lake_archive_ingest": run_lake_archive_ingest,
         "lake_hl_funding_backfill": run_lake_hl_funding_backfill,
         "lake_xv_binance_usdm": run_lake_xv_binance_usdm,
+        "lake_xv_binance_hourly": run_lake_xv_binance_hourly,
     }

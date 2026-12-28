@@ -7,9 +7,11 @@ from __future__ import annotations
 import logging
 import sqlite3
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import httpx
 
+from api.data import dataset_registry
 from api.data.supervisor_store import SupervisorStore
 from api.data.telegram_notifier import TelegramNotifier, is_quiet_hours_brussels
 
@@ -159,6 +161,22 @@ def test_daily_brussels_morning_digest_dst_safe_and_once_per_day(isolated_cache)
     later = notifier.maybe_send_daily_digest(now_utc=datetime(2026, 7, 15, 18, 0, tzinfo=timezone.utc))
     assert later["sent"] is False and later["reason"] == "already_sent_today"
     assert store.get_heartbeat("freshness-supervisor")["last_digest_date_brussels"] == "2026-07-15"
+
+
+def test_systems_switched_off_for_the_same_reason_share_a_line(isolated_cache, monkeypatch):
+    def off(name, reason, *sections):
+        return SimpleNamespace(enabled=False, reason=reason, display_name=name, serves_sections=sections)
+
+    systems = {"a": off("A", "not started yet", "P1"), "b": off("B", "costs too much", "P1"), "c": off("C", "not started yet", "P1"),
+               "d": off("D", "not started yet", "P2"), "e": off("E", f"left {TOKEN} behind", "P1")}
+    monkeypatch.setattr(dataset_registry, "resolve_system_states", lambda: systems)
+    sent: list[str] = []
+    notifier = TelegramNotifier(SupervisorStore(), bot_token=TOKEN, chat_id=CHAT_ID)
+    monkeypatch.setattr(notifier, "send_text", lambda text: sent.append(text) or {"sent": True})
+    notifier.maybe_send_daily_digest(now_utc=datetime(2026, 7, 15, 6, 5, tzinfo=timezone.utc))
+    lines = sent[0].split("TURNED OFF BY CREATOR:\n")[1].split("\n\n")[0].splitlines()
+    assert lines[:3] == ["• A, C — not started yet [P1]", "• B — costs too much [P1]", "• D — not started yet [P2]"]
+    assert len(lines) == 4 and TOKEN not in sent[0]
 
 
 # --- narrative onboarding stuck digest line (WP5 step 46, AC-A4, OT-05) -------------------------------------------

@@ -2,7 +2,7 @@
 name: plan:step-v-v0-hourly
 description: "Step V phase V-0: hourly Binance futures bars with buying volume, open interest in coins and the premium index for BTC, ETH and SOL in the research store; six more FRED series; Hyperliquid 15-minute bars for three coins."
 date: 28-12-26
-status: Gate PASS 28-12-26; PR 1 built 28-12-26
+status: Gate PASS 28-12-26; PR 1 and PR 2 built 28-12-26, waiting for review
 metadata:
   node_type: memory
   type: plan
@@ -82,6 +82,22 @@ PR 2
 10. Registry (off), handler, pins in `test_p1a_dataset_specs.py`, `test_p1b_dataset_specs.py`, `test_hl_archive.py`, `test_lake_rollback.py`, `test_audit_coverage_guard.py`.
 11. `BOOTSTRAP.md` (keep its CRLF line endings): what it does, how long, which progress file to delete after a restore.
 12. Rehearsal in a scratch root with one coin and three months per kind: time, memory, bytes. The full 82 MB only with the owner's yes.
+
+## Outcome of PR 2 (28-12-26)
+
+Rehearsal in a scratch data root with real answers: BTC, three kinds, the files of September to November and the days since. One run of 328 s, 210 requests, 5.1 MB.
+2,849 hours in each of the eight series, no hour missing, no row twice; the files and `fapi` agreed over 20 days in all three kinds. Memory 106 to 185 MB. The lake grew 0.37 MB.
+
+| # | Built differently from the text above, or added | Why |
+|---|---|---|
+| B1 | Open interest forward uses the 5-minute values of `openInterestHist`, not its hourly rows | One rule (P2) for both sources; an hour whose end is not served yet waits for the next run |
+| B2 | An hour counts only when a value at or after its end is there. The first value of the first file (midnight) therefore gives the last hour of the day before | P2, P3 |
+| B3 | The premium of an hour is the close of its bar, so also the value at the end of the hour | Same rule as open interest |
+| B4 | The overlap check of open interest compares the hours both sides have, at least 480 of them; bars and premium must have exactly the same hours | A single missing 5-minute value would otherwise stop the kind for ever |
+| B5 | A month of open interest is finished when the first file of the next month is there, because its last hour ends in that file (review of #412). Until then its days come from the newer files and `fapi`, and the whole month is read once more later | Files come one or two days late |
+| B6 | No new month begins 5 minutes after the start of a run, the checks included; when nothing is left, the lists of files are read once a day | At most 10 minutes in the heavy-job lock |
+| B7 | Off for more than 29 days: open interest between the last stored hour and 29 days ago stays a gap | `openInterestHist` holds 30 days |
+| B8 | The daily Telegram overview puts switched-off systems with the same reason on one line | One more dataset made it longer than Telegram allows, and what fell off was the warnings at its end |
 
 ## Proof
 
