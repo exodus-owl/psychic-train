@@ -72,7 +72,7 @@ from typing import Callable, Iterator, Literal
 import ccxt
 import pandas as pd
 
-from api.data import cache, freshness
+from api.data import cache, freshness, small_tail
 from api.data.cache import Timeframe
 from api.data.reliability import audit
 
@@ -634,9 +634,16 @@ def _fetch_one(
         effective_since = since
         effective_limit = limit or DEFAULT_LIMIT
 
-    raw, failure = _fetch_with_backoff(
-        exchange, market_symbol, timeframe, effective_since, effective_limit
-    )
+    def ask(bars: int) -> tuple[list | None, Status | None]:
+        return _fetch_with_backoff(exchange, market_symbol, timeframe, effective_since, bars)
+
+    def frame(rows: list) -> pd.DataFrame:
+        return _raw_to_df(rows, source=provider)
+
+    provider, asked_at = getattr(exchange, "id", "unknown"), _now()
+    small_mode = small_tail.mode() if tail and limit is None else "off"
+    small = small_tail.ask(key, timeframe, cached, asked_at, provider, ask, frame) if small_mode == "on" else None
+    raw, failure = small if small is not None else ask(effective_limit)
 
     if failure is not None:
         # Serve cache, mark the real reason — never a silent stale-reuse
@@ -666,6 +673,8 @@ def _fetch_one(
             ),
         )
         if verdict.verdict == "quarantine":
+            if small_mode != "off":
+                small_tail.after_whole(key, timeframe, cached, fetched_at, None, asked_at, lost_rows=True)
             # With an empty cache or an explicit `since` the answer is `unavailable`: only then does `fetch_ohlcv`
             # try the fallback providers, and a backfill must not page on past a hole.
             if cached.empty or not tail:
@@ -709,6 +718,10 @@ def _fetch_one(
     stamp = _now()
     cache.write_ohlcv(key, timeframe, merged, retain_bars=retain, fetched_at=stamp)
     stored = cache.read_ohlcv(key, timeframe)
+    if small_mode != "off" and small is None:
+        small_tail.after_whole(key, timeframe, cached, fetched_at, fetched, asked_at, lost_rows=verdict.verdict == "refused_rows")
+    if small_mode == "compare":
+        small_tail.compare(key, timeframe, stored, asked_at, _now(), provider, ask, frame)
     return _result(symbol, timeframe, stored, _tail_status(stored, timeframe), stamp, audit_note or note)
 
 

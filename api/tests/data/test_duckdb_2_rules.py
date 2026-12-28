@@ -43,6 +43,7 @@ ONE_FILE = {
     ("data/pair_trading/bar_store.py", "first_bar"): 1,
     ("data/pair_trading/bar_store.py", "last_bar"): 1,
     ("data/pair_trading/bar_store.py", "write_bars"): 1,
+    ("data/small_tail.py", "read_own"): 1,
 }
 # What makes a multi-file read independent of the first file's timestamp unit.
 UNIT_SAFE = ("union_by_name", "::TIMESTAMP", "epoch(")
