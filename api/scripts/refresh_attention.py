@@ -711,6 +711,34 @@ def _resolver_save(led, pending, overlays: dict, log, day) -> None:
     onboarding_store.append_log(day, log)
 
 
+# 28-12-26: many coins share their name with something else (LIT finds the lighter, ASTER a list of meanings) or
+# have their article under a qualified title, so the strict check also tries these, in order, after the name.
+WIKI_TITLE_SUFFIXES = (" (cryptocurrency)", " (blockchain)", " (blockchain platform)")
+
+
+def _wiki_candidate_page(sym, name, taken, client, today, sleep, res, osrc):
+    """(page, page state, pageview days, pageview state) for the first candidate title that passes the strict checks
+    up to pageviews; else the plain name's answer. Stops at the first 429 ("capped")."""
+    if not name:
+        return None, "none", 0, "ok"
+    base = res._strip_parenthetical(name) if hasattr(res, "_strip_parenthetical") else name
+    first = None
+    for title in dict.fromkeys([name] + [base + sfx for sfx in WIKI_TITLE_SUFFIXES]):
+        page, st = osrc.fetch_wiki_page(title, client=client)
+        if st == "capped":
+            return None, "capped", 0, "ok"
+        if first is None:
+            first = (page, st)
+        if page is None or st != "ok":
+            continue
+        pre = res.wiki_verdict(sym, name, page, taken=taken, pageview_days=None, min_days=1)
+        if pre.reason.startswith("pageviews unavailable"):  # every check before pageviews passed
+            days, pst = osrc.fetch_pageview_days(sym, page["canonical"], client=client, today=today, sleep=sleep)
+            return page, st, days, pst
+    page, st = first
+    return page, st, 0, "ok"
+
+
 def _run_resolve_wiki(symbols, client, today, sleep) -> str:
     """T223 O4: Wikipedia title (strict checks) and the Reddit/X cashtag-only entry for unnamed ledger coins, at most
     resolver_max_coins_per_run, stopping at the first HTTP 429. Writes only the bot overlays, pending and the log."""
@@ -739,7 +767,7 @@ def _run_resolve_wiki(symbols, client, today, sleep) -> str:
         held |= _drop_overlay_entries(q_doc, q_dropped, "reddit_x", led, pending, log, day)
     taken = {res.title_key(t): s for s, t in merged.items() if t}
     todo = [cid for cid in todo if led["coins"][cid]["symbol"] not in held
-            and (led["coins"][cid]["symbol"] not in merged
+            and (not merged.get(led["coins"][cid]["symbol"])
                  or (owner_q is not None and led["coins"][cid]["symbol"] not in owner_q
                      and led["coins"][cid]["symbol"] not in q_doc["entries"]))]
     deadline = _clock() + ONBOARDING_TIME_BUDGET_S
@@ -758,12 +786,9 @@ def _run_resolve_wiki(symbols, client, today, sleep) -> str:
             if v.action == "applied":
                 _overlay_put(q_doc, sym, v.value, day)
             _record(led, pending, log, cid, "reddit_x", v, day)
-        if sym in merged:
+        if merged.get(sym):
             continue
-        page, st = osrc.fetch_wiki_page(name, client=client) if name else (None, "none")
-        days, pst = (0, "ok")
-        if page is not None and st == "ok":
-            days, pst = osrc.fetch_pageview_days(sym, page["canonical"], client=client, today=today, sleep=sleep)
+        page, st, days, pst = _wiki_candidate_page(sym, name, taken, client, today, sleep, res, osrc)
         if "capped" in (st, pst):
             stopped = True
             _record(led, pending, log, cid, "wikipedia",

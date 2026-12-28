@@ -104,7 +104,7 @@ def _merge_titles(merged: dict, entries, used: set[str]) -> list[tuple[str, str]
         if not (isinstance(sym, str) and tk.SYMBOL_RE.fullmatch(sym)) or not isinstance(title, str) or not (
                 0 < len(title) <= 200 and title.isprintable()) or set(raw) - {"title", "source", "resolved_at"}:
             dropped.append((str(sym)[:24], "invalid entry"))
-        elif sym in merged:
+        elif merged.get(sym) is not None:
             dropped.append((sym, "owner entry wins"))
         elif title_key(title) in used:
             dropped.append((sym, "title already used"))
@@ -116,7 +116,9 @@ def _merge_titles(merged: dict, entries, used: set[str]) -> list[tuple[str, str]
 
 def merge_wiki(owner: dict, overlay, approved=None) -> tuple[dict, list[tuple[str, str]]]:
     """Owner symbol -> title map, then the PC-local approved titles, then valid overlay titles, each only for
-    symbols not already mapped; a title used by another symbol is dropped. The dropped list names overlay entries
+    symbols not already mapped to a title; a title used by another symbol is dropped. An owner `null` ("no article
+    known") may be filled by a title that passed the strict checks (28-12-26: 15 universe coins sat on `null` and
+    the resolver never looked again). The dropped list names overlay entries
     only. `approved` defaults to the approved-choices file. Never raises."""
     merged = dict(owner) if isinstance(owner, dict) else {}
     used = {title_key(t) for t in merged.values() if t}
