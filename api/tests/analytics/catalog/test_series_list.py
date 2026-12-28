@@ -159,6 +159,23 @@ def test_the_chosen_series_of_a_chain_gets_its_comparison(ask, monkeypatch):
     assert got["default_scale"] == "zscore" and got["first_event_ms"] == ms("2026-10-01") + 179 * 86_400_000
 
 
+@pytest.mark.parametrize("series_id, said", [
+    ("ohlcv:binance-usdm:BTCUSDT:1d:open", ("BTCUSDT open, 1d bars (binance usdm)", "USDT", "log")),
+    ("ohlcv:binance-usdm:BTCUSDT:1d:high", ("BTCUSDT high, 1d bars (binance usdm)", "USDT", "log")),
+    ("ohlcv:binance-usdm:BTCUSDT:1d:low", ("BTCUSDT low, 1d bars (binance usdm)", "USDT", "log")),
+    ("ohlcv:binance-usdm:BTCUSDT:1d:close", ("BTCUSDT close, 1d bars (binance usdm)", "USDT", "log")),
+    ("ohlcv:binance-usdm:BTCUSDT:1d:volume", ("BTCUSDT volume, 1d bars (binance usdm)", "base units", "linear")),
+    ("ohlcv:binance-usdm:BTCUSDT:1d:taker_buy_volume", ("BTCUSDT taker buy volume, 1d bars (binance usdm)", "base units", "linear")),
+    ("ohlcv:binance-usdm:BTCUSDT:1d:volume_quote", ("BTCUSDT volume quote, 1d bars (binance usdm)", "USDT", "linear")),
+    ("stablecoins:defillama:all:1d:circulating_usd", ("Stablecoins in circulation, all together (DefiLlama)", "USD", "linear")),
+    ("stablecoins:defillama:usdt:1d:circulating_usd", ("USDT in circulation (DefiLlama)", "USD", "linear")),
+    ("perp:hyperliquid-ctx:BTC:1h:premium", ("BTC premium (hyperliquid ctx)", "fraction", "linear")),
+    ("perp:hyperliquid-ctx:BTC:1h:funding_pred", ("BTC funding pred (hyperliquid ctx)", "fraction", "linear")),
+])
+def test_every_field_says_its_own_unit(series_id, said):
+    assert sources.describe(registry.parse_series_id(series_id)) == said
+
+
 def test_the_ranked_factors_are_those_of_the_page():
     days = pd.date_range("2010-07-18", periods=30).strftime("%Y-%m-%d")
     engine = htf_evidence.EvidenceEngine(HtfDataset({"price": HtfSeries("p", "1", "USD", {d: 1.0 for d in days})}))

@@ -63,8 +63,9 @@ def describe(parts: dict[str, str]) -> tuple[str, str, str]:
     family, source, item, interval, field = (parts[k] for k in ("family", "source_id", "instrument", "interval", "field"))
     if family in ("ohlcv", "pt_bars"):
         money = "USD" if family == "pt_bars" or source.startswith("hyperliquid") or source == "bitfinex-spot" else "USDT"
-        what = ("volume", "base units", "linear") if field == "volume" else (field, money, "log")
-        return f"{item} {what[0]}, {interval} bars ({_words(source)})", what[1], what[2]
+        unit, scale = {"volume": ("base units", "linear"), "taker_buy_volume": ("base units", "linear"),
+                       "volume_quote": (money, "linear")}.get(field, (money, "log"))
+        return f"{item} {_words(field)}, {interval} bars ({_words(source)})", unit, scale
     if family == "macro":
         return f"FRED {item}", _FRED_UNITS.get(item, "as published by FRED"), "linear"
     if family == "regime" and item in components.SPEC_BY_ID:
@@ -73,7 +74,8 @@ def describe(parts: dict[str, str]) -> tuple[str, str, str]:
     if family == "flows":
         return "US spot Bitcoin ETFs, net flow a day (Farside)", "USD millions", "linear"
     if family == "stablecoins":
-        return "Stablecoins in circulation, all together (DefiLlama)", "USD", "linear"
+        name = "Stablecoins in circulation, all together" if item == "all" else f"{item.upper()} in circulation"
+        return f"{name} (DefiLlama)", "USD", "linear"
     if family == "onchain":
         return f"{item} {_words(field)} a day ({source})", "transactions" if field == "transactions" else "addresses", "log"
     if family == "onchain_cmp":
@@ -83,7 +85,8 @@ def describe(parts: dict[str, str]) -> tuple[str, str, str]:
         return f"{item} funding rate{every} ({_words(source)})", "fraction", "linear"
     if family == "perp":
         unit, scale = {"oracle_px": ("USD", "log"), "mark_px": ("USD", "log"), "impact_spread_bps": ("bps", "bps"),
-                       "open_interest_usd": ("USD", "linear")}.get(field, ("number", "linear"))
+                       "open_interest_usd": ("USD", "linear"), "premium": ("fraction", "linear"),
+                       "funding_pred": ("fraction", "linear")}.get(field, ("number", "linear"))
         return f"{item} {_words(field)} ({_words(source)})", unit, scale
     if family == "htf":
         if field.endswith("_rank"):
