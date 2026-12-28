@@ -373,7 +373,11 @@ test.describe("/pair-trading Screen (Phase 03)", () => {
       await expect(page.getByTestId("pt-cm-beta-TRX")).toContainText(trx.beta!.toFixed(2));
       await expect(page.getByTestId("pt-btc-vol")).toHaveText(
         `BTC vol 7d ${vol(f.co_movement.btc_vol["7d"]!)}/day · 90d ${vol(f.co_movement.btc_vol["90d"]!)}/day`);
+      await expect(page.getByTestId("pt-cm-not-drawn")).toContainText("not enough history");
+      await page.getByTestId("pt-screen-details").locator("summary").click();
+      await expect(page.getByTestId("pt-cm-not-drawn-ADA")).toBeVisible();
       await expect(page.getByTestId("pt-cm-not-drawn-ADA")).toContainText("not enough history");
+      await page.getByTestId("pt-screen-details").locator("summary").click();
       await page.getByTestId("pt-sort-corr").click();
       const order = await page.getByTestId(/^pt-coin-row-/).evaluateAll((rows) => rows.map((r) =>
         (r as HTMLElement).dataset.testid!.replace("pt-coin-row-", "")));
@@ -646,4 +650,78 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
     await page.mouse.up();
     await expect(page).toHaveURL(/long=TRX/);
   });
+
+  for (const width of [1440, 375] as const) {
+    test(`pt-coin-table moves <= 2 px at ${width} px with long freshness and section texts, and chart never scrolls`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      let releaseFresh!: () => void;
+      let markFresh!: () => void;
+      const freshHeld = new Promise<void>((r) => { releaseFresh = r; });
+      const freshSeen = new Promise<void>((r) => { markFresh = r; });
+      await page.route(/\/api\/freshness\/summary(?:\?|$)/, async (route) => {
+        markFresh();
+        await freshHeld;
+        const resp = await route.fetch();
+        const body = await resp.json();
+        const longItems = (body.items ?? []).map((it: Record<string, unknown>, idx: number) => idx === 0 ? {
+          ...it,
+          label: "Pair Trading Market Bars, Supply Archive and Unlock Watch",
+          status: "warning",
+          reason: "stale_collector_heartbeat_on_secondary_venue_mirror",
+          as_of_utc: "2026-12-28T19:45:00Z",
+          fetched_at_utc: "2026-12-28T19:46:12Z",
+        } : it);
+        await route.fulfill({ response: resp, json: { ...body, items: longItems } });
+      });
+
+      let releaseSec!: () => void;
+      let markSec!: () => void;
+      const secHeld = new Promise<void>((r) => { releaseSec = r; });
+      const secSeen = new Promise<void>((r) => { markSec = r; });
+      await page.route(/\/api\/pair-trading\/section(?:\?|$)/, async (route) => {
+        markSec();
+        await secHeld;
+        const resp = await route.fetch();
+        const body = await resp.json();
+        await route.fulfill({
+          response: resp,
+          json: {
+            ...body,
+            section_status: "warning",
+            headline_count: 148,
+            headline_window_hours: 24,
+            universe_as_of: "2026-12-28T19:45:00Z",
+          },
+        });
+      });
+
+      const cond = await holdRoute(page, /\/api\/pair-trading\/conditions(?:\?|$)/);
+      const scr = await holdRoute(page, /\/api\/pair-trading\/screen(?:\?|$)/);
+      const cm = await holdRoute(page, /\/api\/pair-trading\/screen\/co-movement(?:\?|$)/);
+
+      await page.goto("/pair-trading");
+      await expect(page.getByTestId("pt-coin-table")).toBeVisible();
+      await Promise.all([freshSeen, secSeen, cond.seen, scr.seen, cm.seen]);
+      const initial = await tableTop(page);
+
+      releaseFresh();
+      releaseSec();
+      cond.release();
+      scr.release();
+      cm.release();
+      await expect(page.getByTestId("pt-context-bar")).toBeVisible();
+      await expect(page.getByTestId("pt-chart")).toBeVisible();
+      await expect(page.getByTestId("pt-cm-list-span")).toBeVisible();
+      const after = await tableTop(page);
+      expect(Math.abs(after - initial), `${width}px long freshness+section: ${initial} -> ${after}`).toBeLessThanOrEqual(2);
+
+      const overflow = await page.getByTestId("pt-chart-host").evaluate((el) => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        overflowY: getComputedStyle(el).overflowY,
+      }));
+      expect(overflow.overflowY).not.toBe("auto");
+      expect(overflow.scrollHeight).toBeLessThanOrEqual(overflow.clientHeight);
+    });
+  }
 });

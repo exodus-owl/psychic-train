@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { useUniverse } from "@/components/pair-trading/coins/UniverseProvider";
-import { CoMoveView } from "@/components/pair-trading/co-movement/CoMoveView";
+import { CoMoveView, notDrawn } from "@/components/pair-trading/co-movement/CoMoveView";
+import { useCoMove } from "@/components/pair-trading/co-movement/CoMoveProvider";
+import { statePhrase } from "@/lib/pair-trading/co-movement";
 import { Group, SegButton } from "@/components/pair-trading/screen/Segmented";
 import { ScreenChart } from "@/components/pair-trading/screen/ScreenChart";
 import { useScreen } from "@/components/pair-trading/screen/ScreenProvider";
@@ -178,7 +180,9 @@ function Lists({ data }: { data: ScreenResponse }) {
 function Below({ data, hidden, legs }: {
   data: ScreenResponse | null; hidden: ReadonlySet<string>; legs: { long: string | null; short: string | null };
 }) {
-  if (!data) {
+  const cm = useCoMove();
+  const cmNotDrawn = cm?.data ? notDrawn(cm.data) : [];
+  if (!data && cmNotDrawn.length === 0) {
     return (
       <>
         <p className="pt-meta pt-screen-summary pt-screen-summary--pending" aria-hidden="true">&nbsp;</p>
@@ -186,33 +190,47 @@ function Below({ data, hidden, legs }: {
       </>
     );
   }
-  const clipped = axisGeometry(data.lines, legs, hidden);
+  const clipped = data ? axisGeometry(data.lines, legs, hidden) : null;
   return (
     <>
-      <p className="pt-meta pt-screen-summary">
-        <span data-testid="pt-anchor-resolved">
-          = {fmtUtc(data.anchor_resolved.instant)}
-          {data.anchor_resolved.rounded && ` (${data.anchor_resolved.requested} rounded up to the next ${data.tf} bar)`}
-        </span>
-        {" · "}
-        <span data-testid="pt-counts">{countsLine(data, hidden)}</span>
+      <p className={`pt-meta pt-screen-summary${data ? "" : " pt-screen-summary--pending"}`} aria-hidden={data ? undefined : true}>
+        {data ? (
+          <>
+            <span data-testid="pt-anchor-resolved">
+              = {fmtUtc(data.anchor_resolved.instant)}
+              {data.anchor_resolved.rounded && ` (${data.anchor_resolved.requested} rounded up to the next ${data.tf} bar)`}
+            </span>
+            {" · "}
+            <span data-testid="pt-counts">{countsLine(data, hidden)}</span>
+          </>
+        ) : "\u00a0"}
       </p>
       <details className="pt-meta pt-screen-details" data-testid="pt-screen-details">
         <summary>Details</summary>
-        <Header data={data} />
-        {clipped.top.length > 0 && (
+        {data && <Header data={data} />}
+        {clipped && clipped.top.length > 0 && (
           <p className="pt-meta">
             <strong>Clipped at top ({fmtAxisPct(clipped.hi)}):</strong>{" "}
             {clipped.top.map((c) => `${c.symbol} peak ${fmtPct(c.extreme)} / end ${fmtPct(c.end)}`).join(" · ")}
           </p>
         )}
-        {clipped.bottom.length > 0 && (
+        {clipped && clipped.bottom.length > 0 && (
           <p className="pt-meta">
             <strong>Clipped at bottom ({fmtAxisPct(clipped.lo)}):</strong>{" "}
             {clipped.bottom.map((c) => `${c.symbol} low ${fmtPct(c.extreme)} / end ${fmtPct(c.end)}`).join(" · ")}
           </p>
         )}
-        <Lists data={data} />
+        {cmNotDrawn.length > 0 && (
+          <p aria-label="Not drawn (co-movement)" data-testid="pt-cm-not-drawn-details" className="pt-meta">
+            <strong>Co-movement not drawn ({cmNotDrawn.length}):</strong>{" "}
+            {cmNotDrawn.map((r, k) => (
+              <span key={r.symbol} data-testid={`pt-cm-not-drawn-${r.symbol}`}>
+                {k ? "; " : ""}{r.symbol}: {r.is_btc_reference ? "reference series (ratio volatility vs itself is 0)" : statePhrase(r.corr_btc.value === null ? r.corr_btc : r.ratio_vol_per_day)}
+              </span>
+            ))}
+          </p>
+        )}
+        {data && <Lists data={data} />}
       </details>
     </>
   );

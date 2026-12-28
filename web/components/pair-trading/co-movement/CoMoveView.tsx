@@ -11,7 +11,7 @@ import { useCoMove } from "@/components/pair-trading/co-movement/CoMoveProvider"
 import { BlockFailed, BlockLoading, BlockRefused, serverWords } from "@/components/pair-trading/shared/BlockState";
 import { loadPairTradingIslands } from "@/lib/island-loader";
 import { CM_OPTIONS, type Brush, cmCaption, expectedBars, fmt2, fmtVol, statePhrase } from "@/lib/pair-trading/co-movement";
-import { formatWhen } from "@/lib/pair-trading/format-value-state";
+import { VALUE_STATE_PHRASE, formatWhen } from "@/lib/pair-trading/format-value-state";
 import { usePairSelection } from "@/lib/pair-trading/selection";
 import type { CoMoveResponse } from "@/lib/types/pair-trading/co-movement";
 
@@ -67,9 +67,28 @@ function Scatter({ props }: { props: ScatterProps }) {
               style={{ width: "100%", minHeight: 360 }} />;
 }
 
-function notDrawn(data: CoMoveResponse) {
+export function notDrawn(data: CoMoveResponse) {
   return data.rows.filter((r) => r.corr_btc.value === null || r.ratio_vol_per_day.value === null ||
     r.ratio_vol_per_day.value <= 0);
+}
+
+function notDrawnShortReason(r: CoMoveResponse["rows"][number]): string {
+  if (r.is_btc_reference) return "reference";
+  const cell = r.corr_btc.value === null ? r.corr_btc : r.ratio_vol_per_day;
+  return VALUE_STATE_PHRASE[cell.state] ?? cell.state;
+}
+
+function notDrawnSummary(rows: CoMoveResponse["rows"]): string {
+  if (rows.length === 0) return "none";
+  const counts = new Map<string, number>();
+  for (const r of rows) {
+    const label = notDrawnShortReason(r);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([label, n]) => `${n} ${label}`)
+    .join(", ");
 }
 
 /** The "Co-movement with BTC" chart tab (REF 17.3): bar size and window, scatter, coins not drawn, caption. */
@@ -174,12 +193,7 @@ export function CoMoveView() {
       <p aria-label="Not drawn" data-testid={data ? "pt-cm-not-drawn" : undefined} className="pt-meta pt-cm-not-drawn-slot">
         {data ? (
           <>
-            <strong>Not drawn {notDrawn(data).length}:</strong>{" "}
-            {notDrawn(data).length === 0 ? "none" : notDrawn(data).map((r, k) => (
-              <span key={r.symbol} data-testid={`pt-cm-not-drawn-${r.symbol}`}>
-                {k ? "; " : ""}{r.symbol}: {r.is_btc_reference ? "reference series (ratio volatility vs itself is 0)" : statePhrase(r.corr_btc.value === null ? r.corr_btc : r.ratio_vol_per_day)}
-              </span>
-            ))}
+            <strong>Not drawn {notDrawn(data).length}:</strong> {notDrawnSummary(notDrawn(data))}
           </>
         ) : "\u00a0"}
       </p>

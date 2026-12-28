@@ -2879,21 +2879,21 @@
   padding: 2px 8px;
 }
 .pt-shell-meta {
-  min-height: 28px;
+  min-height: 36px;
 }
 .pt-shell-meta .pt-status {
   margin-bottom: 0;
 }
 .pt-shell-top > .freshness-strip {
-  min-height: 92px;
+  min-height: 96px;
 }
 .pt-chart-head {
   min-height: 32px;
 }
 .pt-plot-stage--screen {
-  min-height: 440px;
-  height: 440px;
-  overflow-y: auto;
+  min-height: 480px;
+  height: 480px;
+  overflow: hidden;
 }
 .pt-plot-stage--cm {
   min-height: 360px;
@@ -2944,15 +2944,11 @@
 }
 .pt-cm-span-slot,
 .pt-cm-vol-slot,
+.pt-cm-not-drawn-slot,
 .pt-cm-caption-slot {
   -webkit-line-clamp: 1;
   min-height: 1.4em;
   max-height: 1.4em;
-}
-.pt-cm-not-drawn-slot {
-  -webkit-line-clamp: 2;
-  min-height: 2.8em;
-  max-height: 2.8em;
 }
 .pt-cm-list-span-slot {
   min-height: 22px;
@@ -2981,13 +2977,13 @@
     min-height: 84px;
   }
   .pt-shell-meta {
-    min-height: 48px;
+    min-height: 52px;
   }
 }
 @media (max-width: 639px) {
   .pt-plot-stage--screen {
-    min-height: 560px;
-    height: 560px;
+    min-height: 620px;
+    height: 620px;
   }
   .pt-chart-head {
     min-height: 52px;
@@ -2999,9 +2995,14 @@
   }
   .pt-screen-caption,
   .pt-screen-summary,
+  .pt-cm-caption-slot {
+    -webkit-line-clamp: 3;
+    min-height: 4.2em;
+    max-height: 4.2em;
+  }
   .pt-cm-span-slot,
   .pt-cm-vol-slot,
-  .pt-cm-caption-slot {
+  .pt-cm-not-drawn-slot {
     -webkit-line-clamp: 2;
     min-height: 2.8em;
     max-height: 2.8em;
@@ -3019,9 +3020,9 @@
     min-height: 164px;
   }
   .pt-shell-top > .freshness-strip {
-    min-height: 152px;
+    min-height: 204px;
   }
   .pt-shell-meta {
-    min-height: 76px;
+    min-height: 112px;
   }
 }

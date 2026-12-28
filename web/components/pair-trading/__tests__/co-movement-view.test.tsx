@@ -204,8 +204,9 @@ describe("co-movement columns, tab and drawer", () => {
     const dots = (island.props.at(-1) as { dots: { symbol: string; kind: string }[] }).dots;
     expect(dots.filter((d) => d.kind !== "other").map((d) => [d.symbol, d.kind])).toEqual([["POL", "short"]]);
     expect(dots.map((d) => d.symbol)).not.toContain("PUMP");
-    expect(screen.getByTestId("pt-cm-not-drawn-PUMP").textContent).toContain("not enough history");
-    expect(screen.getByTestId("pt-cm-not-drawn-MNT").textContent).toContain("reference series");
+    expect(screen.getByTestId("pt-cm-not-drawn").textContent).toContain("Not drawn 2: 1 not enough history, 1 reference");
+    expect(within(screen.getByTestId("pt-screen-details")).getByTestId("pt-cm-not-drawn-PUMP").textContent).toContain("not enough history");
+    expect(within(screen.getByTestId("pt-screen-details")).getByTestId("pt-cm-not-drawn-MNT").textContent).toContain("reference series");
   });
 
   it("brushing filters the list and Clear restores it", async () => {
