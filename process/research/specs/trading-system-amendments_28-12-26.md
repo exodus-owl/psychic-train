@@ -3,7 +3,7 @@ name: spec:trading-system-amendments
 description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, a selection of coins, spot and perpetuals, first a yes or no per trade, later automatic. Read after those specs; where they differ, this file wins."
 keywords: trading system, strategies, compass, direction model, proposal, yes or no, release, spot, shorts, owner sizes, D-55, amendments
 date: 28-12-26
-status: DRAFT r5: agy's judgements r1 and r2 (section 8), the owner's three layers (sections 1 and 3) and the research on order software and spot (section 9) worked in. The picture in section 1 is confirmed by the owner. The rest waits for agy's second look and for D-55. No plan, no code.
+status: DRAFT r6: agy's judgements r1, r2 and r3 (section 8), the owner's three layers (sections 1 and 3) and the research on order software and spot (section 9) worked in. The picture in section 1 is confirmed by the owner. The rest waits for agy's second look and for D-55. No plan, no code.
 ---
 
 # Trading system: amendments to the specs (28-12-26)
@@ -152,6 +152,16 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 ### Step 10 (practice)
 
 - **The order library changes, see section 9:** no NautilusTrader, but a thin gateway of our own behind the same `VenueGateway` contract of Step 9.
+- What falls away with it, and what takes its place:
+
+| Falls away in Step 10 | In its place |
+|---|---|
+| The Nautilus node, its settings, orders over its live connection, the comparison of its order ids | `POST /exchange` over https; our own 128-bit order id, made from the decision, so that the same order always has the same id |
+| The alarm "live connection of the order program gone" (45 s, then 300 s) | The exchange is asked for positions and open orders after every order and every 15 seconds while something is open, else every 60. No good answer for 60 s: alarm and nothing new. For 300 s: Tier 2, as today |
+| The book of Nautilus for the 42 days of shadow | Order book and mark price asked at each decision and each pretended order; stops in the shadow follow the mark price of the same 15-second reading. The report states what a jump between two readings can hide |
+| Setting and clearing the dead man's switch at start and stop | Not called below 1,000,000 dollars of trade. The check stays as one question at arming, so that a later change is noticed |
+
+- **Bitvavo has no practice network.** 10B runs on recorded answers and in `dry_run`, and then one real order of 5 to 10 euro for each kind, bought and sold again, with the owner present. This is real money and needs his yes for that moment.
 
 - Out of the non-goals: spot orders. They are a phase of their own (10B) after perpetuals work, at Bitvavo, through its own small gateway (section 9).
 - New drills on the practice network: yes, late yes, double yes, yes after a restart, partly filled, stop missing, coin removed, two strategies in one coin.
@@ -159,6 +169,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 
 ### Step 11 (real money)
 
+- **This amends D-42, points 3 and 4, and the guard of the `EXEC` unit:** keys come through `LoadCredential=` instead of `EnvironmentFile=`; there are two (Hyperliquid, Bitvavo), both without the right to withdraw; the list of addresses the program may reach gains `api.bitvavo.com`. It still opens no port.
 - `strategy_digest` becomes one digest per strategy, for the same reason.
 - The fixed amounts per phase (b3) become `owner_limits`: signed by the owner, not changed by code. **Borrowing stays at most 1.0.** Higher needs a decision of its own by the owner, after the first period with real money. The loss limits stay in force at every size.
 - The allowlist `{BTC, ETH}` of the feed becomes the dated list of layer 3 plus every coin with an open position.
@@ -166,6 +177,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 
 ### Step 12 (portfolio)
 
+- **No key of an exchange on the site's machine user (D-47 stays).** Hyperliquid is read by its public address, as today. Bitvavo has no such reading, so `/portfolio` gets its balance and trades only from the signed notes of the order program (12C) or from a file the owner exports.
 - 12C also carries the books per strategy, the spot pocket and both results. Sizes still travel only on that signed road.
 
 ### Not changed
@@ -214,6 +226,10 @@ V-0, then V-1 and campaign T as planned. **As early as possible: the daily recor
 | Long and short rules as one try | Counted apart |
 | Order of the list in `auto` | Recorded; decision in Step 11 |
 | D-44 point 2; stores approved by the owner | In D-55 and 3.1 |
+| **Judgement r3:** Bitvavo read key on the site | Not there; through signed notes (Step 12) |
+| D-42 points 3 and 4, unit guard | Named in Step 11 and in D-55 |
+| What falls away with NautilusTrader; Bitvavo without practice network | Table in Step 10 |
+| The alarm for strange trades must stand elsewhere | In the site's watcher |
 
 ## 9. Order software, spot and safety (research of 28-12-26, `gemini_order-software-spot_28-12-26.md`)
 
@@ -227,7 +243,7 @@ Checked by Claude at the source on 28 December: versions and Python demands (PyP
 | Subaccounts | From 100,000 dollars of trade | Not available. "One side per coin" stays |
 | Stops | Fixed size, triggered by the mark price, visible to everyone. They do **not** shrink with the position. An attached stop disappears when the rest of an entry is cancelled. A stop needs a worst price; too close means it may not fill | Own order per strategy. New stop first, confirmed, then the old one away; an order is never changed in place. Worst price 5 to 8% past the trigger, locked after the tests |
 | Removed coins | 16 hours to 4 days notice, no promise. **All stops are cancelled**, and the position is settled at the average price of the last hour | Watched daily: marked as removed or maximum leverage lowered means no new trades and a warning to close. Step 5 replays the settlement |
-| A stolen trade key | It cannot withdraw, **but it can lose everything:** on 6 December 4.92 million dollars went in 3.5 minutes, by buying the thief's worthless coin. The sentence "agents cannot withdraw" in D-42 gives too much comfort | On Hyperliquid stands only the money for trading, never the savings. The key lives 90 days at most and is given to the program by systemd (`LoadCredential`), not in the environment. The program may reach only the exchanges and Telegram. An alarm for every trade in a coin outside the list. Main key offline |
+| A stolen trade key | It cannot withdraw, **but it can lose everything:** on 6 December 4.92 million dollars went in 3.5 minutes, by buying the thief's worthless coin. The sentence "agents cannot withdraw" in D-42 gives too much comfort | On Hyperliquid stands only the money for trading, never the savings. The key lives 90 days at most and is given to the program by systemd (`LoadCredential`), not in the environment. The program may reach only the exchanges and Telegram. An alarm for every trade in a coin outside the list, or without an order id of ours. **It runs outside the order program,** in the site's watcher, which reads the account by its public address and needs no key: a thief who has the key may also have stopped the order program. Main key offline |
 | Spot | UBTC and UETH: nobody audited them, the owner of the contract can block an address, one outage in April 2025 | **Spot at Bitvavo**, ordered from the site, with a key that cannot withdraw. European licence, customers' coins kept apart in a foundation. Kraken is the reserve. So everything still runs through one site |
 
 **Mistakes of others that become tests** (Step 10 drills, beside the ones above): a refused stop that was not noticed; a size that rounds to zero, which Hyperliquid reads as "close everything"; an error of the network read as "order not placed", after which 468 orders were sent twice; only passive orders allowed in the first minutes after an update of the exchange; a dropped answer after the order was accepted. The 14 tests at the end of the report are the start of that list.
