@@ -1,18 +1,45 @@
 [Unit]
-Description=my_site FastAPI + Integrated FreshnessSupervisor (Tailscale-only)
+Description=my_site API and freshness supervisor (Tailscale only)
 After=network-online.target tailscaled.service
-Wants=network-online.target
+Wants=network-online.target tailscaled.service
 
 [Service]
 Type=simple
+User=mysite
+UMask=0027
+Slice=prod-core.slice
 WorkingDirectory=/opt/my_site
 Environment=SCREENER_DATA_ROOT=/var/lib/my_site
+Environment=SCREENER_CACHE_ROOT=/var/lib/my_site/cache
+Environment=SCREENER_WATCHLIST_PATH=/var/lib/my_site/lists/watchlist.json
+Environment=SCREENER_EQUITIES_PATH=/var/lib/my_site/lists/equities.json
+Environment=SCREENER_LAYOUT_PATH=/var/lib/my_site/lists/layout.json
+Environment=SCREENER_CHART_MARKERS_PATH=/var/lib/my_site/lists/chart_markers.json
+Environment=SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb
+Environment=PYTHONUNBUFFERED=1
+# The real address comes from a drop-in on the server, 10-host.conf; the placeholder can bind nowhere
+Environment=MYSITE_TS_IP=100.x.y.z
 Environment=SCREENER_CORS_ORIGINS=http://100.x.y.z:3000
-# Outside-repo 0600 file holding optional TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, LSE_API_KEY (never in git)
+# Outside the repo, root:root 0600: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, LSE_API_KEY, FRED_API_KEY
 EnvironmentFile=-/etc/my_site/api.env
-ExecStart=/usr/local/bin/uv run --project api --frozen python -m uvicorn api.main:app --host 100.x.y.z --port 8000 --workers 1
+ExecStartPre=/bin/sh /opt/my_site/deploy/linux/wait-tailscale-ip
+TimeoutStartSec=180
+ExecStart=/opt/my_site/api/.venv/bin/python -m uvicorn api.main:app --host ${MYSITE_TS_IP} --port 8000 --workers 1
 Restart=on-failure
 RestartSec=10
+MemoryHigh=2G
+MemoryMax=3G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+InaccessiblePaths=-/var/lib/my_site_exec -/var/lib/my_site_exec_paper -/var/lib/my_site_backup
+ReadWritePaths=/var/lib/my_site
 
 [Install]
 WantedBy=multi-user.target

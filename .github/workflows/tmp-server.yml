@@ -1,0 +1,16 @@
+name: tmp-server
+on:
+  push:
+    branches: [claude/server-s1-units]
+permissions:
+  contents: read
+jobs:
+  real-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: sudo -E bash deploy/linux/tmp-real-run.sh "$(command -v uv)" "$(command -v node)"
