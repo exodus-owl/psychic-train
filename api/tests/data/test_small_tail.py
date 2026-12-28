@@ -75,7 +75,7 @@ def assert_same(m: Market, tf: str, key: str = "BTC") -> None:
 
 
 @pytest.mark.parametrize("tf", ["15m", "1h", "4h"])
-@pytest.mark.parametrize("name", ["hyperliquid", "gate", "mexc", "kucoin"])
+@pytest.mark.parametrize("name", ["hyperliquid", "gate", "mexc"])
 def test_the_stored_bars_are_those_of_the_whole_window(market, tf, name):
     market.id = name
     key = None if name == "hyperliquid" else f"BTC@{name}"

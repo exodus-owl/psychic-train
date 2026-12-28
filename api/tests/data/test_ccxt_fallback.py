@@ -153,3 +153,15 @@ def test_pinned_coin_is_served_from_cache_only_reads(_env, monkeypatch):
     monkeypatch.setattr(ccxt_adapter, "_fallback_exchange", lambda name: pytest.fail("network"))
     with ccxt_adapter.cached_reads_only():
         assert ccxt_adapter.fetch_ohlcv("LEO", "1d").source == "bitfinex"
+
+
+def test_kucoin_is_removed_and_blocked_even_via_env(monkeypatch):
+    from api.data import symbol_index
+
+    assert "kucoin" not in ccxt_adapter.DEFAULT_FALLBACK_PROVIDERS
+    assert "kucoin" not in symbol_index.COIN_VENUES
+    monkeypatch.setenv("SCREENER_FALLBACK_PROVIDERS", "gate,kucoin,KUCOIN, mexc ")
+    assert ccxt_adapter.fallback_providers() == ("gate", "mexc")
+    monkeypatch.setattr(ccxt_adapter.ccxt, "kucoin", lambda *a, **k: pytest.fail("must never instantiate kucoin"), raising=False)
+    assert ccxt_adapter._fallback_exchange("kucoin") is None
+    assert ccxt_adapter._fallback_exchange("KUCOIN") is None

@@ -54,7 +54,7 @@ ErrorCode = Literal[
     "validation-error", "body-too-large", "unknown-series", "unknown-op", "invalid-params", "kind-mismatch", "role-missing",
     "terminal-op-order", "cadence-mismatch", "ohlc-group-incomplete", "availability-not-allowed", "cutoff-without-as-of",
     "decimation-not-allowed", "budget-exceeded", "op-not-allowed-in-scope", "series-not-allowed-in-scope",
-    "unknown-domain", "invalid-cursor", "ids-with-filter", "too-many-ids"]
+    "unknown-domain", "invalid-cursor", "ids-with-filter", "too-many-ids", "invalid-job-id", "unknown-job"]
 
 Ms = Annotated[int, Field(ge=0, le=4_102_444_800_000)]           # up to the year 2100
 Id = Annotated[str, Field(min_length=1, max_length=200)]
@@ -175,3 +175,10 @@ class CatalogQueryResponse(_Strict):
     panes: list[PaneAnswer]
     markers: list[CatalogMarker]
     problems: dict[str, str] = {}                                # `markers` -> why some or all are absent
+
+
+class CatalogJob(_Strict):
+    """A diagnostic at the research worker; `series` is what the question itself would answer now."""
+    job_id: str
+    status: Literal["queued", "running", "done", "failed", "cancelled"]
+    series: SeriesAnswer

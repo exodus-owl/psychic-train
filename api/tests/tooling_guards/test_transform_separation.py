@@ -32,6 +32,8 @@ OPERATIONS = {
     "daily_notional", "xs_rank_within", "xs_floor_pct", "xs_zscore_winsor", "xs_pct_rank", "xs_quantile_bin",
     # Step 2 PR 4: how a series moved around given moments; it holds no position either
     "event_composite",
+    # Step 2 PR 5: how series hang together, seen afterwards; `regime_heatmap` gives price moves, no strategy
+    "ccf_prewhitened", "regime_heatmap", "dependence", "pelt", "matrix_profile",
 }
 
 

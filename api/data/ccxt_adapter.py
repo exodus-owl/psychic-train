@@ -108,7 +108,7 @@ class OhlcvResult:
     # that pass the first five fields keep working.
     fetched_at: pd.Timestamp | None = None
     note: str | None = None
-    # Set only when a fallback provider (not Hyperliquid) supplied the bars: "gate", "mexc" or "kucoin".
+    # Set only when a fallback provider (not Hyperliquid) supplied the bars: "gate" or "mexc".
     source: str | None = None
 
 
@@ -737,9 +737,11 @@ def _fetch_one(
 # keyless spot exchange below that lists `<TICKER>/USDT`. Each provider keeps its own cache series
 # (`ohlcv/<TICKER>@<provider>/`), never mixed with Hyperliquid's, and the result carries `source=<provider>` so the
 # page can label the chart. Order: widest coverage of the coins Hyperliquid lacks (measured 2026-11-02: Gate.io 17 of
-# 20, MEXC 16, KuCoin 10). Set `SCREENER_FALLBACK_PROVIDERS` (comma list, empty for none) to override.
+# 20, MEXC 16; KuCoin removed under EU sanctions Council Regulation (EU) 2026/2846, effective 18 Dec 2026).
+# Set `SCREENER_FALLBACK_PROVIDERS` (comma list, empty for none) to override; blocked providers are always excluded.
 # --------------------------------------------------------------------------
-DEFAULT_FALLBACK_PROVIDERS = ("gate", "mexc", "kucoin")
+DEFAULT_FALLBACK_PROVIDERS = ("gate", "mexc")
+BLOCKED_FALLBACK_PROVIDERS = frozenset({"kucoin"})
 # Coins the default providers serve badly, tried BEFORE them: ticker -> (provider, exact spot market). Verified
 # 2026-11-02 against the real exchanges: Gate lists LEO/USDT but 165 of its last 200 15m bars have no volume (Bitfinex's
 # own USD market is live), and Gate's PEARL history starts 2026-10-23 (11 daily bars; BigONE's starts 2026-06-25).
@@ -760,11 +762,17 @@ def fallback_providers() -> tuple[str, ...]:
     raw = os.environ.get(ENV_FALLBACK_PROVIDERS)
     if raw is None:
         return DEFAULT_FALLBACK_PROVIDERS
-    return tuple(p.strip() for p in raw.split(",") if p.strip())
+    return tuple(
+        p.strip()
+        for p in raw.split(",")
+        if p.strip() and p.strip().lower() not in BLOCKED_FALLBACK_PROVIDERS
+    )
 
 
 def _fallback_exchange(name: str):
     """The provider's exchange with its market list loaded, or None (retried after `FALLBACK_RETRY_SECONDS`)."""
+    if name.strip().lower() in BLOCKED_FALLBACK_PROVIDERS:
+        return None
     with _fallback_lock:
         ex = _fallback_exchanges.get(name)
         if ex is not None:

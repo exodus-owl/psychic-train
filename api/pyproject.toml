@@ -21,6 +21,9 @@ dependencies = [
     "pandera==0.37.1",
     "polars==2.2.0",
     "river==0.27.0",
+    "ruptures==1.1.10 ; python_full_version < '3.14'",
+    "stumpy==1.14.1",
+    "dcor==0.7",
 ]
 
 [dependency-groups]
