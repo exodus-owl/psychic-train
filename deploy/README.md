@@ -1220,7 +1220,8 @@ manual `mysite-pair-archive`:
    `deploy\pair-trading\register-archive-task.ps1`.
 4. **Dead-API OS watchdog (`watch-api.ps1`):**
    Runs `api/scripts/probe_api_health.py`, escalates `api_unreachable` inside Python via
-   `TelegramNotifier`, and restarts `mysite-api` if unhealthy past hysteresis.
+   `TelegramNotifier`, and restarts `mysite-api` at the third failed check in a row (about 6 minutes),
+   never within 5 minutes of the last restart it asked for.
 5. **24/7 Linux `systemd` templates (`deploy/systemd/`):**
    Copy `deploy/systemd/mysite-{api,web,collector}.service` to `/etc/systemd/system/`, set
    `SCREENER_DATA_ROOT=/var/lib/my_site`, and place `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` /

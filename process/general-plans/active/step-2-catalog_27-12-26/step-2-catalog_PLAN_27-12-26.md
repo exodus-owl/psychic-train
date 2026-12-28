@@ -210,6 +210,41 @@ Branch `claude/step2-pr2-cross-section`. No new package. `panel_pipeline` is in 
 | B14 | U1 to U6 (who is eligible) need the listing data | They come in as a table of yes and no; Step 5 builds them (MF-4) |
 | B15 | "At least 10 names" (5.5) | A rule of the decision, not of the rank; Step 5 |
 
+## Found while building PR 3 (builder, 28-12-26)
+
+Branch `claude/step2-pr3-catalog-list`, on top of PR 2. No new package. Tried read-only on the owner's real data with the network closed: about 2,000 series in all eight domains. The first build after a start takes about 25 s, nearly all of it reading perp history and first imports; after that about 1 s, once a minute at most.
+
+| # | Point | What the code does |
+|---|---|---|
+| B16 | One series, two places | `sources.describe` gives name, unit and scale from the id alone, for the lake and for today's files; what the lake was told by the provider wins |
+| B17 | A Screener key such as `PEPE` is not the venue's name (`kPEPE`). Only the exchange's market list knows, and a source may not ask for it | The list that the refresh worker has loaded is used (`ccxt_adapter.loaded_exchange`). Until then the coin is left out and `problems` says `market_list_not_loaded`; a wrong name would be worse |
+| B18 | One unreadable store must not hide the rest, and may not go unnoticed | The answer has `problems`: domain, or `lake`, with the reason. No path or message of the error itself |
+| B19 | A series that only the lake holds, while its job is off | It stays in the list, from the lake. S2: turning the lake off removes no series |
+| B20 | `onchain_cmp` ids in S2 do not say which of the two metrics | The field does: `transactions_rolling_z_180_ema28` |
+| B21 | Span of a calculated series | Given when it costs little. For the Bitcoin ranks and the 30-day correlation it is empty; working those out for a list would load the whole calculation |
+| B22 | Google Trends keeps categories under names with spaces | Those have no valid id (P6) and are left out; `pytrends-blended` has the same categories with proper names |
+| B23 | `sources` "never write": the bar store repairs its own small summary file when a bar file changed outside it | Existing behaviour of every page that reads it. With a correct summary nothing is written, which the test checks |
+| B24 | S2 puts `read()` in each source | It comes with PR 4, which needs it, together with its tests |
+| B25 | Perp rows | Made by the functions of the lake's own mirror job (`funding_rows`, `snapshot_rows`), so an id means the same in both |
+
+## Found while building PR 4 (builder, 28-12-26)
+
+Branch `claude/step2-pr4-catalog-query`, on top of PR 3. No new package. Tried on a copy of the owner's real data with the network closed: all 2,448 listed series can be read, and all 595 Screener series are equal to their file, value for value.
+
+| # | Point | What the code does |
+|---|---|---|
+| B26 | S2's bucket length can give one bucket more than the screen is wide, because a window may start inside a bucket. G6 allows 2 points per pixel at most | The width counts one pixel less |
+| B27 | Lake off, and a series that needs the exchange's market list just after a start | Not "unknown": the series answers `unavailable` with the reason that the list gives in `problems` |
+| B28 | B4: slow operations | `page_hinkley` counts ten times and `pct_rank` six times for the limit of 2,000,000 points. The limit is checked on the largest possible number of points, before anything is read |
+| B29 | S2: at most 2 questions calculate at one time, and a question blocked by maintenance answers within 5 s. Both cannot hold when questions wait for each other while reading | Reading stands outside that limit, calculating inside |
+| B30 | Speed: 6 series of 100,000 points with `robust_z` | 1.8 to 2.0 s on the PC, lines side by side. S2 asks 1.5 s on CI; the reviewer reads it there |
+| B31 | Dollar bars of Pair Trading: the site has open and close in dollars, each at its own rate, and no high or low | All four prices at the rate of the bar's close. With two rates a high could lie under its open, and the bar would be refused |
+| B32 | `event_composite`: S2 leaves the form of a trigger open | Settings `trigger` (`rule`, `markers`, `times`), `trigger_op`, `trigger_params`, `level`. A rule may be any feature of one line; the position before must have a value below the level |
+| B33 | User markers "for every request" | Those inside the window |
+| B34 | More than 512 markers, or a marker store that cannot be read | `problems.markers` says so |
+| B35 | `catalog_store.latest` read a whole series for a small window | It takes `start` and `end` |
+| B36 | A question has 48 different series at most, so 9 charts with bars | As S2 says; Step 3 must keep to it |
+
 ## Repairs r1 (builder, 27-12-26)
 
 Plan check r1 by agy on `00f4de6d`: CONDITIONAL, four findings (`step-2-plan-review-r1_27-12-26.md`). Each was checked against the code and the spec; all four are right and taken over.
