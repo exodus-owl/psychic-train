@@ -88,8 +88,7 @@ function measureText(key: MeasureKey, m: Measured, perYear: boolean): string {
   const suffix = perYear ? " per year" : "";
   const flag = v.state === "ok" ? "" : ` (${VALUE_STATE_PHRASE[v.state]}${v.reason ? `: ${valueReason(v.reason)}` : ""})`;
   if (key === "pct_circulating" || key === "pct_max_supply") {
-    const pctText = v.value > 0 && v.value < 0.01 ? formatUnlockPct(v.value) : `${v.value.toFixed(3)}%`;
-    return `${pctText}${suffix} · via CoinGecko ${m.inputs.supply_date ?? ""}${flag}`;
+    return `${formatUnlockPct(v.value, 3)}${suffix} · via CoinGecko ${m.inputs.supply_date ?? ""}${flag}`;
   }
   if (key === "usd_value") {
     return `US$${USD.format(v.value)}${suffix} · ${m.inputs.venue ?? ""} close ${m.inputs.price_date ?? ""}${flag}`

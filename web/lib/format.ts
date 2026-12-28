@@ -89,7 +89,10 @@ export function formatFundingDailyPct(
   fallback = "no data",
 ): string {
   if (!isFiniteNumber(dailySumFraction)) return fallback;
-  const pct = normalizeZero(dailySumFraction * 100, 3);
+  if (dailySumFraction === 0) return "0.000 % per day";
+  const pct = dailySumFraction * 100;
+  if (pct > 0 && pct < 0.001) return "<0.001 % per day";
+  if (pct < 0 && pct > -0.001) return ">-0.001 % per day";
   return `${pct.toFixed(3)} % per day`;
 }
 
@@ -111,10 +114,14 @@ export function formatAnnualizedVolPct(
  */
 export function formatUnlockPct(
   pctOfCirculating: number | null | undefined,
+  decimals = 2,
   fallback = "size unavailable",
 ): string {
   if (!isFiniteNumber(pctOfCirculating)) return fallback;
   if (pctOfCirculating === 0) return "0%";
-  if (pctOfCirculating > 0 && pctOfCirculating < 0.01) return "<0.01%";
-  return `${pctOfCirculating.toFixed(2)}%`;
+  const threshold = 10 ** -decimals;
+  if (pctOfCirculating > 0 && pctOfCirculating < threshold) {
+    return `<${threshold.toFixed(decimals)}%`;
+  }
+  return `${pctOfCirculating.toFixed(decimals)}%`;
 }

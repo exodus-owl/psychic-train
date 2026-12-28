@@ -585,4 +585,15 @@ describe("DiscoveryTab", () => {
       expect(screen.queryByTestId("discovery-history")).toBeNull();
     });
   });
+
+  it("never renders '-0.0%' for a source change that rounds to zero (SCR-02)", async () => {
+    const r = resp();
+    r.categories[1].coins[0].sources[0].change = -0.0001;
+    render(<DiscoveryTab fetchDiscovery={() => Promise.resolve(r)} />);
+    await screen.findByTestId("discovery-table");
+    fireEvent.click(within(screen.getByTestId("discovery-row-high")).getByRole("button"));
+    const coins = screen.getByTestId("discovery-coins-high");
+    expect(coins.textContent).not.toContain("-0.0%");
+    expect(coins.textContent).toContain("0.0%");
+  });
 });

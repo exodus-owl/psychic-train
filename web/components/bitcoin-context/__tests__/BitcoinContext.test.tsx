@@ -227,3 +227,20 @@ it("places USD labels at the same coordinates as their prices in both scale mode
     expect(screen.getByTestId("history-btc-price").querySelector("data")).toHaveAttribute("value", "200");
   }
 });
+
+it("formats scores and BTC prices with a fixed '.' decimal point independent of browser locale (QD-9, BTC-01)", async () => {
+  const spy = vi.spyOn(Number.prototype, "toLocaleString").mockReturnValue("841,64");
+  try {
+    vi.mocked(api.fetchBitcoinContext).mockResolvedValue(retainedResponse(
+      [primaryPoint("2026-11-25", 42.56)],
+      [comparisonPoint("2026-11-25", 41.23, 841.644277)],
+    ));
+    render(<BitcoinContext />);
+    await screen.findByTestId("history-btc-price");
+    expect(screen.getByTestId("history-btc-price").textContent).toContain("$841.64");
+    expect(screen.getByTestId("history-primary").textContent).toContain("42.6");
+    expect(screen.getByTestId("history-btc-price").textContent).not.toContain("841,64");
+  } finally {
+    spy.mockRestore();
+  }
+});

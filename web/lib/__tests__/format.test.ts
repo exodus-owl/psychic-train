@@ -46,10 +46,11 @@ describe("web/lib/format.ts (D-51 rule 4 — fixed locale, no -0, human units)",
     expect(formatSignedPercent(Number.POSITIVE_INFINITY)).toBe("N/A");
   });
 
-  it("formatFundingDailyPct formats daily funding fraction as '% per day', never scientific notation (PRP-03)", () => {
+  it("formatFundingDailyPct formats daily funding fraction as '% per day', never scientific notation or false zero (PRP-03)", () => {
     expect(formatFundingDailyPct(0.0004)).toBe("0.040 % per day");
     expect(formatFundingDailyPct(-0.0004)).toBe("-0.040 % per day");
-    expect(formatFundingDailyPct(-0.0000001)).toBe("0.000 % per day");
+    expect(formatFundingDailyPct(0.000003)).toBe("<0.001 % per day");
+    expect(formatFundingDailyPct(-0.000003)).toBe(">-0.001 % per day");
     expect(formatFundingDailyPct(0)).toBe("0.000 % per day");
     expect(formatFundingDailyPct(null)).toBe("no data");
     expect(formatFundingDailyPct(Number.NaN)).toBe("no data");
@@ -62,13 +63,16 @@ describe("web/lib/format.ts (D-51 rule 4 — fixed locale, no -0, human units)",
     expect(formatAnnualizedVolPct(Number.POSITIVE_INFINITY)).toBe("no data");
   });
 
-  it("formatUnlockPct shows '<0.01%' for small positive unlocks and '0%' only for true zero (PT-26)", () => {
+  it("formatUnlockPct shows '<0.01%' (or '<0.001%' at 3 decimals) for small positive unlocks and '0%' only for true zero (PT-26)", () => {
     expect(formatUnlockPct(0.004)).toBe("<0.01%");
     expect(formatUnlockPct(0.0004)).toBe("<0.01%");
     expect(formatUnlockPct(0.0099)).toBe("<0.01%");
     expect(formatUnlockPct(0.01)).toBe("0.01%");
     expect(formatUnlockPct(0.25)).toBe("0.25%");
     expect(formatUnlockPct(0)).toBe("0%");
+    expect(formatUnlockPct(0.004, 3)).toBe("0.004%");
+    expect(formatUnlockPct(0.0004, 3)).toBe("<0.001%");
+    expect(formatUnlockPct(0, 3)).toBe("0%");
     expect(formatUnlockPct(null)).toBe("size unavailable");
     expect(formatUnlockPct(Number.NaN)).toBe("size unavailable");
   });
