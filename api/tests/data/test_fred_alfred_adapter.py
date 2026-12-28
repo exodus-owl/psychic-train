@@ -223,6 +223,14 @@ def test_history_that_fred_rewrote_is_fetched_whole_and_never_back_dated(world):
     assert cs.as_of([WAL], pd.Timestamp(at)).set_index("event_ts_utc")["value"][pd.Timestamp(rows[i][0], tz="UTC")] == 31337
 
 
+def test_a_value_older_than_its_first_vintage_was_not_known_then(world):
+    """FRED holds DGS10 from 1962, but kept its versions only from later on: before that day nobody could have read it here."""
+    world.fred.publish("DGS10", "2005-06-15", {"1962-01-02": "4.06", "2005-06-14": "4.11"})
+    world.run(series=("DGS10",))
+    sid = "macro:fred:DGS10:-:value"
+    assert known("2005-06-15", sid) == {} and known("2005-06-16", sid) == {"1962-01-02": 4.06, "2005-06-14": 4.11}
+
+
 def test_a_window_that_slides_keeps_every_stored_day(world):
     fred = world.fred
     days = [iso(dt.date(2026, 11, 2) + dt.timedelta(days=i)) for i in range(30)]

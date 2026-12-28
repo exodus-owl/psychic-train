@@ -88,6 +88,14 @@ def test_only_bars_closed_60_seconds_before_the_answer_enter_and_a_lost_one_is_a
     assert len(table(BTC_CLOSE.replace("BTC", "ETH"))) == 1 and table(BTC_CLOSE.replace("BTC", "SOL")).empty
 
 
+def test_quarter_hours_get_a_series_of_their_own(world):
+    candles("2026-12-28T12:01:00Z", "2026-12-28T11:30:00Z", [1, 2, 3], tf="15m")                  # the bar of 12:00 is forming
+    world()
+    got = table(BTC_CLOSE.replace(":1h:", ":15m:"))
+    assert got["event_ts_utc"].tolist() == [pd.Timestamp("2026-12-28T11:30:00Z"), pd.Timestamp("2026-12-28T11:45:00Z")]
+    assert got["value"].tolist() == [1, 2] and table(BTC_CLOSE).empty
+
+
 def test_answers_before_go_live_are_history_and_later_ones_live(world):
     candles("2026-12-28T12:05:00Z", "2026-12-28T10:00:00Z", [1, 2])
     world()

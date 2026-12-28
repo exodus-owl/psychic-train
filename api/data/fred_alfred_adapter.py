@@ -22,7 +22,8 @@ from api.data import catalog_store as cs, lake_ingest
 from api.data.freshness_supervisor import DatasetRunResult, JobContext
 
 BASE_URL = "https://api.stlouisfed.org/fred/"
-SERIES = ("WALCL", "WDTGAL", "WTREGEN", "RRPONTSYD", "DTWEXBGS", "WRESBAL")
+SERIES = ("WALCL", "WDTGAL", "WTREGEN", "RRPONTSYD", "DTWEXBGS", "WRESBAL",
+          "VIXCLS", "VXVCLS", "BAA10Y", "T10Y2Y", "DGS10", "BAMLH0A0HYM2")       # these six: Step V, V-0
 FIRST_DAY, LAST_DAY = "1776-07-04", "9999-12-31"                         # ALFRED's own words for "always"
 WINDOW_VINTAGES = 1500                                                   # FRED takes at most 2,000 in one request
 PAGE_ROWS, PAGE_VINTAGES = 100_000, 10_000

@@ -26,7 +26,11 @@ logger = logging.getLogger(__name__)
 
 BAR_FIELDS = lake_ingest.BAR_FIELDS
 _FRED_UNITS = {fred_adapter.WALCL: "USD millions", fred_adapter.TGA: "USD millions", fred_adapter.TGA_WEDNESDAY: "USD millions",
-               fred_adapter.RRP: "USD billions", fred_adapter.BROAD_DOLLAR: "index"}
+               fred_adapter.RRP: "USD billions", fred_adapter.BROAD_DOLLAR: "index", "VIXCLS": "index", "VXVCLS": "index",
+               "BAA10Y": "percent", "T10Y2Y": "percent", "DGS10": "percent", "BAMLH0A0HYM2": "percent"}
+_FRED_NAMES = {"VIXCLS": "expected swings of US shares, 30 days (VIX)", "VXVCLS": "expected swings of US shares, 3 months",
+               "BAA10Y": "Baa company bonds above 10-year US bonds", "T10Y2Y": "10-year above 2-year US bonds",
+               "DGS10": "10-year US bonds, yield", "BAMLH0A0HYM2": "US high-yield bonds, spread"}
 # The factors `htf_evidence` ranks against their own past (`EvidenceEngine.ranked`).
 RANKED = ("mvrv", "puell", "lth_loss_share_150d", "reserve_risk", "supply_loss_share", "realized_loss_pressure",
           "mining_pressure_proxy", "pi_ratio", "closing_drawdown", "ath_age", "previous_halving_high")
@@ -67,7 +71,8 @@ def describe(parts: dict[str, str]) -> tuple[str, str, str]:
                        "volume_quote": (money, "linear")}.get(field, (money, "log"))
         return f"{item} {_words(field)}, {interval} bars ({_words(source)})", unit, scale
     if family == "macro":
-        return f"FRED {item}", _FRED_UNITS.get(item, "as published by FRED"), "linear"
+        name = f"FRED {item}: {_FRED_NAMES[item]}" if item in _FRED_NAMES else f"FRED {item}"
+        return name, _FRED_UNITS.get(item, "as published by FRED"), "linear"
     if family == "regime" and item in components.SPEC_BY_ID:
         spec = components.SPEC_BY_ID[item]
         return spec.label, spec.unit, "linear"
@@ -85,7 +90,8 @@ def describe(parts: dict[str, str]) -> tuple[str, str, str]:
         return f"{item} funding rate{every} ({_words(source)})", "fraction", "linear"
     if family == "perp":
         unit, scale = {"oracle_px": ("USD", "log"), "mark_px": ("USD", "log"), "impact_spread_bps": ("bps", "bps"),
-                       "open_interest_usd": ("USD", "linear"), "premium": ("fraction", "linear"),
+                       "open_interest_usd": ("USD", "linear"), "open_interest_coin": ("coins", "linear"),
+                       "premium": ("fraction", "linear"), "premium_index": ("fraction", "linear"),
                        "funding_pred": ("fraction", "linear")}.get(field, ("number", "linear"))
         return f"{item} {_words(field)} ({_words(source)})", unit, scale
     if family == "htf":

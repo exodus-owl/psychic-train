@@ -2,7 +2,7 @@
 name: plan:step-v-v0-hourly
 description: "Step V phase V-0: hourly Binance futures bars with buying volume, open interest in coins and the premium index for BTC, ETH and SOL in the research store; six more FRED series; Hyperliquid 15-minute bars for three coins."
 date: 28-12-26
-status: written 28-12-26; waits for the plan check (D-53) and the owner's go
+status: Gate PASS 28-12-26; PR 1 built 28-12-26
 metadata:
   node_type: memory
   type: plan
@@ -39,6 +39,7 @@ Out: V-1 (any reading or lane), any test on prices or returns, order-book depth,
 | F9 | `openInterestHist` at 14:11 had the row of 14:00. It serves about 30 days | A forward run at :05 can still miss the newest hour; the next run takes it |
 | F10 | `volume` and `taker_buy_volume` per day are in `lake_xv_binance_usdm` already (`FIELDS`) | This part of V-0 is done |
 | F11 | `lake_hl_perp_bars` runs live since 21-12-26 and serves 5,000 bars per question. The store's reader takes any interval of the grammar, `15m` included | One line of intervals and a list of three coins. This is the only part that starts working at once |
+| F12 | First version that FRED kept, asked on 28-12-26: `DGS10` 2005-06-28, `VIXCLS` 2010-11-22, `BAA10Y` and `T10Y2Y` 2014-01-27, `VXVCLS` 2014-04-17, `BAMLH0A0HYM2` 2023-12-29. `DGS10` has 5,177 versions, more than the 2,000 FRED gives at once | A test from 2020 on may use all but the last. The present windows of 1,500 versions handle `DGS10` |
 
 ## Decisions in this plan
 
@@ -53,7 +54,7 @@ Out: V-1 (any reading or lane), any test on prices or returns, order-book depth,
 | P7 | An hour without a trade is no bar (as MF-1b). Premium has no volume: every hour given is stored | Same rule in both datasets |
 | P8 | History rows are `backfill`, known 60 seconds after the end of their hour (`exchange_close`); live rows at their commit | Spec rule 2 |
 | P9 | Classes at the store: prices `price_level`, volumes and open interest `flow_volume`, premium `rate_bounded` | Spec table |
-| P10 | FRED: `VIXCLS, VXVCLS, BAA10Y, T10Y2Y, DGS10, BAMLH0A0HYM2`. No other change. The builder measures on the first rehearsal from which day each has vintages and writes it here. **A value from before its first vintage is not "known then"** and the catalog shows the first known day | Otherwise a test would use values nobody could have seen |
+| P10 | FRED: `VIXCLS, VXVCLS, BAA10Y, T10Y2Y, DGS10, BAMLH0A0HYM2`. No other change. The builder measures on the first rehearsal from which day each has vintages and writes it here. **A value from before its first vintage is not "known then"** (F12 has the days). The catalog gets no new field for it: a question "as of" a day already leaves such values out | Otherwise a test would use values nobody could have seen |
 | P11 | 15-minute bars of BTC, ETH, SOL on Hyperliquid: `INTERVALS` gets an optional list of coins. About 52 days come with the first run | Spec table. Research only, on no page |
 | P12 | Catalog: `open_interest_coin` is "coins", linear; `premium_index` is "fraction", linear; units for the six FRED ids | Else they show as "number" |
 
@@ -108,4 +109,6 @@ PR 2
 Round 1 by agy (28-12-26, `step-v-v0-plan-check-r1_28-12-26.md`): CONDITIONAL, three findings. Taken over: 1 (premium near zero, P4, with a limit ten times
 tighter than proposed, because files and live answers were equal in 500 of 500 rows), 2 (reason for 300 MB written down), 3 (`volume_quote` left out, P1).
 
-Gate: pending (round 2 by agy)
+Round 2 by agy (28-12-26, `step-v-v0-plan-check-r2_28-12-26.md`): all resolved.
+
+Gate: PASS

@@ -16,7 +16,7 @@ UTC = timezone.utc
 H = 3_600_000
 NOW = datetime(2026, 12, 21, 16, 1, 30, tzinfo=UTC)
 NOW_MS = int(NOW.timestamp() * 1000)
-STEPS = {"1h": H, "4h": 4 * H, "1d": 24 * H}
+STEPS = {"15m": H // 4, "1h": H, "4h": 4 * H, "1d": 24 * H}
 
 
 def free_bucket() -> hl_archive.WeightBucket:
@@ -143,6 +143,15 @@ def test_bars_first_run_backfills_window_and_sets_cursors(isolated_cache):
     assert s.records == len(rows) and s.last_bar_utc == "2026-12-21T16:00:00Z"
 
 
+def test_quarter_hours_are_kept_for_the_chosen_coins_only(isolated_cache):
+    fake = FakeHL(first_bar_ms=NOW_MS - 400 * 24 * H)
+    bars(fake)
+    quarter = [c["req"] for c in fake.calls if c["type"] == "candleSnapshot" and c["req"]["interval"] == "15m"]
+    assert [(r["coin"], r["startTime"]) for r in quarter] == [("BTC", NOW_MS - 5000 * H // 4)]
+    assert hl_archive.Cursors(hl_perp_bars_adapter.DATASET).get("15m|BTC") == int(
+        datetime(2026, 12, 21, 15, 45, tzinfo=UTC).timestamp() * 1000)                 # the bar of 16:00 is still open
+
+
 def test_bars_forward_run_fetches_from_cursor_and_skips_unclosed(isolated_cache):
     fake = FakeHL(first_bar_ms=NOW_MS - 30 * 24 * H)
     bars(fake)
@@ -150,7 +159,8 @@ def test_bars_forward_run_fetches_from_cursor_and_skips_unclosed(isolated_cache)
     later = NOW + timedelta(hours=4)  # 20:01: new 4h and 1h bars, no new 1d bar
     s = bars(fake, now=later)
     reqs = [c["req"] for c in fake.calls if c["type"] == "candleSnapshot"]
-    assert {(r["coin"], r["interval"]) for r in reqs} == {("BTC", "4h"), ("BTC", "1h"), ("xyz:AAPL", "4h"), ("xyz:AAPL", "1h")}
+    assert {(r["coin"], r["interval"]) for r in reqs} == {("BTC", "4h"), ("BTC", "1h"), ("BTC", "15m"), ("xyz:AAPL", "4h"),
+                                                          ("xyz:AAPL", "1h")}
     btc_1h = next(r for r in reqs if r["coin"] == "BTC" and r["interval"] == "1h")
     assert btc_1h["startTime"] == int(datetime(2026, 12, 21, 16, tzinfo=UTC).timestamp() * 1000)
     assert hl_archive.Cursors(hl_perp_bars_adapter.DATASET).get("1h|BTC") == int(
