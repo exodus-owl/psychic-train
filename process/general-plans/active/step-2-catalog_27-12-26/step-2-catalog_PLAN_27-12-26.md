@@ -261,6 +261,7 @@ Branch `claude/step2-pr5-diagnostics`. New packages: `ruptures`, `stumpy`, `dcor
 | B44 | A writer that died leaves `pending_input` | Replaced after 2 minutes by the next question, or by the worker's hourly tidying |
 | B45 | Step 25, thirty minutes on the PC | Rehearsed on a copy of real prices with a real worker process: first answers 5 to 41 s, worker at most 533 MB, lowest free memory 1,273 MB. The thirty minutes themselves follow after the merge, when the owner turns the worker on |
 | B46 | Seen on the live site on 28-12-26 after a restart, on a busy PC | The first `GET /api/catalog/series` took 40 to 49 s, the next ones 0.01 to 2.4 s: the list is made at the first question. No page asks it yet. Before Step 3 uses it, the list must be made after the start, not by the first visitor |
+| B47 | `main` went red after #405: numba crashed while `dcor` loaded | Processes that share numba's folder with compiled code can crash or run each other's code (numba issue 11016). Measured on GitHub: 5 of 200 processes crashed with one folder, 0 of 200 with a folder each. Now every process has its own; the first analysis after a start takes about 40 to 80 s |
 
 ## Repairs r1 (builder, 27-12-26)
 

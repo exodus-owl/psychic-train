@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import math
+import os
+import subprocess
 import sys
 
-import dcor
 import numpy as np
 import pytest
 from pydantic import ValidationError
@@ -13,6 +14,9 @@ from api.analytics.transforms.base import Frame, TransformError
 from api.analytics.transforms.diagnostics import SPECS
 from api.analytics.transforms.registry import TRANSFORMS
 from api.analytics.transforms.retrospective import ccf, dependence, pelt, regime_heatmap
+from api.tests.tooling_guards._common import REPO_ROOT
+
+import dcor  # isort: skip  after the package, which gives numba a folder of its own first
 
 HOUR = 3_600_000
 
@@ -25,6 +29,19 @@ def frame(v) -> Frame:
 def ask(op: str, *lines, from_ms: int = 0, **params) -> dict:
     spec = TRANSFORMS[op]
     return spec.run({role: frame(v) for role, v in zip(spec.input_roles, lines, strict=True)}, spec.params_model(**params), from_ms).static
+
+
+def test_no_two_processes_share_compiled_code(tmp_path):
+    """Shared, numba 0.68.1 crashes or runs the code of another function (numba issue 11016)."""
+    code = ("import api.analytics.transforms.retrospective.dependence, os\nfrom numba.core import config\n"
+            "print(config.CACHE_DIR, len(os.listdir(config.CACHE_DIR)))")
+    env = {**os.environ, "NUMBA_CACHE_DIR": str(tmp_path)}                      # as a child of a process that has one
+    both = [subprocess.Popen([sys.executable, "-c", code], cwd=REPO_ROOT, env=env, stdout=subprocess.PIPE, text=True) for _ in "ab"]
+    said = [p.communicate(timeout=300)[0].split() for p in both]
+    assert [p.returncode for p in both] == [0, 0]
+    folders = {folder for folder, _ in said}
+    assert len(folders) == 2 and all(int(n) > 0 for _, n in said)
+    assert not list(tmp_path.iterdir()) and not any(os.path.exists(f) for f in folders)
 
 
 def ar1(rng, n: int, phi: float) -> np.ndarray:
