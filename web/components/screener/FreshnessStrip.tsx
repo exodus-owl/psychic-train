@@ -117,6 +117,15 @@ export function FreshnessStrip({
               {banner.text}
             </span>
           )}
+          {banner.refreshing && banner.kind !== "refreshing" && (
+            <span
+              data-testid="strip-refreshing-note"
+              className="freshness-strip__badge freshness-strip__badge--ok"
+              role="status"
+            >
+              Refreshing…
+            </span>
+          )}
           {banner.clock && (
             <span className="freshness-strip__item" data-testid="strip-clock">
               {banner.clock}

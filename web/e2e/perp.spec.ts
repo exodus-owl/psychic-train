@@ -270,9 +270,35 @@ test.describe("intentional API failure state", () => {
   await page.route("**/api/perp/**", route => route.abort("failed"));
   await page.goto("/perp");
   await expect(page.getByRole("alert").filter({ hasText: /failed|unavailable/i }).first()).toBeVisible();
+  await expect(page.getByTestId("perp-series-retry")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Perp workbench" })).toBeVisible();
   await expect(page.getByTestId("perp-readout")).toHaveCount(0);
 });
+});
+
+test.describe("QD-30 concurrent /perp tabs", () => {
+  test.use({
+    allowExpectedErrors: {
+      console: [/Failed to load resource: the server responded with a status of 503/],
+      reason: "3 simultaneous /perp tabs intentionally contend on the 2-slot perp semaphore and recover via 1/2/4 s retry",
+    },
+  });
+
+  test("three simultaneous /perp tabs recover from busy responses and all render four panes", async ({ browser, baseURL }) => {
+    test.setTimeout(90_000);
+    const context = await browser.newContext({ baseURL });
+    try {
+      const pages = await Promise.all([context.newPage(), context.newPage(), context.newPage()]);
+      await Promise.all(pages.map((p) => p.goto("/perp")));
+      for (const p of pages) {
+        await expect(p.locator(".perp-pane-plot")).toHaveCount(4, { timeout: 30_000 });
+        await expectRange(p, Math.max(0, gridLength() - 365), gridLength() - 1);
+        await expect(p.getByTestId("perp-series-retry")).toHaveCount(0);
+      }
+    } finally {
+      await context.close();
+    }
+  });
 });
 
 test.describe.serial("explicit local decisions", () => {

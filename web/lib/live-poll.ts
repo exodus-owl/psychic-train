@@ -28,9 +28,17 @@ import type { RefreshStatus } from "@/lib/types/refresh";
 
 export const POLL_INTERVAL_MS = 60_000;
 export const FAST_POLL_INTERVAL_MS = 1_500;
+export const RETRY_FIRST_FAILURE_MS = 5_000;
+export const UNREACHABLE_FAILURE_THRESHOLD = 2;
 export const CHECK_TIMEOUT_MS = 10_000;
 export const MAX_WAIT_MS = 300_000;
 export const CLOCK_TICK_MS = 30_000;
+
+function failureWaitMs(intervalMs: number, failures: number): number {
+  if (failures <= 0) return intervalMs;
+  if (failures < UNREACHABLE_FAILURE_THRESHOLD) return RETRY_FIRST_FAILURE_MS;
+  return Math.min(intervalMs * 2 ** (failures - 1), MAX_WAIT_MS);
+}
 
 export interface LiveData {
   tick: number;
@@ -271,7 +279,7 @@ export class LivePoller {
     this.emit();
 
     const failures = this.status.failures;
-    this.schedule(failures > 0 ? Math.min(this.intervalMs * 2 ** failures, MAX_WAIT_MS) : this.intervalMs);
+    this.schedule(failureWaitMs(this.intervalMs, failures));
   }
 
   private onSuccess(next: RefreshStatus): void {
@@ -301,7 +309,10 @@ export class LivePoller {
   }
 
   private onFailure(): void {
-    this.status = { phase: "failed", failures: this.status.failures + 1, lastGood: this.status.lastGood };
+    const failures = this.status.failures + 1;
+    const phase: LivePhase =
+      failures >= UNREACHABLE_FAILURE_THRESHOLD ? "failed" : this.status.lastGood !== null ? "ok" : "waiting";
+    this.status = { phase, failures, lastGood: this.status.lastGood };
   }
 
   private refreshClock(notify = true): void {
@@ -499,7 +510,10 @@ export class FreshnessPoller {
   private async runCheck(source: "idle" | "fast"): Promise<void> {
     if (!this.running || !this.isVisible()) return;
     if (this.inflight) {
-      if (source === "fast" && (this.lastInFlight || this.sawInFlight || this.mutationPending)) {
+      if (source === "idle") {
+        // Keep the idle loop alive even if the 60 s timer collides with an in-flight fast poll.
+        this.scheduleIdle(this.intervalMs);
+      } else if (this.lastInFlight || this.sawInFlight || this.mutationPending) {
         this.scheduleFast(this.fastIntervalMs);
       }
       return;
@@ -539,17 +553,22 @@ export class FreshnessPoller {
       if (this.idleSettled > 1) {
         this.data = { ...this.data, tick: this.data.tick + 1 };
       }
-      const failures = this.state.failures;
-      this.scheduleIdle(failures > 0 ? Math.min(this.intervalMs * 2 ** failures, MAX_WAIT_MS) : this.intervalMs);
     }
 
-    // Fast-poll ONLY while `in_flight === true` or a mutation was signaled and has not settled yet.
-    if (result !== null && !timedOut && (result.in_flight || this.mutationPending)) {
-      this.scheduleFast(this.fastIntervalMs);
-    } else if (result === null || timedOut) {
+    if (result === null || timedOut) {
       this.mutationPending = false;
       this.sawInFlight = false;
       this.clearFastTimer();
+      // Schedule the quick 5 s retry (or backoff on >= 2 failures) whether "idle" or "fast" failed first.
+      this.scheduleIdle(failureWaitMs(this.intervalMs, this.state.failures));
+    } else {
+      if (source === "idle") {
+        this.scheduleIdle(this.intervalMs);
+      }
+      // Fast-poll ONLY while `in_flight === true` or a mutation was signaled and has not settled yet.
+      if (result.in_flight || this.mutationPending) {
+        this.scheduleFast(this.fastIntervalMs);
+      }
     }
 
     this.emit();
@@ -603,14 +622,16 @@ export class FreshnessPoller {
 
   private onFailure(): void {
     const failures = this.state.failures + 1;
+    const phase: LivePhase =
+      failures >= UNREACHABLE_FAILURE_THRESHOLD ? "failed" : this.state.summary !== null ? "ok" : "waiting";
     this.state = {
-      phase: "failed",
+      phase,
       failures,
       summary: this.state.summary,
       serverMs: this.state.serverMs,
     };
     this.status = {
-      phase: "failed",
+      phase,
       failures,
       lastGood: this.status.lastGood,
     };

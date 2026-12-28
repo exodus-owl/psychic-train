@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  approvePerpModel,
   confirmPerpModel,
   fetchPerpModels,
   fetchPerpSeries,
@@ -138,5 +139,108 @@ describe("perp API GET deduplication and mutation invalidation", () => {
     const [staleRes, freshRes] = await Promise.all([beforeMutation, duringMutation, mutation]);
     expect(staleRes.models).toEqual([{ id: "m1", state: "pending" }]);
     expect(freshRes.models).toEqual([{ id: "m1", state: "confirmed" }]);
+  });
+
+  it("(f) retries GET on 503/429 with 1 s, 2 s, 4 s delays and reports each retry", async () => {
+    const delays: number[] = [];
+    const attempts: Array<{ attempt: number; total: number; status: number }> = [];
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ detail: "busy" }, 503))
+      .mockResolvedValueOnce(jsonResponse({ detail: "rate_limited" }, 429))
+      .mockResolvedValueOnce(jsonResponse({ symbol: "BTC", series: [] }, 200));
+
+    const res = await fetchPerpSeries("BTC", undefined, undefined, {
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+      onRetry: (attempt, total, status) => {
+        attempts.push({ attempt, total, status });
+      },
+    });
+    expect(res.symbol).toBe("BTC");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(delays).toEqual([1_000, 2_000]);
+    expect(attempts).toEqual([
+      { attempt: 2, total: 4, status: 503 },
+      { attempt: 3, total: 4, status: 429 },
+    ]);
+  });
+
+  it("(g) stops after 3 busy retries (4 attempts total) and does not retry timeouts or network errors", async () => {
+    const delays: number[] = [];
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ detail: "busy" }, 503))
+      .mockResolvedValueOnce(jsonResponse({ detail: "busy" }, 503))
+      .mockResolvedValueOnce(jsonResponse({ detail: "busy" }, 503))
+      .mockResolvedValueOnce(jsonResponse({ detail: "busy" }, 503));
+
+    await expect(
+      fetchPerpModels({
+        sleep: async (ms) => {
+          delays.push(ms);
+        },
+      }),
+    ).rejects.toThrow(/503/);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(delays).toEqual([1_000, 2_000, 4_000]);
+
+    fetchMock.mockReset();
+    const timeoutErr = new Error("timed out");
+    timeoutErr.name = "TimeoutError";
+    fetchMock.mockRejectedValueOnce(timeoutErr);
+    await expect(
+      fetchPerpModels({
+        sleep: async () => {
+          throw new Error("should not retry timeout");
+        },
+      }),
+    ).rejects.toThrow(/timed out/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockReset();
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(
+      fetchPerpModels({
+        sleep: async () => {
+          throw new Error("should not retry network error");
+        },
+      }),
+    ).rejects.toThrow(/Failed to fetch/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("(h) never retries POST decisions on 503 or 429 (F1)", async () => {
+    for (const status of [503, 429]) {
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(jsonResponse({ detail: "busy" }, status));
+      await expect(approvePerpModel("m1", { model_version: "1" })).rejects.toThrow(new RegExp(String(status)));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("(i) notifies every caller joined to an in-flight GET when a 503 retry happens (F2)", async () => {
+    const firstResp = deferred<Response>();
+    fetchMock
+      .mockReturnValueOnce(firstResp.promise)
+      .mockResolvedValueOnce(jsonResponse({ symbol: "BTC", series: [] }, 200));
+
+    const seenA: number[] = [];
+    const seenB: number[] = [];
+    const p1 = fetchPerpSeries("BTC", undefined, undefined, {
+      sleep: async () => {},
+      onRetry: (attempt) => seenA.push(attempt),
+    });
+    const p2 = fetchPerpSeries("BTC", undefined, undefined, {
+      sleep: async () => {},
+      onRetry: (attempt) => seenB.push(attempt),
+    });
+
+    firstResp.resolve(jsonResponse({ detail: "busy" }, 503));
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.symbol).toBe("BTC");
+    expect(r2.symbol).toBe("BTC");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(seenA).toEqual([2]);
+    expect(seenB).toEqual([2]);
   });
 });
