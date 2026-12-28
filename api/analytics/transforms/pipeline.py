@@ -34,7 +34,7 @@ def check_chain(chain: Sequence[Step], kind: str) -> None:
             raise TransformError("terminal-op-order", f"{ended} must be the last operation")
         if spec.input_kind != kind:
             raise TransformError("kind-mismatch", f"{step.op} needs {spec.input_kind}, not {kind}")
-        if set(step.inputs) != set(spec.input_roles[1:]):
+        if set(step.inputs) - set(spec.optional_roles) != set(spec.input_roles[1:]):
             raise TransformError("role-missing", f"{step.op} needs a series for {list(spec.input_roles[1:])}")
         try:
             spec.params_model.model_validate(dict(step.params))
@@ -53,7 +53,8 @@ def run_chain(frame: Frame, chain: Sequence[Step], bound: Mapping[str, Frame]) -
         others = {role: aligned(bound[sid], frame) for role, sid in step.inputs.items()}
         result = spec.run({spec.input_roles[0]: frame, **others}, params)
         reasons += [r for r in result.reasons if r not in reasons]
-        frame = Frame(frame.t_ms, frame.step_ms, {"value": result.fields[spec.output_fields[0]]}, frame.days_per_year)
+        if spec.output_fields:                           # a study has none, and is always the last one
+            frame = Frame(frame.t_ms, frame.step_ms, {"value": result.fields[spec.output_fields[0]]}, frame.days_per_year)
     result.reasons = tuple(reasons)
     return result
 

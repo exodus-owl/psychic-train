@@ -166,6 +166,7 @@ class TransformSpec:
     min_periods: Callable[[Any], int]                    # valid inputs before the first value
     warmup_points: Callable[[Any], int]                  # positions read before the first one shown
     input_roles: tuple[str, ...] = ("x",)
+    optional_roles: tuple[str, ...] = ()                 # may be bound; without it the first role takes its place
     input_kind: Literal["line", "ohlc", "bars", "panel"] = "line"     # bars: close and volume; panel: all instruments at once
     output_kind: Literal["line", "markers", "lag_profile", "matrix", "fan", "segments"] = "line"
     op_class: Literal["feature", "derive", "xs_feature", "study", "diagnostic"] = "feature"
