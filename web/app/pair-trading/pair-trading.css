@@ -2884,8 +2884,20 @@
 .pt-shell-meta .pt-status {
   margin-bottom: 0;
 }
+.pt-shell-meta .pt-count-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+}
 .pt-shell-top > .freshness-strip {
-  min-height: 96px;
+  min-height: 112px;
+}
+.pt-shell-top > .freshness-strip [data-testid="strip-alerts"] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
 }
 .pt-chart-head {
   min-height: 32px;
@@ -3020,9 +3032,15 @@
     min-height: 164px;
   }
   .pt-shell-top > .freshness-strip {
-    min-height: 204px;
+    min-height: 244px;
+  }
+  .pt-shell-top > .freshness-strip [data-testid="strip-alerts"] {
+    -webkit-line-clamp: 2;
   }
   .pt-shell-meta {
     min-height: 112px;
+  }
+  .pt-shell-meta .pt-count-line {
+    -webkit-line-clamp: 2;
   }
 }

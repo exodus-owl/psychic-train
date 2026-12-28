@@ -374,10 +374,10 @@ test.describe("/pair-trading Screen (Phase 03)", () => {
       await expect(page.getByTestId("pt-btc-vol")).toHaveText(
         `BTC vol 7d ${vol(f.co_movement.btc_vol["7d"]!)}/day · 90d ${vol(f.co_movement.btc_vol["90d"]!)}/day`);
       await expect(page.getByTestId("pt-cm-not-drawn")).toContainText("not enough history");
-      await page.getByTestId("pt-screen-details").locator("summary").click();
+      await page.getByTestId("pt-screen-details").locator("> summary").click();
       await expect(page.getByTestId("pt-cm-not-drawn-ADA")).toBeVisible();
       await expect(page.getByTestId("pt-cm-not-drawn-ADA")).toContainText("not enough history");
-      await page.getByTestId("pt-screen-details").locator("summary").click();
+      await page.getByTestId("pt-screen-details").locator("> summary").click();
       await page.getByTestId("pt-sort-corr").click();
       const order = await page.getByTestId(/^pt-coin-row-/).evaluateAll((rows) => rows.map((r) =>
         (r as HTMLElement).dataset.testid!.replace("pt-coin-row-", "")));
@@ -663,15 +663,26 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
         await freshHeld;
         const resp = await route.fetch();
         const body = await resp.json();
-        const longItems = (body.items ?? []).map((it: Record<string, unknown>, idx: number) => idx === 0 ? {
-          ...it,
-          label: "Pair Trading Market Bars, Supply Archive and Unlock Watch",
-          status: "warning",
-          reason: "stale_collector_heartbeat_on_secondary_venue_mirror",
-          as_of_utc: "2026-12-28T19:45:00Z",
-          fetched_at_utc: "2026-12-28T19:46:12Z",
-        } : it);
-        await route.fulfill({ response: resp, json: { ...body, items: longItems } });
+        const pt = body.domains?.pair_trading ?? {};
+        await route.fulfill({
+          response: resp,
+          json: {
+            ...body,
+            domains: {
+              ...body.domains,
+              pair_trading: {
+                ...pt,
+                status: "warning",
+                alerts: [
+                  "pair_trading_collector:collector_stopped",
+                  "pair_trading_feeds:timeout",
+                  "pair_trading_supply_archive:archive_gap",
+                  "stale_collector_heartbeat_on_secondary_venue_mirror",
+                ],
+              },
+            },
+          },
+        });
       });
 
       let releaseSec!: () => void;
@@ -687,10 +698,12 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
           response: resp,
           json: {
             ...body,
-            section_status: "warning",
-            headline_count: 148,
-            headline_window_hours: 24,
-            universe_as_of: "2026-12-28T19:45:00Z",
+            headlines_24h: {
+              ...(body.headlines_24h ?? {}),
+              lanes_collected: 2,
+              lanes_approved: 5,
+              stored: { state: "ok", value: 148, reason: "", prov: null, unavailable_since: null },
+            },
           },
         });
       });
@@ -704,16 +717,19 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
       await Promise.all([freshSeen, secSeen, cond.seen, scr.seen, cm.seen]);
       const initial = await tableTop(page);
 
-      releaseFresh();
-      releaseSec();
-      cond.release();
-      scr.release();
-      cm.release();
-      await expect(page.getByTestId("pt-context-bar")).toBeVisible();
-      await expect(page.getByTestId("pt-chart")).toBeVisible();
-      await expect(page.getByTestId("pt-cm-list-span")).toBeVisible();
-      const after = await tableTop(page);
-      expect(Math.abs(after - initial), `${width}px long freshness+section: ${initial} -> ${after}`).toBeLessThanOrEqual(2);
+      const steps: Array<[string, () => void, () => Promise<void>]> = [
+        ["freshness", releaseFresh, async () => { await expect(page.getByTestId("strip-alerts")).toBeVisible(); }],
+        ["section", releaseSec, async () => { await expect(page.getByTestId("pt-section-status")).toBeVisible(); }],
+        ["conditions", cond.release, async () => { await expect(page.getByTestId("pt-context-bar")).toBeVisible(); }],
+        ["screen", scr.release, async () => { await expect(page.getByTestId("pt-chart")).toBeVisible(); }],
+        ["cm", cm.release, async () => { await expect(page.getByTestId("pt-cm-list-span")).toBeVisible(); }],
+      ];
+      for (const [name, release, waitReady] of steps) {
+        release();
+        await waitReady();
+        const now = await tableTop(page);
+        expect(Math.abs(now - initial), `${width}px after ${name}: ${initial} -> ${now}`).toBeLessThanOrEqual(2);
+      }
 
       const overflow = await page.getByTestId("pt-chart-host").evaluate((el) => ({
         scrollHeight: el.scrollHeight,
