@@ -23,6 +23,7 @@ SCANNED = ("data", "analytics", "routers", "scripts")
 
 # (module, function) -> `read_parquet` queries in it. A new query fails the guard until it is listed here.
 MULTI_FILE = {
+    ("analytics/catalog/sources.py", "_spans"): 1,
     ("data/cache.py", "read_liqtide_history"): 1,
     ("data/catalog_store.py", "legacy_views"): 5,
     ("data/pair_trading/bar_store.py", "_batch_frames"): 2,

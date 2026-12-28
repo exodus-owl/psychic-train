@@ -218,7 +218,7 @@ def archive_snapshots(ctx: JobContext) -> DatasetRunResult:
 
 # --- b5: the perp stores -----------------------------------------------------------------------------------------------
 
-def _funding(venue: str, coin: str, known: pd.DataFrame) -> tuple[pd.DataFrame | None, pd.Timestamp | None, dict[str, Any]]:
+def funding_rows(venue: str, coin: str, known: pd.DataFrame) -> tuple[pd.DataFrame | None, pd.Timestamp | None, dict[str, Any]]:
     from api.data.perp import daily_store
 
     read = daily_store.read_events(venue, coin)
@@ -243,7 +243,7 @@ def _funding(venue: str, coin: str, known: pd.DataFrame) -> tuple[pd.DataFrame |
     return rows, (boundary if pd.notna(boundary) else None), counts
 
 
-def _snapshots(coin: str, today: dt.date, known: pd.DataFrame) -> tuple[list[pd.DataFrame], list[tuple], list[str]]:
+def snapshot_rows(coin: str, today: dt.date, known: pd.DataFrame) -> tuple[list[pd.DataFrame], list[tuple], list[str]]:
     from api.data.perp import daily_store, hl_snapshot, snapshot_scan
 
     records = hl_snapshot.read_snapshots(coin, dt.date(2020, 1, 1), today + dt.timedelta(days=1))
@@ -289,12 +289,12 @@ def mirror_perp(ctx: JobContext) -> DatasetRunResult:
     try:
         for coin in paths.SYMBOLS:
             for venue in VENUES:
-                rows, boundary, counts[f"{venue.lower()}:{coin}"] = _funding(venue, coin, known)
+                rows, boundary, counts[f"{venue.lower()}:{coin}"] = funding_rows(venue, coin, known)
                 if rows is not None:
                     raw.append(rows)
                     if boundary is not None:
                         first_live[rows["series_id"].iloc[0]] = boundary
-            parts, g, n = _snapshots(coin, ctx.now_utc.astimezone(UTC).date(), known)
+            parts, g, n = snapshot_rows(coin, ctx.now_utc.astimezone(UTC).date(), known)
             snaps, gaps, names = snaps + parts, gaps + g, names + n
     except (daily_store.StoreIntegrityError, snapshot_scan.StoreIntegrityError) as e:
         return DatasetRunResult(status="unavailable", reason="store_integrity", error_code=str(e), updated=False)
