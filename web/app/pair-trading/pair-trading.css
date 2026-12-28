@@ -2891,7 +2891,7 @@
   overflow: hidden;
 }
 .pt-shell-top > .freshness-strip {
-  min-height: 112px;
+  min-height: 96px;
 }
 .pt-shell-top > .freshness-strip [data-testid="strip-alerts"] {
   display: -webkit-box;

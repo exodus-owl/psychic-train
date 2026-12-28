@@ -718,7 +718,11 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
       const initial = await tableTop(page);
 
       const steps: Array<[string, () => void, () => Promise<void>]> = [
-        ["freshness", releaseFresh, async () => { await expect(page.getByTestId("strip-alerts")).toBeVisible(); }],
+        ["freshness", releaseFresh, async () => {
+          await expect(page.getByTestId("strip-alerts")).toBeVisible();
+          await expect(page.getByTestId("strip-alerts-more")).toHaveText("+3 more (System)");
+          await expect(page.getByTestId("strip-alerts-more")).toHaveAttribute("href", "/system");
+        }],
         ["section", releaseSec, async () => { await expect(page.getByTestId("pt-section-status")).toBeVisible(); }],
         ["conditions", cond.release, async () => { await expect(page.getByTestId("pt-context-bar")).toBeVisible(); }],
         ["screen", scr.release, async () => { await expect(page.getByTestId("pt-chart")).toBeVisible(); }],
