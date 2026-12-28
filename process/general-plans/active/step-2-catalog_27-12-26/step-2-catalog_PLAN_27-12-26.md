@@ -210,6 +210,23 @@ Branch `claude/step2-pr2-cross-section`. No new package. `panel_pipeline` is in 
 | B14 | U1 to U6 (who is eligible) need the listing data | They come in as a table of yes and no; Step 5 builds them (MF-4) |
 | B15 | "At least 10 names" (5.5) | A rule of the decision, not of the rank; Step 5 |
 
+## Found while building PR 3 (builder, 28-12-26)
+
+Branch `claude/step2-pr3-catalog-list`, on top of PR 2. No new package. Tried read-only on the owner's real data with the network closed: about 2,000 series in all eight domains. The first build after a start takes about 25 s, nearly all of it reading perp history and first imports; after that about 1 s, once a minute at most.
+
+| # | Point | What the code does |
+|---|---|---|
+| B16 | One series, two places | `sources.describe` gives name, unit and scale from the id alone, for the lake and for today's files; what the lake was told by the provider wins |
+| B17 | A Screener key such as `PEPE` is not the venue's name (`kPEPE`). Only the exchange's market list knows, and a source may not ask for it | The list that the refresh worker has loaded is used (`ccxt_adapter.loaded_exchange`). Until then the coin is left out and `problems` says `market_list_not_loaded`; a wrong name would be worse |
+| B18 | One unreadable store must not hide the rest, and may not go unnoticed | The answer has `problems`: domain, or `lake`, with the reason. No path or message of the error itself |
+| B19 | A series that only the lake holds, while its job is off | It stays in the list, from the lake. S2: turning the lake off removes no series |
+| B20 | `onchain_cmp` ids in S2 do not say which of the two metrics | The field does: `transactions_rolling_z_180_ema28` |
+| B21 | Span of a calculated series | Given when it costs little. For the Bitcoin ranks and the 30-day correlation it is empty; working those out for a list would load the whole calculation |
+| B22 | Google Trends keeps categories under names with spaces | Those have no valid id (P6) and are left out; `pytrends-blended` has the same categories with proper names |
+| B23 | `sources` "never write": the bar store repairs its own small summary file when a bar file changed outside it | Existing behaviour of every page that reads it. With a correct summary nothing is written, which the test checks |
+| B24 | S2 puts `read()` in each source | It comes with PR 4, which needs it, together with its tests |
+| B25 | Perp rows | Made by the functions of the lake's own mirror job (`funding_rows`, `snapshot_rows`), so an id means the same in both |
+
 ## Repairs r1 (builder, 27-12-26)
 
 Plan check r1 by agy on `00f4de6d`: CONDITIONAL, four findings (`step-2-plan-review-r1_27-12-26.md`). Each was checked against the code and the spec; all four are right and taken over.

@@ -241,6 +241,11 @@ def _exchange():
         return _exchange_instance
 
 
+def loaded_exchange():
+    """The exchange when its market list is already here, else None. Never loads it."""
+    return _exchange_instance
+
+
 def reset_exchange_cache() -> None:
     """Test seam — drop the cached instance and the markets-failure latch."""
     global _exchange_instance, _markets_unavailable

@@ -787,6 +787,12 @@ def series_stats(coin_id: str, source_id: str, market: str, interval: str
     return pd.Timestamp(lo, unit="s", tz="UTC"), pd.Timestamp(hi, unit="s", tz="UTC"), gaps
 
 
+def coin_stats(coin_id: str, coin, source_id: str, interval: str) -> tuple[pd.Timestamp, pd.Timestamp, int] | None:
+    """`series_stats` of the coin's first verified market with bars on this source: one series per coin per source."""
+    return next((s for m in _verified(coin, source_id)
+                 if (s := series_stats(coin_id, source_id, m.market, interval)) is not None), None)
+
+
 def coverage(interval: str) -> dict[str, SeriesCoverage]:
     """Per approved bar source: universe coins with bars, first and newest bar, and gap count. Reference ids are
     never counted."""
@@ -797,17 +803,8 @@ def coverage(interval: str) -> dict[str, SeriesCoverage]:
     for sid, row in rows.items():
         if row.family != "bars" or not sources.permits(sid, "display", rows):
             continue
-        coins, firsts, lasts, gaps = 0, [], [], 0
-        for cid in reg.coins:
-            for m in _verified(reg.coins[cid], sid):
-                st = series_stats(cid, sid, m.market, base)
-                if st is None:
-                    continue
-                coins += 1
-                firsts.append(st[0])
-                lasts.append(st[1])
-                gaps += st[2]
-                break                                       # one series per coin per source counts once
+        stats = [st for cid, coin in reg.coins.items() if (st := coin_stats(cid, coin, sid, base)) is not None]
+        coins, firsts, lasts, gaps = len(stats), [s[0] for s in stats], [s[1] for s in stats], sum(s[2] for s in stats)
         out[sid] = SeriesCoverage(sid, interval, coins, min(firsts) if firsts else None,
                                   max(lasts) if lasts else None, gaps)
     return out

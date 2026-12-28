@@ -34,6 +34,7 @@ from api.data.dataset_registry import (
     WorkerSpec,
     resolve_system_states,
 )
+from api.analytics.catalog.registry import CATALOG_DOMAINS
 from api.tests.tooling_guards._common import API_DIR, walk_py
 
 BANNED_COPY_RE = re.compile(
@@ -43,6 +44,7 @@ BANNED_COPY_RE = re.compile(
 
 # Page router files (relative to api/routers/) -> registered domain(s) + model/analytics modules
 PAGE_ROUTER_CONTRACTS: dict[str, dict[str, object]] = {
+    "catalog.py": {"domains": CATALOG_DOMAINS, "health_files": ("models/catalog.py",)},
     "direction.py": {"domains": ("direction",), "health_files": ("models/direction.py", "analytics/direction.py")},
     "screener.py": {"domains": ("screener",), "health_files": ("models/screener.py",)},
     "equities.py": {"domains": ("equities",), "health_files": ("models/screener.py",)},

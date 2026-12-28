@@ -1,0 +1,337 @@
+"""`GET /api/catalog/series` over a small copy of every store (gate S2-G2, S34 R2 and R3)."""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from api.analytics import htf_evidence
+from api.analytics.catalog import registry, sources
+from api.data import cache, catalog_store, ccxt_adapter, chain_growth_config, htf_store
+from api.data.dataset_registry import REGISTRY
+from api.data.pair_trading import bar_store
+from api.data.perp.paths import events_path, hl_snapshot_path
+from api.data.supervisor_store import SupervisorStore, default_store_path
+from api.models.htf import HtfDataset, HtfSeries
+from api.routers import catalog as router
+from api.tests.network_guard import deny_network
+from api.tests.pair_trading.fixtures.bars.helpers import bars, install
+
+T0 = pd.Timestamp("2026-12-01T00:00:00Z")
+MARKETS = SimpleNamespace(markets={
+    "BTC/USDC:USDC": {"swap": True, "active": True, "base": "BTC", "baseName": "BTC", "info": {"name": "BTC"}}})
+LAKE_JOB = "lake_ohlcv_mirror"
+
+
+def ms(day: str) -> int:
+    return int(pd.Timestamp(day, tz="UTC").value // 1_000_000)
+
+
+def ohlcv(key: str, tf: str = "1d", days: int = 3) -> None:
+    cache.write_ohlcv(key, tf, pd.DataFrame({"timestamp": pd.date_range(T0, periods=days, freq="D"), "open": 1.0, "high": 2.0,
+                                             "low": 0.5, "close": 1.5, "volume": 5.0, "source": "x"}))
+
+
+def dated(folder: str, name: str, column: str = "value", days: int = 60) -> None:
+    path = cache.cache_root() / folder / f"{name}.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame = pd.DataFrame({"date": pd.date_range("2026-10-01", periods=days).strftime("%Y-%m-%d"),
+                          column: [float(i + 1) for i in range(days)]})
+    if folder.startswith("onchain"):
+        frame = frame.assign(first_seen_utc="x", as_of_utc="x", revised=False, previous_value=float("nan"))
+    frame.to_parquet(path, index=False)
+
+
+@pytest.fixture
+def world(isolated_cache, tmp_path, monkeypatch):
+    install(tmp_path, monkeypatch)
+    monkeypatch.setenv("SCREENER_PERP_ROOT", str(tmp_path / "perp"))
+    monkeypatch.setattr(ccxt_adapter, "loaded_exchange", lambda: MARKETS)
+    monkeypatch.setattr(sources, "_kept", {})
+    for key in ("BTC", "AKE@GATE"):
+        ohlcv(key)
+        ohlcv(key, "1w", 1)
+    for name in ("WALCL", "WDTGAL", "RRPONTSYD", "DTWEXBGS", "stablecoin_supply"):
+        dated("liquidity", name)
+    dated("etf_flows", "btc_spot", "net_flow_usd_m")
+    dated("onchain/aws-bnb/bnb", "transactions")
+    dated("onchain/ethbeat/base", "transactions")
+    dated("onchain/an-old-provider/base", "transactions")
+    dated("narrative/pytrends", "AI crypto", "raw_value")                                     # a space: no valid id
+    dated("narrative/pytrends-blended", "ai", "raw_value")
+    dated("narrative/exchange", "ai", "volume_share")
+    path = events_path("Binance", "BTC", 2026)
+    path.parent.mkdir(parents=True)
+    path.write_text("2026-12-01T00:00:00Z,0.0001,,2026-12-01T00:00:00Z,forward\n", encoding="utf-8")
+    path = hl_snapshot_path("ETH", "2026-12")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"v": 1, "collected_at_utc": "2026-12-01T23:59:00Z", "coin": "ETH", "source": "hyperliquid:metaAndAssetCtxs",
+                                "ctx": {"openInterest": "10", "premium": "0.001", "funding": "0.1", "impactPxs": ["99", "101"],
+                                        "oraclePx": "100"}}) + "\n", encoding="utf-8")
+    for coin, market, quote in (("bitcoin", "BTCUSDT", "USDT"), ("quiet-fixture", "QTXUSDT", "USDT")):
+        start = datetime(2026, 11, 1, tzinfo=timezone.utc)
+        for tf in ("1m", "1d"):
+            bar_store.write_bars(coin, "binance-spot", market, tf, bars(start, 3, tf, market=market, quote=quote),
+                                 now=start + timedelta(days=10))
+    dataset = HtfDataset({"mvrv": HtfSeries("p", "1", "ratio", {"2026-11-01": 1.0, "2026-11-02": 2.0, "2026-11-03": None})})
+    monkeypatch.setattr(htf_store, "read_generation", lambda root=None: {"generation": "g1"})
+    monkeypatch.setattr(htf_store, "load_dataset", lambda root=None, *, generation=None: dataset)
+    registry.reset()
+    yield tmp_path
+    registry.reset()
+
+
+@pytest.fixture
+def ask(world):
+    app = FastAPI()
+    app.include_router(router.router)
+    client = TestClient(app)
+
+    def get(status: int = 200, **params):
+        got = client.get("/api/catalog/series", params=params)
+        assert got.status_code == status, got.text
+        return got.json()
+    return get
+
+
+def lake(*ids: str, dataset: str = LAKE_JOB, vintage: str = "raw_exchange") -> None:
+    rows = pd.concat([pd.DataFrame({"series_id": i, "event_ts_utc": pd.date_range("2020-01-01", periods=5, freq="D", tz="UTC"),
+                                    "value": 1.0, "quality_flag": "ok"}) for i in ids], ignore_index=True)
+    catalog_store.append_batch(vintage, rows, knowledge_ts_utc=None, source_version_base="test@1", run_meta={"dataset_id": dataset})
+
+
+def by_id(answer) -> dict[str, dict]:
+    out = {s["series_id"]: s for s in answer["series"]}
+    assert len(out) == len(answer["series"])
+    return out
+
+
+def tree(root) -> str:
+    h = hashlib.sha256()
+    for p in sorted(x for x in root.rglob("*") if x.is_file()):
+        h.update(p.relative_to(root).as_posix().encode() + p.read_bytes())
+    return h.hexdigest()
+
+
+def test_every_store_is_listed_once_without_the_network_and_without_a_write(ask, world, monkeypatch):
+    deny_network(monkeypatch)
+    before = tree(world)
+    answer = ask(limit=500)
+    got = by_id(answer)
+    assert tree(world) == before and answer["problems"] == {}
+    assert {s["domain"] for s in got.values()} == set(registry.CATALOG_DOMAINS) and list(got) == sorted(got)
+    assert set(got) >= {
+        "ohlcv:hyperliquid-perp:BTC:1d:close", "ohlcv:hyperliquid-perp:BTC:1w:close", "ohlcv:gate-spot:AKE:1d:volume",
+        "macro:fred:WALCL:-:value", "regime:justowling:net_liquidity:1d:value", "regime:justowling:stablecoin_supply:1d:value",
+        "regime:justowling:broad_dollar:1d:value", "regime:justowling:rrp_release:1d:value", "regime:justowling:etf_flows:1d:value",
+        "stablecoins:defillama:all:1d:circulating_usd", "flows:farside:btc_spot:1d:net_flow_usd_m",
+        "onchain:aws-bnb:bnb:1d:transactions", "onchain:ethbeat:base:1d:transactions", "funding:binance:BTC:-:rate",
+        "perp:hyperliquid:ETH:-:oracle_px", "perp:hyperliquid:ETH:1d:impact_spread_bps", "htf:justowling:BTC:1d:mvrv",
+        "htf:justowling:BTC:1d:mvrv_rank", "narrative:pytrends-blended:ai:1d:raw_value", "narrative:exchange:ai:1d:volume_share",
+        "pt_bars:binance-spot:bitcoin:1d:close", "co_movement:justowling:quiet-fixture:1d:r_btc"}
+    assert not [i for i in got if "an-old-provider" in i or "AI crypto" in i or ":1m:" in i or "bitcoin:1d:r_btc" in i]
+    for s in got.values():
+        assert s["dataset_id"] in REGISTRY and s["display_name"] and s["unit"]
+        assert s["vintage_class"] == "mutable_warning" and s["causal_availability_rule"] == "not_causal_mutable"
+        assert (s["native_step_ms"] is None) == (s["cadence"] == "event")
+    assert (got["onchain:aws-bnb:bnb:1d:transactions"]["first_event_ms"], got["onchain:aws-bnb:bnb:1d:transactions"]["last_event_ms"]) \
+        == (ms("2026-10-01"), ms("2026-11-29"))
+    assert got["htf:justowling:BTC:1d:mvrv"]["last_event_ms"] == ms("2026-11-02")             # the empty day does not count
+    assert got["ohlcv:hyperliquid-perp:BTC:1w:close"]["native_step_ms"] == 7 * 86_400_000
+    assert got["onchain:aws-bnb:bnb:1d:transactions"]["dataset_id"] == "onchain_bnb"
+
+
+def test_the_chosen_series_of_a_chain_gets_its_comparison(ask, monkeypatch):
+    chain = chain_growth_config.ChainConfig("bnb", "BNB", True, None, False, (("transactions", chain_growth_config.MetricSource("aws-bnb", "bnb")),))
+    monkeypatch.setattr(chain_growth_config, "load_chains", lambda: [chain])
+    name = "onchain_cmp:justowling:bnb:1d:transactions_rolling_z_180_ema28"
+    assert ask(ids=name)["missing"] == [name]                                                  # 60 days cannot fill 180
+    dated("onchain/aws-bnb/bnb", "transactions", days=300)
+    registry.reset()
+    got = ask(ids=name)["series"][0]
+    assert got["default_scale"] == "zscore" and got["first_event_ms"] == ms("2026-10-01") + 179 * 86_400_000
+
+
+@pytest.mark.parametrize("series_id, said", [
+    ("ohlcv:binance-usdm:BTCUSDT:1d:open", ("BTCUSDT open, 1d bars (binance usdm)", "USDT", "log")),
+    ("ohlcv:binance-usdm:BTCUSDT:1d:high", ("BTCUSDT high, 1d bars (binance usdm)", "USDT", "log")),
+    ("ohlcv:binance-usdm:BTCUSDT:1d:low", ("BTCUSDT low, 1d bars (binance usdm)", "USDT", "log")),
+    ("ohlcv:binance-usdm:BTCUSDT:1d:close", ("BTCUSDT close, 1d bars (binance usdm)", "USDT", "log")),
+    ("ohlcv:binance-usdm:BTCUSDT:1d:volume", ("BTCUSDT volume, 1d bars (binance usdm)", "base units", "linear")),
+    ("ohlcv:binance-usdm:BTCUSDT:1d:taker_buy_volume", ("BTCUSDT taker buy volume, 1d bars (binance usdm)", "base units", "linear")),
+    ("ohlcv:binance-usdm:BTCUSDT:1d:volume_quote", ("BTCUSDT volume quote, 1d bars (binance usdm)", "USDT", "linear")),
+    ("stablecoins:defillama:all:1d:circulating_usd", ("Stablecoins in circulation, all together (DefiLlama)", "USD", "linear")),
+    ("stablecoins:defillama:usdt:1d:circulating_usd", ("USDT in circulation (DefiLlama)", "USD", "linear")),
+    ("perp:hyperliquid-ctx:BTC:1h:premium", ("BTC premium (hyperliquid ctx)", "fraction", "linear")),
+    ("perp:hyperliquid-ctx:BTC:1h:funding_pred", ("BTC funding pred (hyperliquid ctx)", "fraction", "linear")),
+])
+def test_every_field_says_its_own_unit(series_id, said):
+    assert sources.describe(registry.parse_series_id(series_id)) == said
+
+
+def test_the_ranked_factors_are_those_of_the_page():
+    days = pd.date_range("2010-07-18", periods=30).strftime("%Y-%m-%d")
+    engine = htf_evidence.EvidenceEngine(HtfDataset({"price": HtfSeries("p", "1", "USD", {d: 1.0 for d in days})}))
+    assert set(engine.ranked) == set(sources.RANKED)
+
+
+def test_five_fields_make_a_bar_and_four_do_not(ask):
+    lake(*(f"ohlcv:bybit-spot:ABC:1d:{f}" for f in ("open", "high", "low", "close")))
+    got = by_id(ask(limit=500, family="ohlcv"))
+    assert {got[f"ohlcv:hyperliquid-perp:BTC:1d:{f}"]["ohlc_group"] for f in sources.BAR_FIELDS} == {"ohlcv:hyperliquid-perp:BTC:1d"}
+    assert got["ohlcv:bybit-spot:ABC:1d:close"]["ohlc_group"] is None
+
+
+# --- lake and today's files -------------------------------------------------------------------------------------------
+
+def test_the_lake_wins_while_its_job_is_on(ask, monkeypatch):
+    both, only = "ohlcv:hyperliquid-perp:BTC:1d:close", "universe:hyperliquid-perp:LOOM:-:listed"
+    lake(both)
+    lake(only, dataset="lake_hl_universe", vintage="immutable_snapshot")
+    off = by_id(ask(ids=f"{both},{only}"))
+    assert off[both]["vintage_class"] == "mutable_warning" and off[both]["first_event_ms"] == ms("2026-12-01")
+    assert off[only]["vintage_class"] == "immutable_snapshot" and off[only]["domain"] == "research_lake"
+    names = set(by_id(ask(limit=500)))
+
+    real = registry.resolve_system_states
+    monkeypatch.setattr(registry, "resolve_system_states", lambda: {
+        k: SimpleNamespace(enabled=True) if k == LAKE_JOB else v for k, v in real().items()})
+    registry.reset()
+    on = by_id(ask(ids=both))[both]
+    assert (on["vintage_class"], on["causal_availability_rule"], on["source_kind"], on["dataset_id"]) \
+        == ("raw_exchange", "exchange_close_backfill_opt_in", "lake", LAKE_JOB)
+    assert on["first_event_ms"] == ms("2020-01-01") and on["display_name"] == off[both]["display_name"]
+    assert set(by_id(ask(limit=500))) == names                                                 # no name comes or goes
+
+
+def test_a_new_run_is_seen(ask):
+    lake("ohlcv:bybit-spot:ABC:1d:close")
+    assert ask(q="bybit-spot:abc")["series"][0]["series_id"].endswith("close")
+    lake("ohlcv:bybit-spot:ABC:1d:open")
+    registry.reset()
+    assert len(ask(q="bybit-spot:abc")["series"]) == 2
+
+
+@pytest.mark.parametrize("error, reason", [(catalog_store.LakeBusy("x"), "lake_maintenance"),
+                                           (catalog_store.LakeUnavailable("duckdb_extension_missing"), "duckdb_extension_missing"),
+                                           (OSError("x"), "unreadable: OSError")])
+def test_a_closed_lake_leaves_todays_files(ask, monkeypatch, error, reason):
+    def closed():
+        raise error
+    monkeypatch.setattr(sources, "lake_rows", closed)
+    answer = ask(ids="ohlcv:hyperliquid-perp:BTC:1d:close")
+    assert answer["problems"] == {"lake": reason} and answer["series"][0]["vintage_class"] == "mutable_warning"
+
+
+@pytest.mark.parametrize("domain", registry.CATALOG_DOMAINS)
+def test_one_broken_store_is_named_and_hides_no_other(ask, monkeypatch, domain):
+    def broken():
+        raise ValueError("secret path")
+    monkeypatch.setitem(sources.SOURCES, domain, broken)
+    answer = ask(limit=500)
+    assert answer["problems"] == {domain: "unreadable: ValueError"} and "secret" not in json.dumps(answer)
+    assert {s["domain"] for s in answer["series"]} == set(registry.CATALOG_DOMAINS) - {domain}
+
+
+def test_a_damaged_file_is_a_named_problem(ask):
+    (cache.cache_root() / "narrative" / "exchange" / "l2s.parquet").write_bytes(b"not parquet")
+    assert list(ask()["problems"]) == ["narrative"]
+
+
+def test_without_the_market_list_a_coin_is_absent_and_the_answer_says_so(ask, monkeypatch):
+    monkeypatch.setattr(ccxt_adapter, "loaded_exchange", lambda: None)
+    answer = ask(domain="screener", limit=500)
+    assert answer["problems"] == {"screener": "market_list_not_loaded"}
+    assert {s["series_id"].split(":")[1] for s in answer["series"]} == {"gate-spot"}           # its name needs no list
+
+
+# --- asking -----------------------------------------------------------------------------------------------------------
+
+def test_pages_follow_each_other_without_a_gap_or_a_double(ask):
+    whole, pages, cursor = [s["series_id"] for s in ask(limit=500)["series"]], [], None
+    while True:
+        answer = ask(limit=7, **({"cursor": cursor} if cursor else {}))
+        pages.append([s["series_id"] for s in answer["series"]])
+        cursor = answer["next_cursor"]
+        if cursor is None:
+            break
+    assert sum(pages, []) == whole and all(len(p) == 7 for p in pages[:-1]) and pages[-1]
+    assert ask(limit=len(whole))["next_cursor"] is None
+
+
+def test_filters(ask):
+    assert {s["domain"] for s in ask(domain="perp")["series"]} == {"perp"}
+    assert {s["series_id"].split(":")[0] for s in ask(family="macro")["series"]} == {"macro"}
+    assert ask(vintage_class="raw_exchange")["series"] == [] and ask(q="no such thing")["series"] == []
+    assert ask(q="FUNDING RATE")["series"][0]["series_id"] == "funding:binance:BTC:-:rate"     # also in the name
+    assert ask(q="_")["series"] and ask(q="%")["series"] == []                                 # no wildcards
+
+
+def test_ids_come_in_the_order_asked(ask):
+    a, b, none = "narrative:exchange:ai:1d:volume_share", "macro:fred:WALCL:-:value", "macro:fred:NOPE:-:value"
+    got = ask(ids=f"{a},{none},{b},{a}")
+    assert [s["series_id"] for s in got["series"]] == [a, b] and got["missing"] == [none] and got["next_cursor"] is None
+
+
+@pytest.mark.parametrize("params, code", [
+    (dict(ids="a", q="b"), "ids-with-filter"), (dict(ids=""), "too-many-ids"), (dict(ids=",".join(["x"] * 49)), "too-many-ids"),
+    (dict(cursor="%%%"), "invalid-cursor"), (dict(cursor="AAAA"), "invalid-cursor"), (dict(domain="direction"), "unknown-domain")])
+def test_a_wrong_question_says_what_is_wrong(ask, params, code):
+    got = ask(422, **params)["detail"]
+    assert got["code"] == code and got["field"] in params and got["message"]
+
+
+@pytest.mark.parametrize("params", [dict(limit=0), dict(limit=501), dict(q="x" * 65), dict(vintage_class="x"), dict(family="A:B")])
+def test_values_outside_their_limits_are_refused(ask, params):
+    ask(422, **params)
+
+
+def test_freshness_is_of_now_and_not_of_the_index(ask):
+    path = default_store_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    store, name = SupervisorStore(path), "onchain:aws-bnb:bnb:1d:transactions"
+    now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+    def put(status, **more):
+        store.upsert_dataset_state(dataset_id="onchain_bnb", domain="onchain", recovery_mode="backfillable", status=status, now_utc=now, **more)
+        return ask(ids=name)["series"][0]["freshness"]
+
+    assert ask(ids=name)["series"][0]["freshness"]["state"] == "unavailable"
+    assert put("current", last_success_utc="2026-12-01T00:00:00Z")["state"] == "current"
+    stale = put("warning", reason="late")
+    assert (stale["state"], stale["reason"]) == ("warning", "late")
+    assert put("turned_off_manual")["state"] == "warning"
+
+
+def test_two_thousand_series_answer_in_time(ask, monkeypatch):
+    many = [sources.Found(f"pt_bars:binance-spot:coin-{i}:1d:{f}", "pair_trading_collector", 0, 1) for i in range(400) for f in sources.BAR_FIELDS]
+    monkeypatch.setattr(sources, "SOURCES", {"pair_trading": lambda: many})
+    ask()
+    took = []
+    for _ in range(20):
+        start = time.perf_counter()
+        ask(limit=500, q="coin")
+        took.append(time.perf_counter() - start)
+    assert sorted(took)[18] <= 0.3
+
+
+def test_the_index_is_built_once_a_minute(ask, monkeypatch):
+    built = []
+    monkeypatch.setitem(sources.SOURCES, "perp", lambda: built.append(1) or [])
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(registry.time, "monotonic", lambda: clock["now"])
+    ask()
+    ask()
+    clock["now"] += 59
+    ask()
+    assert len(built) == 1
+    clock["now"] += 1
+    ask()
+    assert len(built) == 2
