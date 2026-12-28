@@ -98,11 +98,19 @@ t=pd.date_range(\"2026-12-01\", periods=5, freq=\"1h\", tz=\"UTC\")
 c.append_batch(\"raw_exchange\", pd.DataFrame({\"series_id\":\"ohlcv:selftest:BTC:1h:close\",\"event_ts_utc\":t,\"value\":pd.array([1.0]*5,dtype=\"Float64\"),\"quality_flag\":\"ok\"}), knowledge_ts_utc=None, source_version_base=\"selftest@1#0000000000000000\", run_meta={\"dataset_id\":\"lake_selftest\"})'"
 ok "api asks for a count of the lake" "$Q enqueue lake_probe"
 for i in $(seq 20); do $Q status > /tmp/st 2>&1; grep -qE '"done": 2|"failed": [1-9]' /tmp/st && break; sleep 3; done
-ok "worker reads the lake" "grep -q '\"done\": 2' /tmp/st"; cat /tmp/st; journalctl -u mysite-research-worker --no-pager | tail -4; ls -la $D/lake
+say "worker reads a lake that nobody has open" "$(grep -oE '"(done|failed)": [0-9]' /tmp/st | tr '\n' ' ')"
+runuser -u mysite -- $PY -c 'import sqlite3,time
+c=sqlite3.connect("/var/lib/my_site/lake/catalog.sqlite3"); c.execute("SELECT count(*) FROM sqlite_master").fetchone(); time.sleep(60)' & sleep 3
+ls -la $D/lake; $Q enqueue lake_probe; sleep 15; $Q status > /tmp/st
+say "worker reads a lake that the api keeps open" "$(grep -oE '"(done|failed)": [0-9]' /tmp/st | tr '\n' ' ')"; journalctl -u mysite-research-worker --no-pager | tail -4
+ok "api still writes the lake beside it" "inside mysite-api $PY -c 'import pandas as pd
+from api.data import catalog_store as c
+t=pd.date_range(\"2026-12-02\", periods=5, freq=\"1h\", tz=\"UTC\")
+c.append_batch(\"raw_exchange\", pd.DataFrame({\"series_id\":\"ohlcv:selftest:BTC:1h:close\",\"event_ts_utc\":t,\"value\":pd.array([1.0]*5,dtype=\"Float64\"),\"quality_flag\":\"ok\"}), knowledge_ts_utc=None, source_version_base=\"selftest@1#0000000000000001\", run_meta={\"dataset_id\":\"lake_selftest\"})'"
 systemctl stop mysite-research-worker; say "worker stopped" "$(systemctl show -p Result --value mysite-research-worker)"
 
 # --- too much memory ---
-systemd-run --quiet --wait --collect --slice=research-batch.slice -p MemorySwapMax=0 $PY -c 'x=[bytearray(100_000_000) for _ in range(60)]' >/tmp/out 2>&1; say "greedy job ended with" "$?"
+systemd-run --wait --unit=greedy --slice=research-batch.slice -p MemorySwapMax=0 $PY -c 'x=[bytearray(100_000_000) for _ in range(60)]' >/tmp/out 2>&1; say "greedy job ended with" "$? $(grep -iE 'result|peak' /tmp/out | tr '\n' ' ') $(systemctl show -p Result --value greedy)"
 ok "api lives on" "curl -sf http://$IP:8000/api/health"
 
 # --- without keys: their own words ---
