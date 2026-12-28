@@ -8,6 +8,7 @@ import {
   comparisonValues,
   filterSeriesByCohort,
   formatComparison,
+  formatSignedPct,
   latestValue,
   limitedHistoryText,
   methodNote,
@@ -120,5 +121,10 @@ describe("formatOnchainReason", () => {
     expect(formatOnchainReason("no-archived-data")).toMatch(/no archived data/);
     expect(formatOnchainReason("weird-code")).toBe("Unavailable (weird-code)");
     expect(formatOnchainReason(null)).toBeNull();
+  });
+
+  it("never renders '-0.0%' or '-0.00%' for values rounding to zero", () => {
+    expect(formatComparison(-0.0001, "pct")).not.toContain("-0.0");
+    expect(formatSignedPct(-0.0001, 2)).not.toContain("-0.00");
   });
 });

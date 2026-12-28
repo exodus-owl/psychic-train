@@ -1,4 +1,5 @@
 import { SERIES } from "./chart-palette";
+import { formatSignedPercent } from "./format";
 import type {
   ChainGrowth,
   ComparisonSeries,
@@ -233,12 +234,14 @@ export function formatCount(v: number | null): string {
 export function formatComparison(v: number | null, mode: ComparisonMode): string {
   if (v === null) return "—";
   if (mode === "index") return v.toFixed(1);
-  if (mode === "z") return `${v >= 0 ? "+" : ""}${v.toFixed(2)}σ`;
-  return `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`;
+  if (mode === "z") {
+    const rounded = Math.round(v * 100) / 100;
+    return `${rounded > 0 ? "+" : ""}${(rounded === 0 ? 0 : v).toFixed(2)}σ`;
+  }
+  return formatSignedPercent(v, 1, "—");
 }
 
 export function formatSignedPct(v: number | null, digits = 2): string {
-  if (v === null) return "—";
-  return `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%`;
+  return formatSignedPercent(v, digits, "—");
 }
 

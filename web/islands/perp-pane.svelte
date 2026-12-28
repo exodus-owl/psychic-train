@@ -26,6 +26,14 @@
   const compactWideAxis = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 4 });
   function axisValue(value) {
     const narrow = width > 0 && width < 480;
+    if (id === "funding") {
+      const pct = Math.abs(value * 100) < 0.0005 ? 0 : value * 100;
+      return `${pct.toFixed(narrow ? 2 : 3)}%`;
+    }
+    if (id === "rv10") {
+      const pct = Math.abs(value * 100) < 0.05 ? 0 : value * 100;
+      return `${pct.toFixed(0)}%`;
+    }
     if (value !== 0 && Math.abs(value) < 0.001) {
       return value.toExponential(narrow ? 1 : 3).replace("e+", "e");
     }

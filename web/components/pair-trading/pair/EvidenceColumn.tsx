@@ -8,6 +8,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChartStatus } from "@/components/chart/ChartStatus";
+import { formatUnlockPct } from "@/lib/format";
 import { useLiveData } from "@/components/screener/LiveProvider";
 import { HeadlinesPanel } from "@/components/pair-trading/headlines/HeadlinesLane";
 import { BlockFailed, BlockLoading, toError } from "@/components/pair-trading/shared/BlockState";
@@ -71,7 +72,7 @@ function SupplyLeg({ leg }: { leg: LegEvidence }) {
             <li key={u.id}>
               {u.date}{u.end && u.date_precision !== "day" ? ` to ${u.end} (date: ${u.date_precision})` : ""} ·{" "}
               {u.tokens ? `${u.tokens} tokens` : "token amount not stated"} ·{" "}
-              {u.pct_circulating.value !== null ? `${u.pct_circulating.value.toFixed(2)}% of circulating supply` : "size unavailable"}
+              {u.pct_circulating.value !== null ? `${formatUnlockPct(u.pct_circulating.value)} of circulating supply` : "size unavailable"}
               {u.recipient_label && <> · <span data-source-text="">{u.recipient_label}</span></>}
             </li>
           ))}

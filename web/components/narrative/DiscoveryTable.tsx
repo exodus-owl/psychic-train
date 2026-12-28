@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ContextColumnsCells, ContextColumnsHeader } from "@/components/narrative/ContextColumns";
 import { formatSigned, NO_DATA } from "@/lib/attention-lines";
+import { formatSignedPercent } from "@/lib/format";
 import type {
   DiscoveryCategory,
   DiscoveryCoin,
@@ -62,8 +63,7 @@ const UNKNOWN_HELP = "no fresh Binance, Bybit or Hyperliquid list has this coin;
 const NOT_LISTED_HELP = "not listed on Binance, Bybit or Hyperliquid; tracked anyway";
 
 function formatPercent(value: number | null): string {
-  if (value === null) return NO_DATA;
-  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+  return formatSignedPercent(value, 1, NO_DATA);
 }
 
 function chipTone(change: number, threshold: number): "rising" | "falling" | "flat" {

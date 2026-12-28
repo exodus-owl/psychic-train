@@ -6,6 +6,7 @@ import { FreshnessStrip } from "@/components/screener/FreshnessStrip";
 import { useLiveData } from "@/components/screener/LiveProvider";
 import * as api from "@/lib/api/perp";
 import { loadIslands, type PanelSyncStore, type PerpPaneLine, type PerpPaneProps } from "@/lib/island-loader";
+import { formatAnnualizedVolPct, formatFundingDailyPct } from "@/lib/format";
 import { formatPerpValue, perpPresetWindow, type PerpRangePreset } from "@/lib/perp-chart";
 import { actionAllowed, DEFAULT_PANES, defaultPaneSeries, readoutIndex, seriesKey } from "@/lib/perp-view-model";
 import type { PerpAction, PerpHandoverResponse, PerpHistoryEntry, PerpMarkerRule, PerpMarkersResponse, PerpModel, PerpModelsResponse, PerpSeries, PerpSeriesResponse, PerpSymbol } from "@/lib/types/perp";
@@ -18,10 +19,22 @@ export function PerpNotes() {
   return <aside className="perp-notes"><p>Closed daily values (UTC). No live values on this page.</p><p>Signals are indicators, not predictions.</p><p>Markers show where a condition was true. They compute no returns and make no claim.</p><p>Research workbench. Decisions and approvals are stored in local history only. Nothing is sent automatically.</p></aside>;
 }
 
+function formatSeriesReadout(series: PerpSeries, value: number | null): string {
+  if (series.id === "funding") return formatFundingDailyPct(value);
+  if (series.id === "rv10") return formatAnnualizedVolPct(value);
+  return value == null ? formatPerpValue(null) : `${formatPerpValue(value)} ${series.unit}`;
+}
+
+function displaySeriesUnit(series: PerpSeries): string {
+  if (series.id === "funding") return "% per day";
+  if (series.id === "rv10") return "% per year";
+  return series.unit;
+}
+
 export function PaneReadout({ series, date, index }: { series: PerpSeries; date: string; index: number }) {
   const point = series.points[index];
   return <div className="perp-readout" data-testid="perp-readout" data-series-key={seriesKey(series)} data-date={date} data-value={point?.value ?? undefined}>
-    <strong>{series.venue} · {series.label}</strong><span>{date || "no data"} · {formatPerpValue(point?.value ?? null)} {point?.value == null ? "" : series.unit}</span>
+    <strong>{series.venue} · {series.label}</strong><span>{date || "no data"} · {formatSeriesReadout(series, point?.value ?? null)}</span>
     <span>{series.status}{series.reason ? ` · ${series.reason.replaceAll("-", " ")}` : ""}{point?.reason ? ` · ${point.reason.replaceAll("-", " ")}` : ""}</span>
     <span>Source: {point?.source ?? series.source ?? "unavailable"} · as of {point?.as_of_utc ?? series.as_of_utc ?? "no data"}</span>
     <span>Staleness limit: {series.staleness_limit_days} days · {point?.derived || series.derived ? "derived" : point?.origin ?? "no observation"}</span>
@@ -213,5 +226,5 @@ export function PerpWorkbench() {
 function Pane({id,series,data,sync,chartUnavailable,lines,overlay,markers,last,index,onRemove}:{id:string;series:PerpSeries[];data:PerpSeriesResponse;sync:PanelSyncStore|null;chartUnavailable:boolean;lines:Map<string,PerpPaneLine>;overlay:string;markers:string[];last:boolean;index:number;onRemove?:()=>void}) {
   const props=useMemo<PerpPaneProps|null>(()=>sync?{id,store:sync,gridDates:data.grid_dates,lines:series.map(s=>lines.get(seriesKey(s))!),overlay:lines.get(overlay)??null,markerDates:markers,height:180,label:series.map(s=>`${s.venue} ${s.label}`).join(", "),unit:series[0]?.unit??"",showXAxis:last}:null,[id,sync,data,series,lines,overlay,markers,last]);
   const overlaySeries=data.series.find(s=>seriesKey(s)===overlay);
-  return <section className={`regime-panel perp-pane${id === "funding" || id === "open-interest" ? " perp-pane--paired" : ""}`} data-testid={`perp-pane-${id}`}><header className="perp-pane-head"><div className="chart-head__title-group"><h2>{DEFAULT_PANE_TITLES[id]??series[0]?.label??id}</h2><ChartStatus health={series[0]?.chart_health ?? data.chart_health ?? { state: series.length > 0 && series.every((s) => s.status === "ok") ? "current" : series.some((s) => s.status !== "unavailable") ? "warning" : "unavailable", reasons: series.map((s) => s.reason).filter((r): r is string => Boolean(r)) }} source={series[0]?.source ?? null} asOf={series[0]?.as_of_utc ?? data.closed_through} reason={series[0]?.reason ?? null} serverTime={data.server_time} testId={`perp-chart-status-${id}`} /></div>{onRemove&&<button onClick={onRemove} aria-label={`Remove ${series[0]?.label??id} pane`}>Remove series</button>}</header><div className="plot-legend">{series.map(s=><span key={seriesKey(s)}><span className="legend-glyph" aria-hidden="true" style={{color:lines.get(seriesKey(s))?.color}}>―</span> {s.venue} · {s.label} · {s.unit}</span>)}{overlaySeries&&<span><span className="legend-glyph" aria-hidden="true" style={{color:lines.get(overlay)?.color}}>―</span> Axis B: {overlaySeries.venue} · {overlaySeries.label} · {overlaySeries.unit}</span>}</div>{props?<Plot props={props}/>:<div className={`perp-chart-slot${chartUnavailable ? " perp-chart-slot--error" : ""}`} aria-busy={!chartUnavailable}><p className={chartUnavailable ? undefined : "perp-chart-loading"} role="status">{chartUnavailable?"Chart unavailable. Source values remain below.":"Loading chart…"}</p></div>}<div className="perp-readouts">{series.map(s=><PaneReadout key={seriesKey(s)} series={s} date={data.grid_dates[index]??""} index={index}/>)}{overlaySeries&&!series.some(s=>seriesKey(s)===overlay)&&<PaneReadout series={overlaySeries} date={data.grid_dates[index]??""} index={index}/>}</div></section>;
+  return <section className={`regime-panel perp-pane${id === "funding" || id === "open-interest" ? " perp-pane--paired" : ""}`} data-testid={`perp-pane-${id}`}><header className="perp-pane-head"><div className="chart-head__title-group"><h2>{DEFAULT_PANE_TITLES[id]??series[0]?.label??id}</h2><ChartStatus health={series[0]?.chart_health ?? data.chart_health ?? { state: series.length > 0 && series.every((s) => s.status === "ok") ? "current" : series.some((s) => s.status !== "unavailable") ? "warning" : "unavailable", reasons: series.map((s) => s.reason).filter((r): r is string => Boolean(r)) }} source={series[0]?.source ?? null} asOf={series[0]?.as_of_utc ?? data.closed_through} reason={series[0]?.reason ?? null} serverTime={data.server_time} testId={`perp-chart-status-${id}`} /></div>{onRemove&&<button onClick={onRemove} aria-label={`Remove ${series[0]?.label??id} pane`}>Remove series</button>}</header><div className="plot-legend">{series.map(s=><span key={seriesKey(s)}><span className="legend-glyph" aria-hidden="true" style={{color:lines.get(seriesKey(s))?.color}}>―</span> {s.venue} · {s.label} · {displaySeriesUnit(s)}</span>)}{overlaySeries&&<span><span className="legend-glyph" aria-hidden="true" style={{color:lines.get(overlay)?.color}}>―</span> Axis B: {overlaySeries.venue} · {overlaySeries.label} · {displaySeriesUnit(overlaySeries)}</span>}</div>{props?<Plot props={props}/>:<div className={`perp-chart-slot${chartUnavailable ? " perp-chart-slot--error" : ""}`} aria-busy={!chartUnavailable}><p className={chartUnavailable ? undefined : "perp-chart-loading"} role="status">{chartUnavailable?"Chart unavailable. Source values remain below.":"Loading chart…"}</p></div>}<div className="perp-readouts">{series.map(s=><PaneReadout key={seriesKey(s)} series={s} date={data.grid_dates[index]??""} index={index}/>)}{overlaySeries&&!series.some(s=>seriesKey(s)===overlay)&&<PaneReadout series={overlaySeries} date={data.grid_dates[index]??""} index={index}/>}</div></section>;
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchSupplyEvidence, fetchSupplyRevisions, fetchSupplyUnlocks } from "@/lib/api/pair-trading/supply";
 import { EvidenceBlock } from "@/components/pair-trading/supply/EvidenceBlock";
 import { BlockFailed, BlockLoading, toError } from "@/components/pair-trading/shared/BlockState";
+import { formatUnlockPct } from "@/lib/format";
 import { VALUE_STATE_PHRASE, valueReason } from "@/lib/pair-trading/format-value-state";
 import type { Sourced } from "@/lib/types/pair-trading/common";
 import type {
@@ -87,7 +88,8 @@ function measureText(key: MeasureKey, m: Measured, perYear: boolean): string {
   const suffix = perYear ? " per year" : "";
   const flag = v.state === "ok" ? "" : ` (${VALUE_STATE_PHRASE[v.state]}${v.reason ? `: ${valueReason(v.reason)}` : ""})`;
   if (key === "pct_circulating" || key === "pct_max_supply") {
-    return `${v.value.toFixed(3)}%${suffix} · via CoinGecko ${m.inputs.supply_date ?? ""}${flag}`;
+    const pctText = v.value > 0 && v.value < 0.01 ? formatUnlockPct(v.value) : `${v.value.toFixed(3)}%`;
+    return `${pctText}${suffix} · via CoinGecko ${m.inputs.supply_date ?? ""}${flag}`;
   }
   if (key === "usd_value") {
     return `US$${USD.format(v.value)}${suffix} · ${m.inputs.venue ?? ""} close ${m.inputs.price_date ?? ""}${flag}`
