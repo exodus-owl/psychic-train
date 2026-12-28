@@ -1,6 +1,9 @@
 from copy import deepcopy
 from datetime import datetime, timezone
+import gzip
+import hashlib
 from pathlib import Path
+import sqlite3
 
 import pytest
 
@@ -8,6 +11,7 @@ from api.analytics import htf_view
 from api.data import cache, htf_store as store
 from api.data.direction_store import digest
 from api.models.htf import HtfDataset, HtfSeries
+from api.scripts import pack_htf
 
 
 @pytest.fixture(autouse=True)
@@ -95,9 +99,131 @@ def test_rejects_checkout_roots_and_corrupt_objects(tmp_path):
     store.publish_generation(dataset(),packet(),[packet()])
     root = store.private_root()
     key = store.read_generation()['evidence']
-    (root/'objects'/f'{key}.json').write_text('{}')
+    (root/'objects'/f'{key}.json.gz').write_bytes(gzip.compress(b'{}'))
     with pytest.raises(store.StoreError,match='digest mismatch'):
         store.read_evidence()
+
+
+# --- packed objects ---------------------------------------------------------------------------------------------------
+
+def _old_store(*reasons):
+    """A store as it was before objects were packed; returns its root and the bytes of every object by name."""
+    for reason in reasons:
+        store.publish_generation(dataset(), packet(reason), [packet(reason)])
+    root = store.private_root()
+    objects = {}
+    for packed in (root/'objects').glob('*.json.gz'):
+        name = packed.name.removesuffix('.json.gz')
+        objects[name] = gzip.decompress(packed.read_bytes())
+        (root/'objects'/f'{name}.json').write_bytes(objects[name])
+        packed.unlink()
+    return root, objects
+
+
+def _names(root, suffix):
+    return {p.name.removesuffix(suffix) for p in (root/'objects').glob(f'*{suffix}')}
+
+
+def test_a_new_object_is_packed_under_the_hash_of_its_own_bytes():
+    store.publish_generation(dataset(), packet(), [packet()])
+    root = store.private_root()
+    assert not _names(root, '.json')
+    for name in _names(root, '.json.gz'):
+        assert hashlib.sha256(gzip.decompress((root/'objects'/f'{name}.json.gz').read_bytes())).hexdigest() == name
+
+
+def test_old_objects_stay_readable_and_are_not_stored_twice():
+    root, objects = _old_store('a')
+    assert store.read_evidence()['reason'] == 'a' and store.load_dataset().series['price'].values['2026-11-25'] == 123.25
+    store.publish_generation(dataset(), packet('a'), [packet('a')])
+    assert _names(root, '.json') == set(objects) and not _names(root, '.json.gz')
+
+
+def test_packing_keeps_every_byte_of_every_object_and_a_second_run_does_nothing():
+    root, objects = _old_store('a', 'b', 'c')
+    payload = root/'objects'/('0'*64 + '.bin')
+    payload.write_bytes(b'provider answer')
+    said = []
+    assert pack_htf.pack(go=False, say=said.append) == 0 and _names(root, '.json') == set(objects)       # counting changes nothing
+    assert pack_htf.pack(go=True, say=said.append) == 0
+    assert not _names(root, '.json') and {n: store.read_object(root, n) for n in _names(root, '.json.gz')} == objects
+    assert payload.read_bytes() == b'provider answer' and store.read_evidence()['reason'] == 'c'
+    assert pack_htf.pack(go=True, say=said.append) == 0 and '0 old objects' in said[-2]
+
+
+@pytest.mark.parametrize('stop', ['write', 'read', 'unlink'])
+def test_stopping_at_any_step_loses_nothing_and_the_next_run_finishes(monkeypatch, stop):
+    root, objects = _old_store('a')
+    with monkeypatch.context() as m:
+        def stopped(*_, **__):
+            raise KeyboardInterrupt
+        if stop == 'write':
+            m.setattr(cache, '_atomic_write_bytes', stopped)
+        elif stop == 'read':
+            m.setattr(store, '_unpack', stopped)
+        else:
+            m.setattr(Path, 'unlink', stopped)
+        with pytest.raises(KeyboardInterrupt):
+            pack_htf.pack(go=True, say=lambda *_: None)
+    assert _names(root, '.json') == set(objects)
+    assert {n: store.read_object(root, n) for n in objects} == objects
+    assert pack_htf.pack(go=True, say=lambda *_: None) == 0
+    assert not _names(root, '.json') and {n: store.read_object(root, n) for n in objects} == objects
+
+
+def test_a_damaged_object_is_left_alone_and_named():
+    root, objects = _old_store('a')
+    bad = sorted(objects)[0]
+    (root/'objects'/f'{bad}.json').write_bytes(b'damaged')
+    said = []
+    assert pack_htf.pack(go=True, say=said.append) == 2
+    assert _names(root, '.json') == {bad} and (root/'objects'/f'{bad}.json').read_bytes() == b'damaged'
+    assert _names(root, '.json.gz') == set(objects) - {bad} and any(bad in x for x in said)
+
+
+def test_a_packed_file_that_is_not_the_original_never_costs_the_original():
+    root, objects = _old_store('a')
+    name = sorted(objects)[0]
+    (root/'objects'/f'{name}.json.gz').write_bytes(gzip.compress(b'something else'))
+    with pytest.raises(store.StoreError, match='not the original'):
+        store.pack_object(root, root/'objects'/f'{name}.json')
+    assert (root/'objects'/f'{name}.json').read_bytes() == objects[name]
+
+
+def test_an_object_packed_between_two_looks_is_still_read(monkeypatch):
+    root, objects = _old_store('a')
+    name = sorted(objects)[0]
+    real, looks = store._file, []
+
+    def between(where, relative):
+        path = real(where, relative)
+        if relative == f'objects/{name}.json' and not looks:
+            looks.append(1)
+            store.pack_object(root, path)
+        return path
+    monkeypatch.setattr(store, '_file', between)
+    assert store.read_object(root, name) == objects[name] and looks
+
+
+def test_a_writer_that_is_busy_stops_the_packing_and_keeps_the_object():
+    root, objects = _old_store('a')
+    db = sqlite3.connect(root/'writer.sqlite3', isolation_level=None)
+    try:
+        db.execute('BEGIN IMMEDIATE')
+        with pytest.raises(store.StoreError, match='busy'):
+            store.pack_object(root, root/'objects'/f'{sorted(objects)[0]}.json')
+    finally:
+        db.close()
+    assert _names(root, '.json') == set(objects)
+
+
+@pytest.mark.parametrize('packed, reason', [
+    (gzip.compress(b'x' * 2000), 'size bound'), (gzip.compress(b'{}')[:-4], 'unreadable'),
+    (gzip.compress(b'{}') + b'more', 'unreadable'), (b'no gzip', 'unreadable'), (b'', 'unreadable')])
+def test_a_packed_file_is_bounded_by_its_unpacked_size_and_must_be_whole(monkeypatch, packed, reason):
+    monkeypatch.setattr(store, 'MAX_ARTIFACT', 1000)
+    with pytest.raises(store.StoreError, match=reason):
+        store._unpack(packed)
 
 
 def test_one_response_cannot_mix_generation_during_publication(monkeypatch):

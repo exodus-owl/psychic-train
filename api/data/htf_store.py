@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import datetime
+import gzip
 import hashlib
 import json
 import math
@@ -11,6 +12,7 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
+import zlib
 
 from api.data import cache
 from api.data.direction_store import canonical, digest
@@ -24,6 +26,7 @@ class StoreError(ValueError):
 
 _UNSET = object()
 _HASH = re.compile(r'^[0-9a-f]{64}$')
+MAX_ARTIFACT = 64 * 1024 * 1024
 
 
 def private_root(root=None):
@@ -65,13 +68,98 @@ def _file(root, relative):
     return path
 
 
+def _parse(body):
+    try:
+        return json.loads(body, parse_constant=lambda _: (_ for _ in ()).throw(ValueError('nonfinite')))
+    except (ValueError, UnicodeError) as exc:
+        raise StoreError('HTF artifact is unreadable; preserve the original store') from exc
+
+
 def _json(path):
     try:
-        if path.stat().st_size > 64 * 1024 * 1024:
+        if path.stat().st_size > MAX_ARTIFACT:
             raise StoreError('HTF artifact exceeds its size bound')
-        return json.loads(path.read_bytes(), parse_constant=lambda _: (_ for _ in ()).throw(ValueError('nonfinite')))
-    except (OSError, ValueError, UnicodeError) as exc:
+        body = path.read_bytes()
+    except OSError as exc:
         raise StoreError('HTF artifact is unreadable; preserve the original store') from exc
+    return _parse(body)
+
+
+# --- immutable objects: `objects/<sha256 of the bytes>.json.gz`, before 28-12-26 `.json` -------------------------------
+
+def _unpack(packed):
+    """The bytes of a whole gzip file, never more than the bound."""
+    try:
+        reader = zlib.decompressobj(wbits=31)
+        body = reader.decompress(packed, MAX_ARTIFACT + 1)
+    except zlib.error as exc:
+        raise StoreError('HTF artifact is unreadable; preserve the original store') from exc
+    if len(body) > MAX_ARTIFACT:
+        raise StoreError('HTF artifact exceeds its size bound')
+    if not reader.eof or reader.unused_data:
+        raise StoreError('HTF artifact is unreadable; preserve the original store')
+    return body
+
+
+def read_object(root, identifier):
+    """The bytes that were stored under `identifier`, checked against it.
+
+    Reading takes no lock, so an old object may be packed between two looks: the packed form is written before the old one goes,
+    and it is looked for again when the old one has just gone.
+    """
+    for suffix in ('.json.gz', '.json', '.json.gz'):
+        path = _file(root, 'objects/' + identifier + suffix)
+        try:
+            if path.stat().st_size > MAX_ARTIFACT:
+                raise StoreError('HTF artifact exceeds its size bound')
+            body = path.read_bytes()
+        except OSError:                          # not there, or on Windows: just being removed
+            continue
+        body = _unpack(body) if suffix == '.json.gz' else body
+        if hashlib.sha256(body).hexdigest() != identifier:
+            raise StoreError('HTF immutable artifact digest mismatch')
+        return body
+    raise StoreError('HTF artifact is unreadable; preserve the original store')
+
+
+def write_object(root, body):
+    """Store `body` once and return its name. The caller holds the writer lock."""
+    identifier = hashlib.sha256(body).hexdigest()
+    packed, old = (_file(root, 'objects/' + identifier + suffix) for suffix in ('.json.gz', '.json'))
+    if packed.exists() or old.exists():
+        read_object(root, identifier)
+    else:
+        packed.parent.mkdir(parents=True, exist_ok=True)
+        cache._atomic_write_bytes(gzip.compress(body, 6, mtime=0), packed)
+    return identifier
+
+
+def pack_object(root, old):
+    """Replace one old object by its packed form; returns (bytes before, bytes after).
+
+    The old file goes last, after the packed one was read back from disk and gave the same bytes. Stopping anywhere before that
+    leaves both, and a next run finishes it.
+    """
+    identifier = old.name.removesuffix('.json')
+    db = sqlite3.connect(_file(root, 'writer.sqlite3'), timeout=3, isolation_level=None)
+    try:
+        db.execute('BEGIN IMMEDIATE')
+        path = _file(root, 'objects/' + old.name)
+        body = path.read_bytes()
+        if len(body) > MAX_ARTIFACT or hashlib.sha256(body).hexdigest() != identifier:
+            raise StoreError('HTF immutable artifact digest mismatch')
+        packed = _file(root, 'objects/' + identifier + '.json.gz')
+        if not packed.exists():
+            cache._atomic_write_bytes(gzip.compress(body, 6, mtime=0), packed)
+        after = packed.read_bytes()
+        if _unpack(after) != body:
+            raise StoreError('Packed HTF object is not the original')
+        path.unlink()
+        return len(body), len(after)
+    except (OSError, sqlite3.Error) as exc:
+        raise StoreError(f'HTF object is busy: {type(exc).__name__}') from exc
+    finally:
+        db.close()
 
 
 def read_generation(root=None):
@@ -95,11 +183,7 @@ def _artifact(root, key, generation=None):
         return None
     if not isinstance(generation, dict) or not _HASH.fullmatch(str(generation.get(key, ''))):
         raise StoreError('Invalid immutable HTF artifact reference')
-    path = _file(root, 'objects/' + generation[key] + '.json')
-    value = _json(path)
-    if digest(value) != generation[key]:
-        raise StoreError('HTF immutable artifact digest mismatch')
-    return value
+    return _parse(read_object(root, generation[key]))
 
 
 def _evidence(value):
@@ -257,7 +341,7 @@ def publish_generation(dataset, evidence, history, raw_snapshots=(), root=None, 
         raise StoreError('Primary and comparison histories must cover the same dated generation')
     parts = {'dataset': asdict(dataset), 'evidence': evidence, 'history': compact, 'comparison': comparison}
     encoded = {k: canonical(v).encode('utf-8') for k, v in parts.items()}
-    if any(len(value) > 64 * 1024 * 1024 for value in encoded.values()):
+    if any(len(value) > MAX_ARTIFACT for value in encoded.values()):
         raise StoreError('HTF artifact exceeds its bounded storage size')
     root.mkdir(parents=True, exist_ok=True)
     for folder in ('objects', 'generations'):
@@ -270,15 +354,7 @@ def publish_generation(dataset, evidence, history, raw_snapshots=(), root=None, 
         actual = current['generation'] if current else None
         if expected_generation is not _UNSET and actual != expected_generation:
             raise StoreError('HTF generation changed concurrently; preserve both runs and reload')
-        refs = {}
-        for key, body in encoded.items():
-            identifier = hashlib.sha256(body).hexdigest()
-            path = _file(root, 'objects/' + identifier + '.json')
-            if not path.exists():
-                cache._atomic_write_bytes(body, path)
-            elif hashlib.sha256(path.read_bytes()).hexdigest() != identifier:
-                raise StoreError('Existing immutable HTF object is corrupt')
-            refs[key] = identifier
+        refs = {key: write_object(root, body) for key, body in encoded.items()}
         raws = []
         for snapshot in raw_snapshots:
             item = dict(snapshot)
