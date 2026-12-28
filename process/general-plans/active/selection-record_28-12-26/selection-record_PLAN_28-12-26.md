@@ -2,7 +2,7 @@
 name: plan:selection-record
 description: "Freeze every day what the third layer of the trading system (asset selection) will need and what cannot be made afterwards: attention per coin and mindshare per narrative; plus the moment of writing in the Discovery records."
 date: 28-12-26
-status: waits for the check by agy
+status: Gate PASS 29-12-26; building waits for the go of the owner
 metadata:
   node_type: memory
   type: plan
@@ -82,4 +82,4 @@ One PR. Works from the first morning run after the merge; whether the API or the
 
 - Round 1 (agy, 28-12-26, `7c4ba4ab`): CHANGES NEEDED. Window apart from the days (P3), depth named (Scope), sources, call site and write guard named (P1, P2, P4). All taken over.
 
-Gate: PENDING (agy, round 2)
+Gate: PASS (agy, round 2, 29-12-26, on `3ce307a9`)
