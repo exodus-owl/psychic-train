@@ -2690,6 +2690,21 @@
   font-variant-numeric: tabular-nums;
   color: var(--ink-1);
 }
+.pairs-table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.pairs-table th,
+.pairs-table td {
+  text-align: left;
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--sh-rule);
+  white-space: nowrap;
+}
+.pairs-table th {
+  color: var(--ink-2);
+  font-weight: 600;
+}
 .system-status__table {
   width: 100%;
   border-collapse: collapse;
@@ -2699,14 +2714,15 @@
 .system-status__table th,
 .system-status__table td {
   text-align: left;
-  padding: var(--sp-2);
+  padding: var(--sp-1) 6px;
   border-bottom: 1px solid var(--sh-rule);
   vertical-align: top;
 }
 .system-status__table th {
   color: var(--ink-2);
   font-weight: 600;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.2;
 }
 .system-status__sub {
   margin-top: 2px;

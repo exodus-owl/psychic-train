@@ -196,6 +196,8 @@ test.describe("/regime end to end", () => {
     expect(body.grid_dates).toContain(hovered);
     // Every readout cell is on the same date.
     await expect(page.getByTestId("regime-readout-date-published")).toHaveText(`as of ${hovered}`);
+    // REG-04: no stray markdown backticks in any rendered component metadata.
+    expect(await page.locator("main").textContent()).not.toContain("`");
 
     await page.mouse.move(0, 0, { steps: 4 });
     await expect(readoutDate).toHaveText(`as of ${last}`);

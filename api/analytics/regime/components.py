@@ -93,14 +93,14 @@ COMPONENTS: tuple[ComponentSpec, ...] = (
     ),
     ComponentSpec(
         "etf_flows", "etf_flow_5d", "Spot-BTC ETF net flows (5-day sum)", 0.10, +1, 1e9, 5, 9, 5,
-        "daily (trading days)", "Farside `Total` column (US$m; personal use only), LiqTide `metrics.etf_flows` archive for dates Farside lacks",
+        "daily (trading days)", "Farside Total column (US$m; personal use only), LiqTide metrics.etf_flows archive for dates Farside lacks",
         "sum of the last 5 daily net flows; contribution = tanh(Σ / $1bn)", "USD",
         ETF_LAUNCH_DATE,
         max_gap_days=5,
     ),
     ComponentSpec(
         "btc_dominance", "rotation_30d", "BTC dominance, inverted (30-day change)", 0.10, -1, 2.0, 30, 5, 3,
-        "daily (thinned before archive start)", "LiqTide `metrics.btc_dom` archive (CoinGecko upstream)",
+        "daily (thinned before archive start)", "LiqTide metrics.btc_dom archive (CoinGecko upstream)",
         "level(t) − level(t − 30 days), percentage points; contribution = −tanh(Δ / 2pp)", "percentage points",
         max_gap_days=5,
     ),

@@ -143,7 +143,7 @@ export function PairsTable({ fetchData = fetchPairs }: PairsTableProps) {
             {data.diagnostic_disclosure}
           </p>
           <div className="table-scroll" role="region" aria-label="Pair statistics" tabIndex={0}>
-          <table data-testid="pairs-table">
+          <table data-testid="pairs-table" className="pairs-table">
             <thead>
               <tr>
                 <th>Pair</th>

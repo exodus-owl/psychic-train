@@ -42,4 +42,74 @@ test.describe("/system live operations view", () => {
     expect(text).not.toMatch(BANNED_STANCE);
     expect(errors).toEqual([]);
   });
+
+  test("datasets table fits at 1440 px, scrolls at 375 px, and never splits a word across two lines (SYS-01)", async ({ page }) => {
+    // Inject realistic live-like long dataset names, providers, and reasons so word-breaking or squeezing is exposed.
+    await page.route("**/api/system/status", async (route) => {
+      const resp = await route.fetch();
+      const body = await resp.json();
+      if (Array.isArray(body.datasets) && body.datasets.length > 0) {
+        body.datasets = body.datasets.map((ds: Record<string, unknown>, idx: number) =>
+          idx === 0
+            ? {
+                ...ds,
+                display_name: "Hyperliquid perpetual funding and positioning snapshots",
+                reason: "Provider answered slowly after scheduled restart; retaining last verified bars until next cycle",
+                serves_sections: ["Screener", "Perp", "Pair Trading", "Bitcoin Context"],
+              }
+            : ds,
+        );
+      }
+      await route.fulfill({ response: resp, json: body });
+    });
+
+    const inspectTable = async () => {
+      const region = page.getByRole("region", { name: "Registered datasets" });
+      await expect(region).toBeVisible();
+      return region.evaluate((el) => {
+        const table = el.querySelector("table")!;
+        const lastTh = table.querySelector("thead th:last-child")!;
+        const box = el.getBoundingClientRect();
+        const thBox = lastTh.getBoundingClientRect();
+        const brokenWords: string[] = [];
+        for (const cell of table.querySelectorAll("th, td")) {
+          const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const text = node.textContent ?? "";
+            const re = /[A-Za-z0-9_]+/g;
+            let m: RegExpExecArray | null;
+            while ((m = re.exec(text)) !== null) {
+              const range = document.createRange();
+              range.setStart(node, m.index);
+              range.setEnd(node, m.index + m[0].length);
+              const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+              const lines = new Set(rects.map((r) => Math.round(r.top)));
+              if (lines.size > 1) brokenWords.push(m[0]);
+            }
+          }
+        }
+        return {
+          scrollWidth: table.scrollWidth,
+          clientWidth: el.clientWidth,
+          thRight: thBox.right,
+          boxRight: box.right,
+          brokenWords,
+        };
+      });
+    };
+
+    // Desktop 1440 px: fits inside container with zero horizontal clipping and zero broken words.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/system");
+    const desktop = await inspectTable();
+    expect(desktop.brokenWords).toEqual([]);
+    expect(desktop.scrollWidth).toBeLessThanOrEqual(desktop.clientWidth + 1);
+    expect(desktop.thRight).toBeLessThanOrEqual(desktop.boxRight + 1);
+
+    // Phone 375 px: scrolls horizontally inside its container instead of squeezing words onto two lines.
+    await page.setViewportSize({ width: 375, height: 812 });
+    const phone = await inspectTable();
+    expect(phone.brokenWords).toEqual([]);
+    expect(phone.scrollWidth).toBeGreaterThan(phone.clientWidth);
+  });
 });

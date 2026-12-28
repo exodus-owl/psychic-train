@@ -92,8 +92,11 @@ class TestShape:
         assert [c["id"] for c in body["components"]] == [s.id for s in comp.COMPONENTS]
         for c in body["components"]:
             assert {"id", "label", "weight", "source", "transform", "frequency", "status", "reason",
-                    "first_date", "last_date", "last_fetched_utc", "points", "notes", "unit", "max_gap_days"} <= set(c)
+                    "first_date", "last_date", "last_fetched_utc", "points", "notes", "unit", "max_gap_days", "fresh_days"} <= set(c)
             assert c["status"] in {"ok", "stale", "unavailable", "not_applicable", "no_data"}
+            assert c["fresh_days"] == comp.SPEC_BY_ID[c["id"]].fresh_days
+            for field in ("label", "source", "transform", "frequency"):
+                assert "`" not in c[field], f"stray backtick in {c['id']}.{field}: {c[field]}"
         nl = _by_id(body)["net_liquidity"]
         assert nl["status"] == "ok" and nl["points"]
         assert nl["first_date"] == nl["points"][0]["date"] and nl["last_date"] == nl["points"][-1]["date"]

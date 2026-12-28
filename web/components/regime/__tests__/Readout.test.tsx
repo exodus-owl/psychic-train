@@ -33,6 +33,7 @@ function component(over: Partial<RegimeComponent> & Pick<RegimeComponent, "id">)
     last_date: GRID[5],
     last_fetched_utc: "2026-09-24T06:00:00Z",
     max_gap_days: 5,
+    fresh_days: 5,
     points: [],
     ...over,
   };
@@ -105,5 +106,73 @@ describe("Readout hovering", () => {
   it("falls back to the latest date for an out-of-range hover index", () => {
     renderAt(999);
     expect(screen.getByTestId("regime-readout-date-net_liquidity").textContent).toBe(`as of ${GRID[5]}`);
+  });
+
+  it("explains a missing newest-day reading when a prior point is within fresh_days (REG-01)", () => {
+    const recentGrid = ["2026-09-18", "2026-09-20", "2026-09-23"];
+    const r: RegimeComponentsResponse = {
+      ...response,
+      grid_dates: recentGrid,
+      components: [
+        component({
+          id: "net_liquidity",
+          label: "Net liquidity (4-week change)",
+          weight: 0.3,
+          fresh_days: 10,
+          points: [{ date: "2026-09-18", value: 12e9, raw: 6e12, contribution: 0.08, gap_before: false }],
+        }),
+      ],
+    };
+    const model = buildRegimeGridModel(r);
+    render(<Readout model={model} composite={r.composite} hoverIndex={null} />);
+    const cell = screen.getByTestId("regime-readout-cell-net_liquidity").textContent ?? "";
+    expect(cell).toContain("+$12.0bn");
+    expect(cell).toContain("from 2026-09-18");
+    expect(cell).toContain("none for 2026-09-23 yet");
+  });
+
+  it("shows the prior in-use reading without 'yet' when hovering a past day within fresh_days (REG-01)", () => {
+    const recentGrid = ["2026-09-18", "2026-09-20", "2026-09-23"];
+    const r: RegimeComponentsResponse = {
+      ...response,
+      grid_dates: recentGrid,
+      components: [
+        component({
+          id: "net_liquidity",
+          label: "Net liquidity (4-week change)",
+          weight: 0.3,
+          fresh_days: 10,
+          points: [{ date: "2026-09-18", value: 12e9, raw: 6e12, contribution: 0.08, gap_before: false }],
+        }),
+      ],
+    };
+    const model = buildRegimeGridModel(r);
+    render(<Readout model={model} composite={r.composite} hoverIndex={1} />);
+    const cell = screen.getByTestId("regime-readout-cell-net_liquidity").textContent ?? "";
+    expect(cell).toContain("+$12.0bn");
+    expect(cell).toContain("from 2026-09-18");
+    expect(cell).not.toContain("yet");
+  });
+
+  it("does not show an observation older than fresh_days as in use (REG-01)", () => {
+    const recentGrid = ["2026-09-01", "2026-09-23"];
+    const r: RegimeComponentsResponse = {
+      ...response,
+      grid_dates: recentGrid,
+      components: [
+        component({
+          id: "etf_flows",
+          label: "Spot-BTC ETF net flows (5-day sum)",
+          weight: 0.1,
+          fresh_days: 5,
+          points: [{ date: "2026-09-01", value: 500e6, raw: 500e6, contribution: 0.46, gap_before: false }],
+        }),
+      ],
+    };
+    const model = buildRegimeGridModel(r);
+    render(<Readout model={model} composite={r.composite} hoverIndex={null} />);
+    const cell = screen.getByTestId("regime-readout-cell-etf_flows").textContent ?? "";
+    expect(cell).toContain("no value");
+    expect(cell).not.toContain("from 2026-09-01");
   });
 });
