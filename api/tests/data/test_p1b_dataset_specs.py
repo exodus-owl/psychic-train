@@ -101,4 +101,5 @@ def test_existing_dataset_rows_are_literally_unchanged():
         "lake_ohlcv_mirror", "lake_snapshot_archive", "lake_hl_universe", "lake_fred_alfred",
         "lake_perp_mirror", "lake_maintenance",
         "lake_archive_ingest", "lake_hl_funding_backfill",  # Step 1 PR 5
+        "lake_xv_binance_usdm",  # Step 1 PR 6
     }

@@ -40,8 +40,8 @@ OBS_TABLES = {
 }
 VINTAGE_CLASSES = (*OBS_TABLES, "mutable_warning")
 QUALITY_FLAGS = ("ok", "missing", "provider_flagged", "seeded_from_cache", "backfill", "absent")
-INTERVAL_SECONDS = {"15m": 900, "1h": 3600, "4h": 14400, "8h": 28800, "1d": 86400}
-SERIES_ID = re.compile(r"([a-z0-9_]+):([a-z0-9-]+):([A-Za-z0-9._-]+):(15m|1h|4h|8h|1d|-):([a-z0-9_]+)")
+INTERVAL_SECONDS = {"15m": 900, "1h": 3600, "2h": 7200, "4h": 14400, "8h": 28800, "1d": 86400}
+SERIES_ID = re.compile(r"([a-z0-9_]+):([a-z0-9-]+):([A-Za-z0-9._-]+):(15m|1h|2h|4h|8h|1d|-):([a-z0-9_]+)")
 _INSTRUMENT = re.compile(r"[A-Za-z0-9._-]+")
 COLUMNS = ("series_id", "event_ts_utc", "value", "quality_flag")
 

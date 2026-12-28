@@ -74,7 +74,7 @@ def test_the_observation_tables_have_exactly_the_canonical_columns(lake):
 
 @pytest.mark.parametrize("change, error", [
     ({"series_id": "ohlcv:hyperliquid-perp:BTC/USDC:1h:close"}, "series_id"),
-    ({"series_id": "ohlcv:hyperliquid-perp:BTC:2h:close"}, "series_id"),
+    ({"series_id": "ohlcv:hyperliquid-perp:BTC:3h:close"}, "series_id"),
     ({"quality_flag": "fine"}, "quality_flag"),
     ({"value": float("nan")}, "value"),
     ({"value": float("inf")}, "value"),
@@ -493,9 +493,10 @@ def test_a_screener_key_is_not_guessed_without_the_market_list():
     assert cs.normalize_instrument("BTC", "hyperliquid-perp") is None
 
 
-@pytest.mark.parametrize("sid", ["funding:binance-usdm:BTCUSDT:8h:rate", "perp:hyperliquid-xyz-ctx:xyz.AAPL:1h:mark_px"])
+@pytest.mark.parametrize("sid", ["funding:binance-usdm:BTCUSDT:8h:rate", "funding:binance-usdm:AERGOUSDT:2h:rate",
+                                 "perp:hyperliquid-xyz-ctx:xyz.AAPL:1h:mark_px"])
 def test_the_grammar_takes_8h_and_dotted_names(sid):
-    assert cs.parse_series_id(sid)["interval"] in {"8h", "1h"}
+    assert cs.parse_series_id(sid)["interval"] in {"8h", "2h", "1h"}
 
 
 # --- views over today's caches ----------------------------------------------------------------------------------------
