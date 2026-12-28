@@ -239,10 +239,14 @@ def writer_lock() -> Iterator[None]:
 
 
 def bare_connection(*, threads: int = 1, memory_limit: str = "512MB") -> duckdb.DuckDBPyConnection:
-    """An in-memory DuckDB that fetches no extension by itself."""
+    """An in-memory DuckDB that fetches no extension by itself.
+
+    Extensions stand in DuckDB's folder in the user's home, or in SCREENER_DUCKDB_EXTENSIONS: on the server no user has a home.
+    """
+    folder = (os.environ.get("SCREENER_DUCKDB_EXTENSIONS") or "").strip()
     return duckdb.connect(":memory:", config={
         "threads": threads, "memory_limit": memory_limit, "autoinstall_known_extensions": False,
-        "autoload_known_extensions": False})
+        "autoload_known_extensions": False, **({"extension_directory": folder} if folder else {})})
 
 
 def _open(*, threads: int, memory_limit: str) -> duckdb.DuckDBPyConnection:

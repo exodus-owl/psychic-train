@@ -1,21 +1,45 @@
 [Unit]
-Description=my_site Optional Social/Proxy Attention Collector
-After=network-online.target mysite-api.service
-Wants=network-online.target
+Description=my_site X and Reddit collector (paused by the owner: installed, not enabled)
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
 
 [Service]
 Type=simple
+User=mysite
+UMask=0027
+Slice=prod-core.slice
 WorkingDirectory=/opt/my_site
 Environment=SCREENER_DATA_ROOT=/var/lib/my_site
+Environment=SCREENER_CACHE_ROOT=/var/lib/my_site/cache
+Environment=SCREENER_WATCHLIST_PATH=/var/lib/my_site/lists/watchlist.json
+Environment=SCREENER_EQUITIES_PATH=/var/lib/my_site/lists/equities.json
+Environment=SCREENER_LAYOUT_PATH=/var/lib/my_site/lists/layout.json
+Environment=SCREENER_CHART_MARKERS_PATH=/var/lib/my_site/lists/chart_markers.json
+Environment=SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb
+Environment=PYTHONUNBUFFERED=1
 Environment=SCREENER_ATTENTION_PC_WORKER=1
 Environment=TWS_TELEMETRY=0
 Environment=DO_NOT_TRACK=1
 Environment=TWS_LOG_LEVEL=WARNING
 Environment=TWS_RAISE_WHEN_NO_ACCOUNT=1
 EnvironmentFile=-/etc/my_site/collector.env
-ExecStart=/usr/local/bin/uv run --project api --frozen --group xreader python -m api.data.attention_collector
+ExecStart=/opt/my_site/api/.venv/bin/python -m api.data.attention_collector
 Restart=on-failure
 RestartSec=15
+MemoryMax=1G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+InaccessiblePaths=-/var/lib/my_site_exec -/var/lib/my_site_exec_paper -/var/lib/my_site_backup
+ReadOnlyPaths=/var/lib/my_site
+SocketBindDeny=any
+ReadWritePaths=/var/lib/my_site/cache/attention /var/lib/my_site/cache/_state
 
 [Install]
 WantedBy=multi-user.target
