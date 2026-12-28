@@ -173,6 +173,7 @@ class TransformSpec:
     causal: bool | Literal["per_trigger"] = True
     cost_class: Literal["inline", "worker"] = "inline"
     badge: str | None = None
+    max_points: Callable[[Any], int] | None = None       # positions a worker job takes at most
 
 
 def share_of(f: float, w: int) -> int:

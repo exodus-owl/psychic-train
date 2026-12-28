@@ -4,13 +4,19 @@ Jobs for `mysite-research-worker`, and the worker's heartbeat. Anyone may add a 
 taken with a lease: a worker that dies loses it, and another run takes the job over. After MAX_ATTEMPTS lost leases the job
 counts as failed. Only the holder of the lease can finish a job, so a worker that was away too long changes nothing.
 
+A `diagnostic_transform` has its input and its answer in files, `<data_root>/state/research/job_blobs/<job_id>/`; the
+database only knows their length and SHA-256. The same question is asked once: while its job waits, runs or is done,
+everyone gets that job.
+
 Every operation opens and closes its own connection, and nothing stays open while a job computes.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
+import shutil
 import sqlite3
 import time
 import uuid
@@ -23,12 +29,20 @@ from typing import Any
 
 from api.data import cache
 
-SCHEMA_VERSION = 1
-KINDS = ("lake_probe", "canary_selftest")
-STATUSES = ("queued", "claimed", "done", "failed", "cancelled")
+SCHEMA_VERSION = 2
+WORKER_ID, WORKER_NAME = "mysite_research_worker", "research-worker"     # its switch, and its heartbeat
+DIAGNOSTIC = "diagnostic_transform"
+KINDS = ("lake_probe", "canary_selftest", DIAGNOSTIC)
+STATUSES = ("pending_input", "queued", "claimed", "done", "failed", "cancelled")
 LEASE = timedelta(minutes=10)
 MAX_ATTEMPTS = 3
 BUSY_TRIES = 8
+MAX_FILE_BYTES = 8 * 1024 ** 2
+MAX_STORED_BYTES = 2 * 1024 ** 3
+INPUT_GRACE = timedelta(minutes=2)                          # writing an input takes a second; after this its writer is gone
+RETRY_AFTER = timedelta(hours=1)
+KEEP = timedelta(days=7)
+ORPHAN_AFTER = timedelta(hours=1)
 
 _SCHEMA = (
     f"""CREATE TABLE IF NOT EXISTS jobs (
@@ -55,7 +69,25 @@ _SCHEMA = (
       beat_utc TEXT NOT NULL,
       code_version TEXT
     )""",
+    """CREATE TABLE IF NOT EXISTS job_files (
+      job_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('in', 'out')),
+      rel_path TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      sha256 TEXT NOT NULL,
+      PRIMARY KEY (job_id, role)
+    )""",
+    f"""CREATE UNIQUE INDEX IF NOT EXISTS jobs_same_question ON jobs (params_sha256)
+      WHERE kind = '{DIAGNOSTIC}' AND status IN ('pending_input', 'queued', 'claimed', 'done')""",
 )
+
+
+class StorageFull(RuntimeError):
+    """The job files take all the room they may have."""
+
+
+class FileDamaged(RuntimeError):
+    """A job file is absent or is not what was stored."""
 
 
 @dataclass(frozen=True)
@@ -110,8 +142,14 @@ def _connection() -> Iterator[sqlite3.Connection]:
             if version > SCHEMA_VERSION:
                 con.execute("ROLLBACK")
                 raise RuntimeError(f"queue_schema:{version}")
+            if version == 1:                                # one more status: SQLite cannot change a CHECK in place
+                con.execute("ALTER TABLE jobs RENAME TO jobs_1")
+                con.execute("DROP INDEX jobs_open")
             for statement in _SCHEMA:
                 con.execute(statement)
+            if version == 1:
+                con.execute("INSERT INTO jobs SELECT * FROM jobs_1")
+                con.execute("DROP TABLE jobs_1")
             con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             con.execute("COMMIT")
         con.execute("PRAGMA synchronous=NORMAL")
@@ -138,8 +176,8 @@ def _job(row: sqlite3.Row) -> Job:
 # --- anyone -----------------------------------------------------------------------------------------------------------
 
 def enqueue(kind: str, params: Mapping[str, Any] | None = None, *, ingest_cutoff: int | None = None) -> str:
-    if kind not in KINDS:
-        raise ValueError(f"unknown job kind {kind!r}")
+    if kind not in KINDS or kind == DIAGNOSTIC:
+        raise ValueError(f"unknown job kind {kind!r}, or one that needs an input: use submit()")
     text = json.dumps(dict(params or {}), sort_keys=True, separators=(",", ":"), allow_nan=False)
     job_id = str(uuid.uuid4())
     with _write() as con:
@@ -149,7 +187,99 @@ def enqueue(kind: str, params: Mapping[str, Any] | None = None, *, ingest_cutoff
     return job_id
 
 
+def blobs_root() -> Path:
+    return db_path().parent / "job_blobs"
+
+
+def _blob_folder(job_id: str) -> Path:
+    if str(uuid.UUID(job_id)) != job_id:
+        raise ValueError("not a job id")
+    return blobs_root() / job_id
+
+
+def _drop_folder(job_id: str) -> None:
+    shutil.rmtree(_blob_folder(job_id), ignore_errors=True)
+
+
+def _write_file(job_id: str, role: str, data: bytes) -> tuple[str, str, str, int, str]:
+    """Writes one file whole, reads it back, and gives its row for `job_files`."""
+    path = _blob_folder(job_id) / f"{role}.arrow"
+    digest = hashlib.sha256(data).hexdigest()
+    cache._atomic_write_bytes(data, path)
+    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        raise FileDamaged(f"{role} of {job_id}")
+    return job_id, role, path.relative_to(blobs_root()).as_posix(), len(data), digest
+
+
+_ADD_FILE = "INSERT OR REPLACE INTO job_files (job_id, role, rel_path, bytes, sha256) VALUES (?, ?, ?, ?, ?)"
+
+
+def submit(params: Mapping[str, Any], question_sha256: str, data: bytes, *, ingest_cutoff: int | None = None) -> Job:
+    """The job of this question: the one that is there already, else a new one with `data` as its input.
+
+    A question that failed is asked again after an hour. The row is `pending_input` until its file is on disk and checked, so
+    a worker never sees half a job; a row whose writer died is replaced.
+    """
+    if len(data) > MAX_FILE_BYTES:
+        raise ValueError("the input is larger than a job file may be")
+    text = json.dumps(dict(params), sort_keys=True, separators=(",", ":"), allow_nan=False)
+    now, job_id = _now(), str(uuid.uuid4())
+    with _write() as con:
+        dead = _drop_dead_inputs(con, now)
+        known = con.execute("SELECT * FROM jobs WHERE kind = ? AND params_sha256 = ? AND (status IN ('pending_input', 'queued', "
+                            "'claimed', 'done') OR (status = 'failed' AND finished_utc > ?)) ORDER BY created_utc DESC LIMIT 1",
+                            (DIAGNOSTIC, question_sha256, _stamp(now - RETRY_AFTER))).fetchone()
+        full = known is None and con.execute("SELECT coalesce(sum(bytes), 0) FROM job_files").fetchone()[0] + len(data) > MAX_STORED_BYTES
+        if known is None and not full:
+            con.execute("INSERT INTO jobs (job_id, kind, params_json, params_sha256, ingest_cutoff, status, created_utc) "
+                        "VALUES (?, ?, ?, ?, ?, 'pending_input', ?)",
+                        (job_id, DIAGNOSTIC, text, question_sha256, ingest_cutoff, _stamp(now)))
+    for gone in dead:
+        _drop_folder(gone)
+    if known is not None:
+        return _job(known)
+    if full:
+        raise StorageFull
+    try:
+        folder = _blob_folder(job_id)
+        folder.mkdir(parents=True)
+        if os.name == "posix":
+            folder.chmod(0o2770)                            # the worker is another user there, in the same group
+        row = _write_file(job_id, "in", data)
+        with _write() as con:
+            if con.execute("UPDATE jobs SET status = 'queued' WHERE job_id = ? AND status = 'pending_input'", (job_id,)).rowcount != 1:
+                raise RuntimeError("the job was given up while its input was written")
+            con.execute(_ADD_FILE, row)
+    except BaseException:
+        with _write() as con:
+            con.execute("DELETE FROM jobs WHERE job_id = ? AND status = 'pending_input'", (job_id,))
+        _drop_folder(job_id)
+        raise
+    job = get(job_id)
+    assert job is not None
+    return job
+
+
+def _drop_dead_inputs(con: sqlite3.Connection, now: datetime) -> list[str]:
+    return [r["job_id"] for r in con.execute("DELETE FROM jobs WHERE status = 'pending_input' AND created_utc <= ? RETURNING job_id",
+                                             (_stamp(now - INPUT_GRACE),)).fetchall()]
+
+
+def read_file(job_id: str, role: str) -> bytes:
+    with _connection() as con:
+        row = con.execute("SELECT * FROM job_files WHERE job_id = ? AND role = ?", (job_id, role)).fetchone()
+    try:
+        data = b"" if row is None else (_blob_folder(job_id) / f"{role}.arrow").read_bytes()
+    except OSError as e:
+        raise FileDamaged(f"{role} of {job_id}") from e
+    if row is None or hashlib.sha256(data).hexdigest() != row["sha256"]:
+        raise FileDamaged(f"{role} of {job_id}")
+    return data
+
+
 def get(job_id: str) -> Job | None:
+    if not db_path().exists():
+        return None
     with _connection() as con:
         row = con.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
     return None if row is None else _job(row)
@@ -169,6 +299,8 @@ def counts() -> dict[str, int]:
 
 
 def last_beat(worker_name: str) -> dict[str, Any] | None:
+    if not db_path().exists():                              # asking makes no queue
+        return None
     with _connection() as con:
         row = con.execute("SELECT * FROM worker_heartbeat WHERE worker_name = ?", (worker_name,)).fetchone()
     return None if row is None else dict(row)
@@ -199,11 +331,21 @@ def renew(job_id: str, owner: str) -> bool:
                            "AND lease_expires_utc > ?", (_stamp(now + LEASE), job_id, owner, _stamp(now))).rowcount == 1
 
 
-def finish(job_id: str, owner: str, *, result: Any = None, error_code: str | None = None) -> bool:
-    """Done, or failed with `error_code`. False, and nothing changes, when the lease is no longer this owner's."""
+def finish(job_id: str, owner: str, *, result: Any = None, data: bytes | None = None, error_code: str | None = None) -> bool:
+    """Done, or failed with `error_code`. False, and nothing changes, when the lease is no longer this owner's.
+
+    `data` is the answer as a file. It is written while the queue is held, so a worker that lost its lease can never
+    write over the answer of the next one.
+    """
+    if data is not None and len(data) > MAX_FILE_BYTES:
+        data, error_code = None, "answer_too_large"
     text = None if error_code else json.dumps(result, sort_keys=True, allow_nan=False)
     now = _stamp(_now())
     with _write() as con:
+        if data is not None and error_code is None and con.execute(
+                "SELECT 1 FROM jobs WHERE job_id = ? AND lease_owner = ? AND status = 'claimed' AND lease_expires_utc > ?",
+                (job_id, owner, now)).fetchone():
+            con.execute(_ADD_FILE, _write_file(job_id, "out", data))
         return con.execute(
             "UPDATE jobs SET status = ?, result_json = ?, error_code = ?, finished_utc = ?, lease_owner = NULL, "
             "lease_expires_utc = NULL WHERE job_id = ? AND lease_owner = ? AND status = 'claimed' AND lease_expires_utc > ?",
@@ -216,3 +358,23 @@ def beat(worker_name: str, *, pid: int, started: datetime, code_version: str | N
                     "pid = excluded.pid, started_utc = excluded.started_utc, beat_utc = excluded.beat_utc, "
                     "code_version = excluded.code_version",
                     (worker_name, pid, _stamp(started), _stamp(_now()), code_version))
+
+
+def tidy() -> int:
+    """Removes what is older than a week, and folders that belong to no job. Returns the number of folders removed."""
+    now = _now()
+    with _write() as con:
+        _drop_dead_inputs(con, now)
+        con.execute("DELETE FROM jobs WHERE status IN ('done', 'failed', 'cancelled') AND finished_utc <= ?", (_stamp(now - KEEP),))
+        con.execute("DELETE FROM job_files WHERE job_id NOT IN (SELECT job_id FROM jobs WHERE status IN ('queued', 'claimed', 'done'))")
+        alive = {r["job_id"] for r in con.execute("SELECT job_id FROM jobs WHERE status IN ('pending_input', 'queued', 'claimed', 'done')")}
+    removed = 0
+    for folder in blobs_root().iterdir() if blobs_root().is_dir() else ():
+        try:
+            old = folder.stat().st_mtime <= (now - ORPHAN_AFTER).timestamp()
+        except OSError:
+            continue
+        if folder.name not in alive and old:
+            shutil.rmtree(folder, ignore_errors=True)
+            removed += not folder.exists()
+    return removed

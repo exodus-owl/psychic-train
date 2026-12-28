@@ -19,14 +19,14 @@ from typing import Any
 import numpy as np
 
 from api.analytics import transform_scope
-from api.analytics.catalog import decimate, reads, registry, sources
+from api.analytics.catalog import decimate, jobs as diagnostics, reads, registry, sources
 from api.analytics.catalog.registry import CatalogQueryError, Index
 from api.analytics.transforms.base import (DAY_MS, Frame, TransformError, TransformResult, TransformSpec, aligned, to_grid,
                                            valid_bars)
 from api.analytics.transforms.causal import event_composite
 from api.analytics.transforms.pipeline import Step, check_chain, run_chain
 from api.analytics.transforms.registry import TRANSFORMS
-from api.data import catalog_store, chart_markers
+from api.data import catalog_store, chart_markers, experiments_queue
 from api.data.supervisor_store import iso_z
 from api.models.catalog import (MAX_SERIES, MAX_SPAN_MS, RETROSPECTIVE, CatalogMarker, CatalogQuery, CatalogQueryResponse,
                                 Decimation, DoneStep, Extras, OhlcValues, PaneAnswer, SeriesAnswer, SeriesQuestion)
@@ -332,6 +332,35 @@ def _study(job: Job, step: Step, line: Frame, bound: Mapping[str, Frame], questi
     return event_composite.fan(line, moments, p, from_ms=question.from_ms, to_ms=question.to_ms), p.trigger == "rule"
 
 
+def _diagnose(job: Job, line: Frame, bound: Mapping[str, Frame], known: np.ndarray | None, window: slice, question: CatalogQuery,
+              base: Mapping[str, Any], health: ChartHealth) -> SeriesAnswer | str:
+    """Puts the last operation to the research worker. A text is the reason why that is not possible."""
+    step, spec = job.chain[-1], TRANSFORMS[job.chain[-1].op]
+    params = spec.params_model.model_validate(dict(step.params)).resolve(job.step_ms)
+    start = max(0, window.start - spec.warmup_points(params))
+    if window.stop - start > spec.max_points(params):
+        return "budget-exceeded"
+    if problem := diagnostics.worker_problem():
+        return problem
+    lines = [line, *(aligned(bound[step.inputs[role]], line) for role in spec.input_roles[1:])]
+    until = None if known is None else _dates(known[:window.stop].max(initial=0).reshape(1), 1)[0]
+    series = dict(base) | {"transform_chain": [s.model_dump() for s in base["transform_chain"]]}
+    first = int(line.t_ms[window.start])
+    data = diagnostics.packed(
+        line.t_ms[start:window.stop], {role: f.value[start:window.stop] for role, f in zip(spec.input_roles, lines)},
+        {k: series[k] for k in ("series_id", "ohlc_group", "transform_chain")} | {
+            "step_ms": job.step_ms, "from_ms": first, "known_until": until, "as_of_ms": question.as_of_ms,
+            "ingest_cutoff": question.ingest_cutoff, "availability": job.asked.availability})
+    if len(data) > experiments_queue.MAX_FILE_BYTES:
+        return "budget-exceeded"
+    try:
+        put = diagnostics.ask(data, op=step.op, version=spec.version, params=params.model_dump(), step_ms=job.step_ms, from_ms=first,
+                              dataset_id=job.dataset_id, known_until=until, series=series, ingest_cutoff=question.ingest_cutoff)
+    except experiments_queue.StorageFull:
+        return "job_storage_full"
+    return diagnostics.series_of(put, series, health)
+
+
 def _done(job: Job, scope: str) -> list[DoneStep]:
     out = []
     for s in job.chain:
@@ -378,7 +407,9 @@ def _calculate(job: Job, rows: Mapping[tuple[str, str], reads.Rows], question: C
         causal = all(TRANSFORMS[s.op].causal is True for s in steps)
         if ends:
             line = Frame(frame.t_ms, frame.step_ms, {"value": shown["value"]}, frame.days_per_year)
-            if last.op_class == "study":
+            if last.op_class == "diagnostic":                    # the worker calculates it; below, once the window is known
+                causal = False
+            elif last.op_class == "study":
                 result, causal = _study(job, steps[-1], line, bound, question, user)
             else:
                 result = run_chain(line, steps[-1:], bound)
@@ -393,6 +424,10 @@ def _calculate(job: Job, rows: Mapping[tuple[str, str], reads.Rows], question: C
     native = int(has_row[a:b].sum())
     if not native:
         return nothing("empty", "empty")
+    if ends and last.op_class == "diagnostic":
+        notes = [*reasons, *(["vintage-mutable"] if job.files else [])]
+        put = _diagnose(job, line, bound, known, slice(int(a), int(b)), question, base, _with(health, notes))
+        return nothing("unavailable", put) if isinstance(put, str) else (put, [])
     line_kind = "value" in shown
     main = shown["value" if line_kind else "close"]
     missing = np.isnan(frame.value if q.kind == "line" else valid_bars(frame)[3])
