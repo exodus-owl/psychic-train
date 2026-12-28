@@ -4,9 +4,10 @@
 #
 # Probes GET /api/health (+ supervisor_heartbeat age), optional Web GET /, and optional
 # Pair Trading collector heartbeat/task state via Python (`api.scripts.probe_api_health`).
-# On failure past hysteresis (default 1 = immediate escalation), Python sends an urgent
-# Telegram alert and prints `DOWN: <target>` markers; this script restarts only the down
-# scheduled task(s), waits briefly, and re-runs the probe once so [RECOVERED] is emitted.
+# When a target is down, Python sends an urgent Telegram alert and prints `DOWN: <target>`
+# markers; this script restarts only the down scheduled task(s), waits briefly, and re-runs
+# the probe once so [RECOVERED] is emitted. The web and the collector are down at the first
+# failed check; the API at the third in a row, and never within 5 minutes of its last restart.
 # All Telegram HTTP calls stay in Python.
 param([switch]$DryRun)
 

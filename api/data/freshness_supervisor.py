@@ -12,12 +12,14 @@ import heapq
 import inspect
 import logging
 import os
+import subprocess
 import threading
 import time
 from collections import defaultdict
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, time as dtime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Callable, Iterable, Literal, Mapping
 
 from api.data.circuit_breaker import CircuitBreaker, normalize_error_code
@@ -43,6 +45,17 @@ DEFAULT_MAX_BACKOFF_SECONDS = 3600.0
 STOP_JOIN_TIMEOUT_SECONDS = 10.0
 
 NormalizedStatus = Literal["current", "warning", "unavailable"]
+
+
+def running_commit() -> str | None:
+    """The commit of this checkout, or None when it cannot be known."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parent, capture_output=True, text=True,
+                             timeout=10, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        logger.warning("commit of this checkout unknown; every source is fetched at a start")
+        return None
+    return out.stdout.strip() or None
 
 
 @dataclass(frozen=True)
@@ -187,7 +200,11 @@ class FreshnessSupervisor:
         pair_trading_sync: Callable[..., Any] | None = None,
         digest_time_brussels: dtime = DEFAULT_DIGEST_TIME,
         bootstrap_timeout_seconds: float = 120.0,
+        commit: str | None = None,
+        stored_checks: Mapping[str, Callable[[], bool]] | None = None,
     ) -> None:
+        self._commit = commit
+        self._stored_checks = dict(stored_checks or {})
         self.store = store if store is not None else SupervisorStore()
         self.registry = registry
         self.breaker = breaker if breaker is not None else CircuitBreaker(self.store)
@@ -331,6 +348,25 @@ class FreshnessSupervisor:
         )
         self._refresh_bootstrapping_locked(now=now, now_mono=float(self._mono_clock()))
 
+    def _seconds_it_may_wait(self, spec: DatasetSpec, row: Mapping[str, Any] | None, now: datetime) -> float | None:
+        """How long this source may still wait after a start, or None: fetch it now. Any doubt means now."""
+        check = self._stored_checks.get(spec.dataset_id)
+        if (check is None or row is None or row["status"] != "current" or row["internal_gaps"]
+                or self._commit is None or row["fetched_by_commit"] != self._commit
+                or not row["next_refresh_utc"] or not row["last_success_utc"]):
+            return None
+        try:
+            wait = (parse_utc(row["next_refresh_utc"]) - now).total_seconds()
+            age = (now - parse_utc(row["last_success_utc"])).total_seconds()
+            bar_age = (now - parse_utc(row["last_bar_utc"])).total_seconds() if row["last_bar_utc"] else 0.0
+            if not (0 < wait <= spec.freshness_ttl_seconds and 0 <= age < spec.freshness_ttl_seconds
+                    and bar_age < spec.stale_after_seconds):
+                return None
+            return wait if check() else None
+        except Exception:
+            logger.warning("stored data of %s cannot be read; fetching it now", spec.dataset_id, exc_info=True)
+            return None
+
     def initialize(self) -> None:
         """Initialize SQLite dataset rows, cold-boot schedule, and initial heartbeat."""
         with self._lock:
@@ -389,7 +425,10 @@ class FreshnessSupervisor:
                 if spec.recovery_mode == "observe_only":
                     continue
                 stagger = self.initial_delay_seconds + max(0.0, (spec.priority - 1) * self.priority_stagger_seconds)
-                due_mono = now_mono + stagger
+                wait = self._seconds_it_may_wait(spec, existing, now)
+                if wait is not None:
+                    logger.info("start: %s is fresh, next fetch in %d s", spec.dataset_id, wait)
+                due_mono = now_mono + max(stagger, wait or 0.0)
                 self._full_refresh_due_mono[spec.dataset_id] = due_mono
                 self._push_schedule_locked(spec.dataset_id, spec.priority, due_mono)
 
@@ -1207,6 +1246,10 @@ class FreshnessSupervisor:
                     self._full_refresh_due_mono[spec.dataset_id] = effective_due
                     effective_next_refresh_utc = next_refresh_utc
 
+                # A run for a few symbols says nothing about the others: it keeps the commit of the last whole run.
+                fetched_by = None
+                if effective_status == "current":
+                    fetched_by = (existing or {}).get("fetched_by_commit") if ctx.symbols else self._commit
                 self.store.upsert_dataset_state(
                     dataset_id=spec.dataset_id,
                     domain=spec.domain,
@@ -1226,6 +1269,7 @@ class FreshnessSupervisor:
                     internal_gaps=internal_gaps,
                     permanent_gaps=permanent_gaps,
                     schema_version=res.schema_version or (existing.get("schema_version") if existing else None),
+                    fetched_by_commit=fetched_by,
                     now_utc=now,
                 )
 
@@ -1458,7 +1502,7 @@ def start_from_env(
     if raw is not None and raw.strip() == "0":
         set_supervisor(None, disabled_reason="SCREENER_REFRESH_WORKER=0")
         return None
-    from api.data import supervisor_adapters
+    from api.data import stored_checks, supervisor_adapters
 
     resolved_handlers = dict(supervisor_adapters.build_default_handlers())
     if handlers:
@@ -1470,6 +1514,8 @@ def start_from_env(
         narrative_bot_sync=supervisor_adapters.sync_narrative_bot_heartbeat,
         attention_observed_sync=supervisor_adapters.sync_attention_observed,
         pair_trading_sync=supervisor_adapters.sync_pair_trading_telemetry,
+        commit=running_commit(),
+        stored_checks=stored_checks.CHECKS,
     )
     set_supervisor(sup, disabled_reason=None)
     sup.start()

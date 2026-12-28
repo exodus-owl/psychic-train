@@ -993,6 +993,7 @@ def test_probe_api_survives_single_transient_timeout_and_flags_repeated_timeouts
         base_url="http://100.64.0.10:8000",
         store=store,
         notifier=notifier,
+        api_failures=1,
         transport=httpx.MockTransport(always_timeout),
         now_utc=now + timedelta(seconds=30),
     )
