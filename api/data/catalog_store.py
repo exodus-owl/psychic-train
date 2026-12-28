@@ -40,8 +40,8 @@ OBS_TABLES = {
 }
 VINTAGE_CLASSES = (*OBS_TABLES, "mutable_warning")
 QUALITY_FLAGS = ("ok", "missing", "provider_flagged", "seeded_from_cache", "backfill", "absent")
-INTERVAL_SECONDS = {"15m": 900, "1h": 3600, "4h": 14400, "8h": 28800, "1d": 86400}
-SERIES_ID = re.compile(r"([a-z0-9_]+):([a-z0-9-]+):([A-Za-z0-9._-]+):(15m|1h|4h|8h|1d|-):([a-z0-9_]+)")
+INTERVAL_SECONDS = {"15m": 900, "1h": 3600, "2h": 7200, "4h": 14400, "8h": 28800, "1d": 86400}
+SERIES_ID = re.compile(r"([a-z0-9_]+):([a-z0-9-]+):([A-Za-z0-9._-]+):(15m|1h|2h|4h|8h|1d|-):([a-z0-9_]+)")
 _INSTRUMENT = re.compile(r"[A-Za-z0-9._-]+")
 COLUMNS = ("series_id", "event_ts_utc", "value", "quality_flag")
 
@@ -268,6 +268,7 @@ def _attach(con: duckdb.DuckDBPyConnection, *, read_only: bool) -> None:
         f"DATA_INLINING_ROW_LIMIT 0, META_BUSY_TIMEOUT 15000, META_JOURNAL_MODE 'WAL', "
         + ("READ_ONLY)" if read_only else f"DUCKLAKE_VERSION '{SPEC_VERSION}')"))
     tmp = lake_root() / "tmp" / f"{os.getpid()}"
+    tmp.parent.mkdir(exist_ok=True)                     # DuckDB makes the last folder only, and only when it must spill
     con.execute(f"SET temp_directory = '{tmp.as_posix()}'")
     version = con.execute("SELECT value FROM lake.options() WHERE option_name = 'version'").fetchall()
     if version != [(SPEC_VERSION,)]:
@@ -503,14 +504,15 @@ def append_batch(
     started = _now()
     ids = pd.unique(df["series_id"])
     with _writer() as con:
-        _frame(con, "_ids", pd.DataFrame({"series_id": ids}))
+        _frame(con, "_ids", df.groupby("series_id", sort=False)["event_ts_utc"].agg(lo="min", hi="max").reset_index())
         _check_class(con, table_class)
         _check_backfill(con, df)
         lo, hi = df["event_ts_utc"].min(), df["event_ts_utc"].max()
-        # Whole answers need every stored date; the others only their own time range (literals, so files are pruned).
-        span = "TRUE" if full_history else f"event_ts_utc BETWEEN '{lo.isoformat()}' AND '{hi.isoformat()}'"
-        con.execute(f"CREATE TEMP TABLE _history AS SELECT * FROM lake.{table} WHERE {span} "
-                    "AND series_id IN (SELECT series_id FROM _ids)")
+        # Whole answers need every stored date, the others the time range of each series: one long series beside a
+        # thousand short ones must not load the past of all of them. The literals let whole files be skipped.
+        span = "TRUE" if full_history else (f"event_ts_utc BETWEEN '{lo.isoformat()}' AND '{hi.isoformat()}' "
+                                            "AND event_ts_utc BETWEEN lo AND hi")
+        con.execute(f"CREATE TEMP TABLE _history AS SELECT o.* FROM lake.{table} o JOIN _ids USING (series_id) WHERE {span}")
         con.execute("CREATE TEMP TABLE _stored AS SELECT * FROM _history QUALIFY row_number() OVER "
                     "(PARTITION BY series_id, event_ts_utc ORDER BY knowledge_ts_utc DESC) = 1")
         stored = con.execute("SELECT series_id, event_ts_utc, value, quality_flag FROM _stored").df()
@@ -792,6 +794,25 @@ def series_state(dataset_id: str) -> pd.DataFrame:
                        FROM lake.observations GROUP BY 1) o USING (series_id)
             LEFT JOIN lake.first_live_mirror f USING (series_id)
             WHERE r.dataset_id = ? ORDER BY 1""", [dataset_id]).df().set_index("series_id")
+
+
+def first_live_events() -> dict[str, pd.Timestamp]:
+    """Where the live rows of each series start. Empty when there is no lake yet."""
+    if not (lake_root() / "catalog.sqlite3").is_file():
+        return {}
+    with reader() as con:
+        df = con.execute("SELECT series_id, first_live_event_ts_utc AS t FROM lake.first_live_mirror").df()
+    return dict(zip(df["series_id"], df["t"]))
+
+
+def run_details(source: str) -> list[dict[str, Any]]:
+    """What the ingest runs whose `source_version` starts with `source` wrote down about themselves, oldest first."""
+    if not (lake_root() / "catalog.sqlite3").is_file():
+        return []
+    with reader() as con:
+        rows = con.execute("SELECT meta_json FROM lake.ingest_runs WHERE starts_with(source_version, ?) ORDER BY run_seq",
+                           [source]).fetchall()
+    return [json.loads(r[0]) for r in rows]
 
 
 def last_vintage(series_id: str) -> pd.Timestamp | None:

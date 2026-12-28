@@ -811,6 +811,12 @@ DEFAULT_SPECS: tuple[DatasetSpec, ...] = (
              "Research Store: US Macro Data with Every Revision (FRED)"),
             ("lake_perp_mirror", "local_cache", "derived", "crypto_24x7", 3600, 14400,
              "Research Store: Funding and Impact Spread (BTC/ETH)"),
+            ("lake_archive_ingest", "local_cache", "derived", "crypto_24x7", 900, 7200,
+             "Research Store: Hyperliquid Archives (Candles, Funding, Contexts)"),
+            ("lake_hl_funding_backfill", "hl_archive_funding_backfill", "forward_only", "daily_utc_window", 86400, 259200,
+             "Hyperliquid Funding History (Night Backfill)"),
+            ("lake_xv_binance_usdm", "binance_public_data", "forward_only", "daily_utc_window", 86400, 172800,
+             "Research Store: Binance Futures (Daily Bars, Funding)"),
             ("lake_maintenance", "local_cache", "derived", "daily_utc_window", 86400, 259200,
              "Research Store: Upkeep and Backup"),
         )

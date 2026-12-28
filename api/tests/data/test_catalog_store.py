@@ -74,7 +74,7 @@ def test_the_observation_tables_have_exactly_the_canonical_columns(lake):
 
 @pytest.mark.parametrize("change, error", [
     ({"series_id": "ohlcv:hyperliquid-perp:BTC/USDC:1h:close"}, "series_id"),
-    ({"series_id": "ohlcv:hyperliquid-perp:BTC:2h:close"}, "series_id"),
+    ({"series_id": "ohlcv:hyperliquid-perp:BTC:3h:close"}, "series_id"),
     ({"quality_flag": "fine"}, "quality_flag"),
     ({"value": float("nan")}, "value"),
     ({"value": float("inf")}, "value"),
@@ -231,6 +231,13 @@ def test_500_series_are_one_run_and_one_snapshot(lake):
         assert con.execute("SELECT run_seq, rows_seen, rows_inserted FROM lake.ingest_runs ORDER BY 1").fetchall() \
             == [(1, 1, 1), (2, 1000, 1000)]
         assert con.execute("SELECT count(*) FROM lake.series_registry").fetchall() == [(501,)]
+
+
+def test_a_question_larger_than_its_memory_spills_to_disk(lake):
+    put(rows("ohlcv:x:A:1h:close", [1.0]))
+    with cs.reader(memory_limit="30MB") as con:
+        con.execute("CREATE TEMP TABLE big AS SELECT i, hash(i)::VARCHAR || hash(i + 1)::VARCHAR AS s FROM range(1500000) t(i)")
+        assert con.execute("SELECT count(*) FROM (SELECT * FROM big ORDER BY s)").fetchall() == [(1500000,)]
 
 
 def test_a_failed_run_leaves_nothing(lake, monkeypatch):
@@ -486,9 +493,10 @@ def test_a_screener_key_is_not_guessed_without_the_market_list():
     assert cs.normalize_instrument("BTC", "hyperliquid-perp") is None
 
 
-@pytest.mark.parametrize("sid", ["funding:binance-usdm:BTCUSDT:8h:rate", "perp:hyperliquid-xyz-ctx:xyz.AAPL:1h:mark_px"])
+@pytest.mark.parametrize("sid", ["funding:binance-usdm:BTCUSDT:8h:rate", "funding:binance-usdm:AERGOUSDT:2h:rate",
+                                 "perp:hyperliquid-xyz-ctx:xyz.AAPL:1h:mark_px"])
 def test_the_grammar_takes_8h_and_dotted_names(sid):
-    assert cs.parse_series_id(sid)["interval"] in {"8h", "1h"}
+    assert cs.parse_series_id(sid)["interval"] in {"8h", "2h", "1h"}
 
 
 # --- views over today's caches ----------------------------------------------------------------------------------------
