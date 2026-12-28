@@ -2,7 +2,7 @@
 name: plan:server-s1-units
 description: "Server piece S1: the programs of the site as hardened systemd units for the HP server, with memory limits, their own cache folder and a guard; two decisions; proven by really running them on a GitHub Linux machine."
 date: 28-12-26
-status: written 28-12-26; waits for the plan check (D-53)
+status: Gate PASS 28-12-26; being built
 metadata:
   node_type: memory
   type: plan
@@ -118,4 +118,6 @@ None.
 Round 1 by agy (28-12-26, `server-s1-plan-check-r1_28-12-26.md`): CONDITIONAL, three findings, all taken over: 1 in F8 and P2, 2 in P10 and the real run, 3 in F8, P2 and P11.
 Found while checking them: the bot's second write path (F8) and the archive job's `git` (F5).
 
-Gate: pending (round 2 by agy)
+Round 2 by agy (28-12-26, `server-s1-plan-check-r2_28-12-26.md`): all resolved.
+
+Gate: PASS
