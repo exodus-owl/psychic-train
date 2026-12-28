@@ -71,12 +71,13 @@ class Client:
     """Every request goes through the ledger that the site's other Binance readers use."""
 
     def __init__(self, transport: httpx.BaseTransport | None = None, clock: Callable[[], float] = time.time,
-                 sleep: Callable[[float], None] = time.sleep) -> None:
+                 sleep: Callable[[float], None] = time.sleep, caller: str = "lake_xv_binance_usdm") -> None:
+        self.caller = caller
         self.http = httpx.Client(transport=transport, timeout=30.0, headers={"User-Agent": "my_site research store"})
         self.clock, self.sleep = clock, sleep
 
     def get(self, host: str, url: str, **params: Any) -> httpx.Response:
-        grant = budget.acquire(host, 1, caller="lake_xv_binance_usdm", timeout_s=65.0, clock=self.clock, sleep=self.sleep)
+        grant = budget.acquire(host, 1, caller=self.caller, timeout_s=65.0, clock=self.clock, sleep=self.sleep)
         if isinstance(grant, budget.Refused):
             raise Paused(grant.retry_at)
         try:
@@ -113,25 +114,27 @@ class Client:
                 return folders, files
             marker = page.findtext("{*}NextMarker")
 
-    def table(self, folder: str) -> list[list[str]]:
-        """The lines of every monthly file of a folder, oldest first. Each file is checked against the listing's MD5."""
-        rows: list[list[str]] = []
-        _, files = self.listing(folder)
-        for key in sorted(k for k in files if k.endswith(".zip")):
-            answer = self.get(FILES, f"https://{FILES}/{key}")
-            if answer.status_code != 200 or hashlib.md5(answer.content).hexdigest() != files[key]:
-                raise Failed(f"damaged file {key.rsplit('/', 1)[-1]}")
-            with zipfile.ZipFile(io.BytesIO(answer.content)) as z:
-                text = z.read(z.namelist()[0]).decode("ascii")
-            rows += [line.split(",") for line in text.splitlines() if line[:1].isdigit()]      # some have a header
-        return rows
+    def lines(self, key: str, md5: str) -> list[list[str]]:
+        """The lines of one file, which must be what the listing says it is."""
+        answer = self.get(FILES, f"https://{FILES}/{key}")
+        if answer.status_code != 200 or hashlib.md5(answer.content).hexdigest() != md5:
+            raise Failed(f"damaged file {key.rsplit('/', 1)[-1]}")
+        with zipfile.ZipFile(io.BytesIO(answer.content)) as z:
+            text = z.read(z.namelist()[0]).decode("ascii")
+        return [line.split(",") for line in text.splitlines() if line[:1].isdigit()]           # some have a header
 
-    def klines(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp) -> list[list[Any]]:
-        """Daily bars that open in `[start, end)`."""
+    def table(self, folder: str) -> list[list[str]]:
+        """The lines of every monthly file of a folder, oldest first."""
+        _, files = self.listing(folder)
+        return [line for key in sorted(k for k in files if k.endswith(".zip")) for line in self.lines(key, files[key])]
+
+    def klines(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, *, interval: str = "1d",
+               path: str = "klines") -> list[list[Any]]:
+        """Bars that open in `[start, end)`."""
         rows: list[list[Any]] = []
         at, last = _ms(start), _ms(end) - 1
         while True:
-            page = self.fapi("klines", symbol=symbol, interval="1d", startTime=at, endTime=last, limit=KLINES)
+            page = self.fapi(path, symbol=symbol, interval=interval, startTime=at, endTime=last, limit=KLINES)
             rows += page
             if len(page) < KLINES:
                 return rows
@@ -158,12 +161,12 @@ def _ms(t: pd.Timestamp) -> int:
 
 # --- answers to tables -------------------------------------------------------------------------------------------------
 
-def bars(rows: list[list[Any]]) -> pd.DataFrame:
-    """Bars by day, without days on which nothing was traded. The files and `fapi` have the same columns."""
+def bars(rows: list[list[Any]], step: pd.Timedelta = DAY) -> pd.DataFrame:
+    """Bars by day or hour, without those in which nothing was traded. The files and `fapi` have the same columns."""
     df = pd.DataFrame({f: np.array([r[i] for r in rows], dtype="float64") for f, i in FIELDS.items()},
                       index=pd.to_datetime([int(r[0]) for r in rows], unit="ms", utc=True))
-    if (df.index != df.index.floor("D")).any():
-        raise Failed("a bar that does not open at midnight")
+    if (df.index != df.index.floor(step)).any():
+        raise Failed("a bar that does not open on the hour or at midnight")
     return df[df["volume"] > 0]
 
 

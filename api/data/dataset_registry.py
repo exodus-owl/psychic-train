@@ -817,6 +817,8 @@ DEFAULT_SPECS: tuple[DatasetSpec, ...] = (
              "Hyperliquid Funding History (Night Backfill)"),
             ("lake_xv_binance_usdm", "binance_public_data", "forward_only", "daily_utc_window", 86400, 172800,
              "Research Store: Binance Futures (Daily Bars, Funding)"),
+            ("lake_xv_binance_hourly", "binance_public_data", "forward_only", "crypto_24x7", 14400, 43200,
+             "Research Store: Binance Futures by the Hour (BTC, ETH, SOL)"),
             ("lake_maintenance", "local_cache", "derived", "daily_utc_window", 86400, 259200,
              "Research Store: Upkeep and Backup"),
         )
