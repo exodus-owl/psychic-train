@@ -624,13 +624,13 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
     });
   });
 
-  test("mid-click on Long SHIB while /conditions, /screen and /co-movement resolve is never lost", async ({ page }) => {
+  test("mid-click on Long TRX (below renamed rows) while /conditions, /screen and /co-movement resolve is never lost", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const cond = await holdRoute(page, /\/api\/pair-trading\/conditions(?:\?|$)/);
     const scr = await holdRoute(page, /\/api\/pair-trading\/screen(?:\?|$)/);
     const cm = await holdRoute(page, /\/api\/pair-trading\/screen\/co-movement(?:\?|$)/);
     await page.goto("/pair-trading");
-    const btn = page.getByTestId("pt-choose-long-SHIB");
+    const btn = page.getByTestId("pt-choose-long-TRX");
     await expect(btn).toBeVisible();
     await Promise.all([cond.seen, scr.seen, cm.seen]);
     await btn.scrollIntoViewIfNeeded();
@@ -644,6 +644,6 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
     await expect(page.getByTestId("pt-chart")).toBeVisible();
     await expect(page.getByTestId("pt-cm-list-span")).toBeVisible();
     await page.mouse.up();
-    await expect(page).toHaveURL(/long=SHIB/);
+    await expect(page).toHaveURL(/long=TRX/);
   });
 });
