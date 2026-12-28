@@ -498,11 +498,11 @@ entry (approved). Resolved 10-12-26 and removed: D-42 package location (`api/exe
 
 - **Decision (draft, waits for the owner's approval):**
   1. The site may propose trades, on one page made for them. **This amends D-2, D-33 and D-40** and the North Star non-goals "Signal generation" and "Trade execution": sides, sizes, stops and largest losses may appear on that page only. No probability and no confidence anywhere.
-  2. Several strategies use one compass, the calculated readings of Step V. **This amends D-52 points 5 and 6** for these strategies: the compass sets how much of the owner's size may be used, also with real money.
-  3. **This amends D-33 and the scope of D-42:** long and short, about 20 perpetuals of Hyperliquid, and spot.
+  2. The system has three layers: direction model, strategy, asset selection. Several strategies use one compass, the calculated readings of Step V. **This amends D-52 points 5 and 6** for these strategies: the compass sets how much of the owner's size may be used, also with real money.
+  3. **This amends D-33 and the scope of D-42:** long and short, in perpetuals of Hyperliquid that pass locked limits on trade, history and data, and spot.
   4. The owner sets sizes and limits, with his signature. No calculation makes a position larger than that.
   5. First every opening or enlarging trade waits for the owner's yes, signed on his own device with a passkey; the site only passes it on. Later a strategy may trade by itself, by a signed switch per strategy. Closing for safety never waits.
-  6. **This amends D-44 point 3:** the strategy of strong and weak coins may use the momentum measure.
+  6. **This amends D-44 point 3:** the asset selection may use the momentum measure, and data of Narrative, Screener, Perp and Pair Trading. Its order of coins appears on the proposals page and on research pages only. A label or text made by an AI is no part of it.
   7. Borrowing stays at most 1.0. Higher needs a decision of its own.
   8. For these strategies the two grades (28-12-26) replace the hard gate on DSR and PBO of Step 6.
 - **Stays as it is:** orders come only from `mysite-exec`; no page, model or AI makes an order; the program is switched on by signature only; the loss limits; D-41, D-43, D-45, D-47, D-51, and the locked campaign T of Step V. No strategies on real prices before their rules are locked.

@@ -1,9 +1,9 @@
 ---
 name: spec:trading-system-amendments
-description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, about 20 coins, spot and perpetuals, first a yes or no per trade, later automatic. Read after those specs; where they differ, this file wins."
+description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, a selection of coins, spot and perpetuals, first a yes or no per trade, later automatic. Read after those specs; where they differ, this file wins."
 keywords: trading system, strategies, compass, direction model, proposal, yes or no, release, spot, shorts, owner sizes, D-55, amendments
 date: 28-12-26
-status: DRAFT r2, with agy's judgement r1 (28-12-26) worked in; section 8 lists what changed. The picture in section 1 is confirmed by the owner. The rest waits for agy's second look and for D-55. No plan, no code.
+status: DRAFT r3: agy's judgement r1 worked in (section 8) and the owner's three layers (sections 1 and 3). The picture in section 1 is confirmed by the owner. The rest waits for agy's second look and for D-55. No plan, no code.
 ---
 
 # Trading system: amendments to the specs (28-12-26)
@@ -18,29 +18,63 @@ Rules for signals and their numbers are not in this file. They are locked in the
 4. In a bull market the owner holds spot; when the season turns down a part is sold and the rest stays. Perpetuals are for the legs on top.
 5. A coin that itself clearly falls may be shorted, also while the season is up.
 6. The owner sets the sizes.
-7. First the system proposes and the owner says yes or no per trade. Later a strategy may trade by itself, when the owner switches that on.
+7. **The system has three layers: direction model, strategy, asset selection.** The system itself picks the right coins for a trade, from what the site knows: Narrative and mindshare, Screener, momentum and more.
+8. First the system proposes and the owner says yes or no per trade. Later a strategy may trade by itself, when the owner switches that on.
 
 ## 2. Names
 
 | Word | Meaning |
 |---|---|
 | Compass | The calculated readings of Step V, slow and fast, with their profile and version |
-| Strategy | Pure code with a version and locked settings: closed bars, compass and its own book in, wanted positions out. A "sleeve" of Step 9 is one strategy |
+| Strategy | Pure code with a version and locked settings: closed bars, compass, selection and its own book in, wanted positions out. A "sleeve" of Step 9 is one strategy |
+| Selection | The third layer: which coins qualify now, in order, for long and for short, with the reasons |
 | Room | How much of the owner's size a strategy may use at this moment, 0 to 1, in both directions, given the compass |
 | Proposal | One opening or enlarging trade that the order program itself has made and checked, waiting for a yes |
 | Release | The owner's yes to one proposal |
 
-## 3. The first three strategies (direction confirmed by the owner, 28-12-26)
+## 3. Three layers
+
+| Layer | Question | Gives |
+|---|---|---|
+| 1. Direction model (compass) | Which way does the market lean, slow and fast? | Room for long and for short |
+| 2. Strategy | Is there a trade now, and when does it end? | Entry, stop, exit |
+| 3. Asset selection | In which coins? | Two ordered lists, long and short, with reasons |
+
+Every layer has its own version, is recorded by itself, and can be replaced without touching the others. All strategies share layers 1 and 3. `spot_season` holds BTC and ETH and does not use layer 3.
+
+### 3.1 Asset selection
+
+**Step A, who may take part.** Tradable perpetuals of Hyperliquid with enough trade, enough history, fresh data and no known removal. No fixed number of coins: the limits are locked, the list follows. For scale, 28 December 2026: 177 coins are tradable, 54 trade more than 1 million dollars a day, 20 more than 5 million; 58 of the 235 ever listed are gone. How many positions may be open at the same time is a setting of the owner.
+
+**Step B, the order.** From components, each a number per coin per day:
+
+| Component | From | History that can be tested honestly |
+|---|---|---|
+| Price strength against the other coins | Momentum spec, its own measures | Years (Binance 2020 on, Hyperliquid 2023 on) |
+| Attention and mindshare, and their change | Narrative | **Short:** which coins the site followed on a day is stored since 15 December 2026; most counts since July 2026. Older values were fetched later, so they do not show what was known on that day |
+| Screener: distance to highs and averages, RSI, unusual volume, spread and depth | Screener | Years for price and volume, months for the rest |
+| What holding costs, and crowding: funding, open interest | Perp | Years for funding, short for open interest |
+| Known events: unlocks | Pair Trading timetable | Short |
+
+- The first locked version orders by price strength alone, because only that can be tested over years. **The other components are recorded every day from the start, beside it.** A component gets a voice when the list with it does better than the list without it on days it had not seen.
+- At most three components with a voice, equal weights. No weights fitted on the past: with this many choices a lucky past is always found.
+- The rule for long and for short may differ: a coin with much attention that falls is something else than a coin nobody looks at.
+- A label or text made by an AI is no component. Counts are.
+- The proposal shows the reasons: place on the list and the number per component, with its age. Components without a voice are shown too, marked as "watched".
+- The selection is made on the site side, stored first, then sent as a dated list with the decision data. The order program checks itself that the coin is tradable, liquid and fresh, and never imports Narrative code.
+- **Yardstick:** the same strategy on the most traded coins, without layer 3. That shows what the selection adds.
+
+### 3.2 The first three strategies (direction confirmed by the owner, 28-12-26)
 
 | Id | Finds | Trades | What the compass does |
 |---|---|---|---|
 | `spot_season` | The season of BTC and ETH | Spot | Down: a part is sold. The kept part is an owner setting and is never sold by the program |
-| `trend_legs` | A clear start of a move of a coin, up or down | Perpetual, long and short | Sets the room per direction |
-| `strong_weak` | The strongest and weakest of the list, compared with each other | Perpetual, long and short | Sets the room per direction |
+| `trend_legs` | A clear start of a move, up or down, in a coin that layer 3 has high on the list for that side | Perpetual, long and short | Sets the room per direction |
+| `strong_weak` | The top of the long list and the top of the short list of layer 3 | Perpetual, long and short | Sets the room per direction |
 
 - The code lives in `api/analytics/strategies/`: numbers in, numbers out, no input or output. Outside `backtest/`, so that the order program runs exactly what was tested (as Step V already does with `trend_rules.py`).
 - It imports only the standard library, NumPy and itself; no `api.data`, no catalog, no AI client, no database, no network.
-- Coin list: at most 20 perpetuals by a locked rule on trade volume and age, worked out per past day from what was known on that day. Coins that later disappeared stay in the past lists.
+- The lists of a past day hold only what was known on that day, also coins that later disappeared.
 - The compass sets room; it opens and closes nothing by itself. The table compass to room is part of the locked settings of a strategy. **Less room makes a position smaller at once; more room only counts for a new or larger trade, so in the first mode it asks for a yes.**
 
 ## 4. Changes per spec
@@ -55,7 +89,7 @@ Rules for signals and their numbers are not in this file. They are locked in the
 
 ### Step 5 (replay)
 
-- New `kind = strategy_book`: one or more strategies on one account; legs `perp` and `spot`, long and short, up to 20 coins and 2 spot coins. `direction_single` and `basket` stay.
+- New `kind = strategy_book`: one or more strategies on one account; legs `perp` and `spot`, long and short, the coins of layer 3 and 2 spot coins. `direction_single` and `basket` stay.
 - Spot: real spot fees, no funding, no borrowing, no margin.
 - Perpetuals: funding by the hour, isolated margin and liquidation as specified. Stops are followed on hour bars; when the stop and a better price lie in the same bar, the stop comes first; a jump past the stop is filled at the next open.
 - `release_delay_hours ∈ {0, 8}`: opening and enlarging trades are filled that much later, at the price of that moment. Closing trades and stops never wait.
@@ -65,19 +99,19 @@ Rules for signals and their numbers are not in this file. They are locked in the
 
 ### Step 6 (proof)
 
-- One campaign per strategy, one for the three together. Fixed trials per strategy: with the compass; without it (two simple price averages in its place); without shorts. Together also: 8 hours delay. All count as attempts.
+- One campaign per strategy, one for the three together. Fixed trials per strategy: with the compass; without it (two simple price averages in its place); without shorts; without layer 3 (the most traded coins in its place; not for `spot_season`, which has no shorts either). Together also: 8 hours delay. Each component that is tried in layer 3 is a trial too, also when it is tried on new days. All count as attempts.
 - These trials explain which part helps. They choose nothing: the candidate is the full strategy, named before the first run.
 - The grades and the limits of `strategy-path-change-note-v2_28-12-26.md`, sections 5 and 6, stay. **They replace the hard gate of Step 6 (DSR 0.95 and PBO) for these campaigns;** DSR and PBO are still calculated and shown. An approved rule set needs the grade, not `confidence_gate = clears`.
 
 ### Momentum spec
 
-- D-44 point 3 (no factor output feeds an order rule) gets one exception: `strong_weak` may calculate the same measure in the shared code. Ranks still appear only on research pages and, as the reason of a proposal, on the page of section 5.
+- D-44 point 3 (no factor output feeds an order rule) gets one exception: layer 3 may use the same measure, in the shared code. Its warning stays: strength continues in large coins and tends to turn around in small ones, so the limits of step A matter as much as the order. Ranks still appear only on research pages and, as the reason of a proposal, on the page of section 5.
 
 ### Step 9 (order core)
 
 | Now | Becomes |
 |---|---|
-| Sleeves `htf`, `mtf`, `ltf`, BTC and ETH, `allow_short = false` | Sleeves are strategies of section 3 with their version and digest; the coin list of the rule set, at most 20; `allow_short = true` |
+| Sleeves `htf`, `mtf`, `ltf`, BTC and ETH, `allow_short = false` | Sleeves are strategies of section 3 with their version and digest; coins from the dated list of layer 3, inside the limits of step A in the signed rule set; `allow_short = true` |
 | Size from volatility and Kelly | `size_mode = owner`: per strategy a largest position and a largest total, in the signed rule set. Room and stop distance may make a position smaller, nothing makes it larger. Kelly and the drift estimate are not used in this mode |
 | Net and gross bounds from the Cycle lane | The owner's largest total long, short and gross, in the signed rule set. The Cycle table is not used in this mode |
 | Half the gap per day (`trade_rate`) | Not for the strategies: an entry or exit goes in one order, or in chunks when it is large |
@@ -118,7 +152,7 @@ Rules for signals and their numbers are not in this file. They are locked in the
 
 - `strategy_digest` becomes one digest per strategy, for the same reason.
 - The fixed amounts per phase (b3) become `owner_limits`: signed by the owner, not changed by code. **Borrowing stays at most 1.0.** Higher needs a decision of its own by the owner, after the first period with real money. The loss limits stay in force at every size.
-- The allowlist `{BTC, ETH}` of the feed becomes the coin list of the rule set.
+- The allowlist `{BTC, ETH}` of the feed becomes the dated list of layer 3 plus every coin with an open position.
 - Order of real money: `ask` first. `auto` is a signed setting per strategy; the program refuses it below 30 answered proposals of that strategy, or while a technical fault of the last 30 days is open.
 
 ### Step 12 (portfolio)
@@ -147,10 +181,11 @@ Steps 1, 2, 3, 4, 7, 8, 8A, O, R, Q, C, the server, and V-0. AI never makes or r
 | 4 | "First in keeps the side" (Step 9): good enough, or a subaccount per strategy? | agy; Gemini for the terms of subaccounts |
 | 5 | How long a proposal is valid | The owner, when the page is drawn |
 | 6 | A secure address inside Tailscale for the passkey: how, and what becomes public | Claude looks it up in the documents of Tailscale when Step 9 is planned |
+| 7 | Narrative data and the terms of its sources: may they feed a private trading decision? | Gemini, before a Narrative component gets a voice |
 
 ## 7. Order of work
 
-V-0, then V-1 and campaign T as planned. The shared strategy code and `strategy_book` come with Step 5; the campaigns with Step 6; the proposals with Step 9; spot orders in 10B; real money in `ask` in Step 11.
+V-0, then V-1 and campaign T as planned. **As early as possible: the daily record of all components of layer 3** (a small piece of its own after V-0), because Narrative history cannot be made afterwards. The shared strategy code and `strategy_book` come with Step 5; the campaigns with Step 6; the proposals with Step 9; spot orders in 10B; real money in `ask` in Step 11.
 
 ## 8. Changed after agy's judgement r1
 
