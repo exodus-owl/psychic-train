@@ -494,6 +494,20 @@ entry (approved). Resolved 10-12-26 and removed: D-42 package location (`api/exe
 - **Status:** **APPROVED 23-12-26 by the owner** (V-Q1, A). Recorded in `decisions.md` with the first build PR of Step V that shows or uses a calculated reading (V-1).
   Then D-2 and D-34 each get one sentence there that points to D-52.
 
+## D-55 One trading system: proposals, several strategies, long and short (PROPOSED 28-12-26; specified in `trading-system-amendments_28-12-26.md`)
+
+- **Decision (draft, waits for the owner's approval):**
+  1. The site may propose trades, on one page made for them. **This amends D-2, D-33 and D-40** and the North Star non-goals "Signal generation" and "Trade execution": sides, sizes, stops and largest losses may appear on that page only. No probability and no confidence anywhere.
+  2. Several strategies use one compass, the calculated readings of Step V. **This amends D-52 points 5 and 6** for these strategies: the compass sets how much of the owner's size may be used, also with real money.
+  3. **This amends D-33 and the scope of D-42:** long and short, about 20 perpetuals of Hyperliquid, and spot.
+  4. The owner sets sizes and limits, with his signature. No calculation makes a position larger than that.
+  5. First every opening or enlarging trade waits for the owner's yes. Later a strategy may trade by itself, by a signed switch per strategy. Closing for safety never waits.
+  6. **This amends D-44 point 3:** the strategy of strong and weak coins may use the momentum measure.
+- **Stays as it is:** orders come only from `mysite-exec`; no page, model or AI makes an order; the program is switched on by signature only; the loss limits; D-41, D-43, D-45, D-47, D-51, and the locked campaign T of Step V. No strategies on real prices before their rules are locked.
+- **Reason:** the owner confirmed on 28-12-26 what the system is for; the older decisions were written for a program that trades BTC and ETH, long only, by itself, and for a site that proposes nothing.
+- **Alternatives:** the owner signs every trade with his passphrase (too slow, and he would keep the key open); a yes that places the order from the site (rejected: then the site could trade).
+- **Status:** **PROPOSED.** Judged by agy first. Recorded in `decisions.md` and the North Star with the first PR that shows a proposal.
+
 ## Narrative sync log (14-12-26)
 
 Checked against `origin/main` 5d4b4b7e (full 5d4b4b7e4ab030b571f1b6d952a4dd00de466750). Slice A = PR #289, merge commit 91eb1ed5 (pre-slice-A parent 5c391563). Slice B (branch `claude/narrative-onboarding-followup-b`, PLAN-B 13-12-26) is planned, not built, so class 3 rows describe the plan and must be rechecked after it merges. Class: 1 resolved by slice A, 2 unchanged by slice A and still pending Pair Trading or slice B, 3 affected by slice B, 4 real conflict or needed spec change. Summary and recheck list: `quant-platform-step1_09-12-26/narrative-sync_14-12-26.md`. The status line is unchanged.
