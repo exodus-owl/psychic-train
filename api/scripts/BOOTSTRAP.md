@@ -289,3 +289,16 @@ These jobs fill it with history (each off until its switch in `system_toggles.js
 - `uv run --project api python -m api.scripts.lake_backfill_ohlcv` (by hand, once) stores up to 5,000 older bars per coin and timeframe of the Screener and Pairs lists. Turn the `lake_*` jobs off while it runs. It can be stopped and started again.
 
 The install command prints three lines (`ducklake`, `parquet`, `sqlite_scanner`) and exits 0. Without them the lake reports `duckdb_extension_missing`, and `test_catalog_store.py` and `test_causal_canary.py` fail; they never skip. To test without touching your own profile, set `USERPROFILE` (Windows) or `HOME` (Linux) to an empty folder for both commands.
+
+### Diagnostics and the way back of the queue (Step 2 PR 5)
+
+The research worker also calculates the diagnostics of `/api/catalog`. Inputs and answers are files in
+`<data root>/state/research/job_blobs/<job_id>/`, kept for 7 days. `experiments.sqlite3` goes from schema 1 to 2 by itself, with
+its jobs. A worker that still runs older code stops with `queue_schema:2`: restart it.
+
+Back to code from before this change:
+
+1. Stop the API and `mysite-research-worker`.
+2. Rename `state/research/experiments.sqlite3`, and its `-wal` and `-shm` files when they exist.
+3. Delete `state/research/job_blobs/`.
+4. Start both. An empty queue is made by itself. Only waiting jobs and diagnostic answers are lost; both can be asked again.

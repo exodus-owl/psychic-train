@@ -245,6 +245,22 @@ Branch `claude/step2-pr4-catalog-query`, on top of PR 3. No new package. Tried o
 | B35 | `catalog_store.latest` read a whole series for a small window | It takes `start` and `end` |
 | B36 | A question has 48 different series at most, so 9 charts with bars | As S2 says; Step 3 must keep to it |
 
+## Found while building PR 5 (builder, 28-12-26)
+
+Branch `claude/step2-pr5-diagnostics`. New packages: `ruptures`, `stumpy`, `dcor`, with `numba`, `llvmlite`, `joblib`, `cloudpickle`, `array-api-compat`; no locked version changes; all MIT or BSD (`llvmlite` also Apache-2.0 with the LLVM exception). The environment grows by 74 MB.
+
+| # | Point | What the code does |
+|---|---|---|
+| B37 | A diagnostic has no line of its own | `extras.static` holds the answer; `timestamps_ms` and `values` stay empty. A page asks the line as its own series |
+| B38 | P4: load the libraries before the first job | They load with the first diagnostic: up to 530 MB would otherwise lie idle on a PC of 7.9 GB. The heartbeat has its own thread; largest gap in the rehearsal 15 s |
+| B39 | S2's penalty for PELT, `2 sigma^2 ln n`, holds for `l2` | The other models work on the series in units of its noise. `normal` fits two numbers per stretch and gets `4 ln n`: at `2 ln n` 13 of 40 series of pure noise got a break, at `4 ln n` none |
+| B40 | A series without a break makes PELT quadratic (2,500 points: 81 s; 5,000: 385 s) | Most points: `l2` 2,500, `normal` 1,500, `rbf` 500; else `budget-exceeded`. Other diagnostics 100,000, `matrix_profile` 20,000 |
+| B41 | Newey-West per cell | Weights follow the real distance in time, not the place in the list of the cell |
+| B42 | Which question is the same | The input file also names the series and the steps before, so equal numbers of two series stay two questions |
+| B43 | An answer that says something about the numbers (`flat-series`, `too-few-points`, `dependency-unavailable`) | `unavailable`; any other failure is `failed` |
+| B44 | A writer that died leaves `pending_input` | Replaced after 2 minutes by the next question, or by the worker's hourly tidying |
+| B45 | Step 25, thirty minutes on the PC | Rehearsed on a copy of real prices with a real worker process: first answers 5 to 41 s, worker at most 533 MB, lowest free memory 1,273 MB. The thirty minutes themselves follow after the merge, when the owner turns the worker on |
+
 ## Repairs r1 (builder, 27-12-26)
 
 Plan check r1 by agy on `00f4de6d`: CONDITIONAL, four findings (`step-2-plan-review-r1_27-12-26.md`). Each was checked against the code and the spec; all four are right and taken over.

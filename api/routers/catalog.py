@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import NoReturn
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -9,9 +10,10 @@ from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from api.analytics.catalog import registry
-from api.models.catalog import MAX_BODY_BYTES, CatalogQuery, CatalogQueryResponse, CatalogSeriesList, VintageClass
+from api.models.catalog import MAX_BODY_BYTES, CatalogJob, CatalogQuery, CatalogQueryResponse, CatalogSeriesList, VintageClass
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
+JOB_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
 
 def _refuse(e: registry.CatalogQueryError, status: int = 422) -> HTTPException:
@@ -49,6 +51,19 @@ async def post_query(request: Request) -> CatalogQueryResponse:
         return await run_in_threadpool(_answer, bytes(raw))
     except registry.CatalogQueryError as e:
         raise _refuse(e) from e
+
+
+@router.get("/jobs/{job_id}", response_model=CatalogJob)
+def get_job(job_id: str) -> CatalogJob:
+    """How far a diagnostic is, and its answer when it is done."""
+    from api.analytics.catalog import jobs
+
+    if not JOB_ID.fullmatch(job_id):
+        raise _refuse(registry.CatalogQueryError("invalid-job-id", "job_id", "This is not the id of a job."))
+    found = jobs.look_up(job_id)
+    if found is None:
+        raise _refuse(registry.CatalogQueryError("unknown-job", "job_id", "No such job; answers are kept for a week."), 404)
+    return found
 
 
 @router.get("/series", response_model=CatalogSeriesList)

@@ -8,14 +8,17 @@ It takes jobs from `experiments_queue` one at a time, reads the lake READ_ONLY a
 other store of the site, asks nothing from the internet and downloads no extension; a guard test keeps it that way. It is off
 until the owner turns `mysite_research_worker` on in `system_toggles.json`; while it is off it waits and takes no job.
 
-Step 1 knows two jobs: `lake_probe` counts what the lake holds, `canary_selftest` proves on a small lake of its own that a
-question about the past gets the same answer after new data came in.
+Its jobs: `lake_probe` counts what the lake holds. `canary_selftest` proves on a small lake of its own that a question about
+the past gets the same answer after new data came in. `diagnostic_transform` calculates one of the five diagnostics of the
+catalog: numbers come in as a file, the answer goes out as a file, and it reads nothing else.
 """
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import logging
+import math
 import os
 import shutil
 import subprocess
@@ -32,14 +35,14 @@ import pandas as pd
 
 from api.data import cache, catalog_store, dataset_registry, experiments_queue as queue
 from api.data.attention.collector_heartbeat import code_version
+from api.data.experiments_queue import WORKER_ID, WORKER_NAME
 
 log = logging.getLogger("research_worker")
 
-WORKER_ID = "mysite_research_worker"
-WORKER_NAME = "research-worker"
 BEAT_SECONDS = 15.0
 POLL_SECONDS = 5.0
 SELFTEST_SECONDS = 300
+TIDY_SECONDS = 3600.0
 
 
 def threads() -> int:
@@ -127,11 +130,52 @@ def selftest() -> dict[str, Any]:
     return {"rows_compared": len(before), "same": True}
 
 
+def diagnostic_transform(job: queue.Job) -> bytes:
+    """Its libraries take 350 MB and up to a minute, so they load with the first of these jobs; the heart goes on meanwhile."""
+    os.environ.setdefault("NUMBA_NUM_THREADS", str(threads()))
+    import numpy as np
+    import pyarrow as pa
+
+    from api.analytics.transforms.base import Frame, TransformError
+    from api.analytics.transforms.registry import TRANSFORMS
+
+    asked = job.params
+    spec = TRANSFORMS.get(asked["op"])
+    if spec is None or spec.op_class != "diagnostic" or spec.version != asked["version"]:
+        raise JobError("made_for_another_version")
+    try:
+        table = pa.ipc.open_file(pa.BufferReader(queue.read_file(job.job_id, "in"))).read_all()
+    except queue.FileDamaged as e:
+        raise JobError("input_damaged") from e
+    t = table["t_ms"].to_numpy()
+    frames = {role: Frame(t, asked["step_ms"], {"value": table[role].to_numpy().astype("float64")}) for role in spec.input_roles}
+    try:
+        got = spec.run(frames, spec.params_model.model_validate(asked["params"]), asked["from_ms"])
+    except TransformError as e:
+        raise JobError(e.code) from e
+
+    def plain(v: Any) -> Any:
+        if isinstance(v, np.ndarray):
+            return plain(v.tolist())
+        if isinstance(v, dict):
+            return {k: plain(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [plain(x) for x in v]
+        return None if isinstance(v, float) and not np.isfinite(v) else v
+
+    out = io.BytesIO()
+    answer = pa.Table.from_pylist([plain(got.static)])
+    with pa.ipc.new_file(out, answer.schema) as writer:
+        writer.write_table(answer)
+    return out.getvalue()
+
+
 class JobError(RuntimeError):
     """The job failed; the text is the error code."""
 
 
-HANDLERS: dict[str, Callable[[queue.Job], Any]] = {"lake_probe": lake_probe, "canary_selftest": canary_selftest}
+HANDLERS: dict[str, Callable[[queue.Job], Any]] = {"lake_probe": lake_probe, "canary_selftest": canary_selftest,
+                                                  queue.DIAGNOSTIC: diagnostic_transform}
 
 
 # --- the loop ---------------------------------------------------------------------------------------------------------
@@ -182,7 +226,8 @@ def work_once(heart: Heart) -> bool:
         error = type(e).__name__
     finally:
         heart.job_id = None
-    stored = queue.finish(job.job_id, heart.owner, result=result, error_code=error)
+    data = result if isinstance(result, bytes) else None
+    stored = queue.finish(job.job_id, heart.owner, result=None if data else result, data=data, error_code=error)
     log.info("job %s (%s): %s", job.job_id, job.kind, (error or "done") if stored else "lease lost")
     return True
 
@@ -193,9 +238,14 @@ def run(*, stop: threading.Event | None = None, poll: float = POLL_SECONDS, beat
     heart = Heart(f"{WORKER_NAME}-{os.getpid()}-{time.time_ns()}", beat)
     heart.beat()
     heart.start()
+    tidied = -math.inf
     try:
         while not stop.is_set():
-            if not (switched_on() and work_once(heart)):
+            on = switched_on()
+            if on and time.monotonic() - tidied >= TIDY_SECONDS:
+                queue.tidy()
+                tidied = time.monotonic()
+            if not (on and work_once(heart)):
                 stop.wait(poll)
     finally:
         heart.stop()
@@ -206,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("run", help="take jobs until stopped")
     add = commands.add_parser("enqueue", help="add one job")
-    add.add_argument("kind", choices=queue.KINDS)
+    add.add_argument("kind", choices=[k for k in queue.KINDS if k != queue.DIAGNOSTIC])
     commands.add_parser("status", help="heartbeat and number of jobs per state")
     commands.add_parser("selftest", help="what canary_selftest runs; needs an empty data root")
     args = parser.parse_args(argv)
