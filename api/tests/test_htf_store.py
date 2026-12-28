@@ -219,7 +219,8 @@ def test_a_writer_that_is_busy_stops_the_packing_and_keeps_the_object():
 
 @pytest.mark.parametrize('packed, reason', [
     (gzip.compress(b'x' * 2000), 'size bound'), (gzip.compress(b'{}')[:-4], 'unreadable'),
-    (gzip.compress(b'{}') + b'more', 'unreadable'), (b'no gzip', 'unreadable'), (b'', 'unreadable')])
+    (gzip.compress(b'{}') + b'more', 'unreadable'), (b'no gzip', 'unreadable'), (b'', 'unreadable')],
+    ids=['too-large', 'cut-off', 'something-after', 'not-gzip', 'empty'])       # gzip bytes hold the time: no stable name
 def test_a_packed_file_is_bounded_by_its_unpacked_size_and_must_be_whole(monkeypatch, packed, reason):
     monkeypatch.setattr(store, 'MAX_ARTIFACT', 1000)
     with pytest.raises(store.StoreError, match=reason):
