@@ -113,8 +113,8 @@ def test_merge_wiki_owner_wins_and_duplicates_drop():
     merged, dropped = res.merge_wiki(owner, {"entries": {
         "BTC": {"title": "Other"}, "NUL": {"title": "X"}, "NEW": {"title": "New Coin"}, "DUP": {"title": "bitcoin"},
         "bad sym": {"title": "Y"}, "BAD": {"title": "\x00"}, "BAD2": "x"}})
-    assert merged == {"BTC": "Bitcoin", "NUL": None, "NEW": "New Coin"}
-    assert dict(dropped) == {"BTC": "owner entry wins", "NUL": "owner entry wins", "DUP": "title already used",
+    assert merged == {"BTC": "Bitcoin", "NUL": "X", "NEW": "New Coin"}  # an owner null may be filled (28-12-26)
+    assert dict(dropped) == {"BTC": "owner entry wins", "DUP": "title already used",
                              "bad sym": "invalid entry", "BAD": "invalid entry", "BAD2": "invalid entry"}
     assert res.merge_wiki(owner, None) == (owner, []) and res.merge_wiki(owner, {"entries": 3}) == (owner, [])
 
