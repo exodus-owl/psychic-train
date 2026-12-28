@@ -7,7 +7,8 @@ Owns schema v1 across all 11 supervisor tables (`dataset_state`, `job_checkpoint
 reservations, and idempotent migration of legacy `budget.sqlite3`.
 
 The Step R tables are created with `CREATE TABLE IF NOT EXISTS` and `SCHEMA_VERSION` stays 1 (P15): a version 1
-file gains them on open, and a revert leaves two harmless tables behind.
+file gains them on open, and a revert leaves two harmless tables behind. `dataset_state.fetched_by_commit` is added the
+same way: older code does not name the column, and a row it writes has no commit, which means "fetch at the next start".
 """
 from __future__ import annotations
 
@@ -61,7 +62,8 @@ CREATE TABLE IF NOT EXISTS dataset_state (
   internal_gaps_json TEXT NOT NULL DEFAULT '[]',
   permanent_gaps_json TEXT NOT NULL DEFAULT '[]',
   schema_version TEXT,
-  updated_at_utc TEXT NOT NULL
+  updated_at_utc TEXT NOT NULL,
+  fetched_by_commit TEXT
 );
 
 CREATE TABLE IF NOT EXISTS job_checkpoints (
@@ -300,6 +302,8 @@ class SupervisorStore:
                 sql = stmt.strip()
                 if sql:
                     conn.execute(sql)
+            if "fetched_by_commit" not in {row["name"] for row in conn.execute("PRAGMA table_info(dataset_state)")}:
+                conn.execute("ALTER TABLE dataset_state ADD COLUMN fetched_by_commit TEXT")
             if version == 0:
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -557,6 +561,7 @@ class SupervisorStore:
         internal_gaps: list[str] | None = None,
         permanent_gaps: list[str] | None = None,
         schema_version: str | None = None,
+        fetched_by_commit: str | None = None,
         now_utc: datetime | None = None,
     ) -> None:
         updated = iso_z(now_utc)
@@ -570,15 +575,15 @@ class SupervisorStore:
                   last_success_utc, last_attempt_utc, last_bar_utc, next_refresh_utc,
                   next_attempt_utc, budget_unlock_utc, action_required,
                   auto_healed_count_24h, consecutive_failures,
-                  internal_gaps_json, permanent_gaps_json, schema_version, updated_at_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  internal_gaps_json, permanent_gaps_json, schema_version, updated_at_utc, fetched_by_commit
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     dataset_id, domain, recovery_mode, status, reason, upstream_dataset_id,
                     last_success_utc, last_attempt_utc, last_bar_utc, next_refresh_utc,
                     next_attempt_utc, budget_unlock_utc, action_required,
                     int(auto_healed_count_24h), int(consecutive_failures),
-                    internal_json, permanent_json, schema_version, updated,
+                    internal_json, permanent_json, schema_version, updated, fetched_by_commit,
                 ),
             )
 

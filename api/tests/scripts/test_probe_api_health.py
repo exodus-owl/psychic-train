@@ -21,117 +21,95 @@ def _tg_mock(sent: list[str]) -> httpx.MockTransport:
     return httpx.MockTransport(_handler)
 
 
-def test_probe_api_health_unreachable_hysteresis_escalation_and_recovery(isolated_cache):
-    store = SupervisorStore()
-    sent: list[str] = []
-
-    notifier = TelegramNotifier(
-        store,
-        bot_token="123456:SecretToken",
-        chat_id="-100999",
-        transport=_tg_mock(sent),
-        hysteresis_threshold=2,
-    )
-
-    def down_api(_req: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("refused")
-
-    now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
-    # 1st failure -> pending hysteresis, exits 1, no Telegram spam yet
-    r1 = probe_api_health.probe_once(
-        base_url="http://100.64.0.10:8000",
-        store=store,
-        notifier=notifier,
-        transport=httpx.MockTransport(down_api),
-        hysteresis_threshold=2,
-        now_utc=now,
-    )
-    assert r1["ok"] is False and r1["exit_code"] == 1
-    assert r1["reason"] == "network_error"
-    assert r1["down_targets"] == ["api"]
-    assert sent == []
-
-    # 2nd failure -> sends urgent Telegram alert once
-    r2 = probe_api_health.probe_once(
-        base_url="http://100.64.0.10:8000",
-        store=store,
-        notifier=notifier,
-        transport=httpx.MockTransport(down_api),
-        hysteresis_threshold=2,
-        now_utc=now + timedelta(seconds=30),
-    )
-    assert r2["ok"] is False and r2["exit_code"] == 1
-    assert len(sent) == 1
-    assert "system:api_unreachable" in sent[0]
-    assert "123456:SecretToken" not in sent[0]
-
-    # Recovery -> clears alert and emits single recovery notice
-    def up_api(_req: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"status": "ok"})
-
-    r3 = probe_api_health.probe_once(
-        base_url="http://100.64.0.10:8000",
-        store=store,
-        notifier=notifier,
-        transport=httpx.MockTransport(up_api),
-        now_utc=now + timedelta(seconds=60),
-    )
-    assert r3["ok"] is True and r3["exit_code"] == 0
-    assert len(sent) == 2
-    assert "RECOVERED" in sent[1]
+T0 = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
 
 
-def test_probe_default_hysteresis_is_one_and_sends_immediate_urgent_alert(isolated_cache):
-    assert probe_api_health.DEFAULT_HYSTERESIS == 1
-    store = SupervisorStore()
-    sent: list[str] = []
-    notifier = TelegramNotifier(
-        store,
-        bot_token="123456:SecretToken",
-        chat_id="-100999",
-        transport=_tg_mock(sent),
-        hysteresis_threshold=probe_api_health.DEFAULT_HYSTERESIS,
-    )
+def _refused(_req: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("refused")
 
-    def down_api(_req: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("refused")
 
-    now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
-    r1 = probe_api_health.probe_once(
-        base_url="http://100.64.0.10:8000",
-        store=store,
-        notifier=notifier,
-        transport=httpx.MockTransport(down_api),
-        now_utc=now,
-    )
-    assert r1["ok"] is False and r1["exit_code"] == 1
-    assert r1["down_targets"] == ["api"]
-    assert len(sent) == 1
-    assert "[URGENT] system:api_unreachable" in sent[0]
-    assert "123456:SecretToken" not in sent[0]
+def _slow(_req: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("slow")
 
-    # 2nd consecutive failure dedupes instead of spamming
-    r2 = probe_api_health.probe_once(
-        base_url="http://100.64.0.10:8000",
-        store=store,
-        notifier=notifier,
-        transport=httpx.MockTransport(down_api),
-        now_utc=now + timedelta(seconds=10),
-    )
-    assert r2["ok"] is False and r2["exit_code"] == 1
-    assert len(sent) == 1
 
-    # Recovery sends single [RECOVERED]
-    r3 = probe_api_health.probe_once(
-        base_url="http://100.64.0.10:8000",
-        store=store,
-        notifier=notifier,
-        transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"status": "ok"})),
-        now_utc=now + timedelta(seconds=20),
-    )
-    assert r3["ok"] is True and r3["exit_code"] == 0
-    assert len(sent) == 2
-    assert "[RECOVERED] system:api_unreachable" in sent[1]
+def _good(_req: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json={"status": "ok"})
+
+
+class Watch:
+    """The check as the watchdog runs it: one store, a message box, a time in seconds after T0."""
+
+    def __init__(self) -> None:
+        self.store, self.sent = SupervisorStore(), []
+        self.notifier = TelegramNotifier(self.store, bot_token="123456:SecretToken", chat_id="-100999",
+                                         transport=_tg_mock(self.sent), hysteresis_threshold=1)
+
+    def __call__(self, at: float, answer, **more) -> dict:
+        return probe_api_health.probe_once(base_url="http://100.64.0.10:8000", store=self.store, notifier=self.notifier,
+                                           transport=httpx.MockTransport(answer), now_utc=T0 + timedelta(seconds=at), **more)
+
+
+@pytest.fixture
+def watch(isolated_cache):
+    return Watch()
+
+
+def test_the_api_is_down_at_the_third_failed_check_and_not_before(watch):
+    for at, answer in ((0, _slow), (120, _refused)):
+        r = watch(at, answer)
+        assert (r["ok"], r["exit_code"], r["down_targets"], watch.sent) == (False, 0, [], [])
+    r = watch(240, _slow)
+    assert (r["exit_code"], r["down_targets"], r["reason"]) == (1, ["api"], "timeout")
+    assert len(watch.sent) == 1 and "[URGENT] system:api_unreachable" in watch.sent[0] and "SecretToken" not in watch.sent[0]
+    r = watch(300, _good)
+    assert r["ok"] and r["exit_code"] == 0 and len(watch.sent) == 2 and "[RECOVERED]" in watch.sent[1]
+
+
+def test_a_good_check_starts_the_count_again(watch):
+    for at, answer in ((0, _refused), (120, _refused), (240, _good), (360, _refused), (480, _refused)):
+        assert watch(at, answer)["exit_code"] == 0
+    assert watch(600, _refused)["down_targets"] == ["api"]
+
+
+def test_a_restarted_api_gets_five_minutes_and_then_three_new_checks(watch):
+    for at in (0, 120, 240):
+        r = watch(at, _refused)
+    assert r["down_targets"] == ["api"]
+    for at in (270, 360, 480, 539):                             # restarted at 240
+        r = watch(at, _refused)
+        assert r["exit_code"] == 0 and "restarted" in r["api_wait"]
+    assert [watch(at, _refused)["exit_code"] for at in (600, 720)] == [0, 0]
+    assert watch(840, _refused)["down_targets"] == ["api"]
+    assert len(watch.sent) == 1                                 # still the same fault
+
+
+def test_the_web_still_reports_at_once_and_its_second_look_is_no_new_api_failure(watch):
+    r = watch(0, _refused, web_url="http://100.64.0.10:3000")
+    assert r["down_targets"] == ["web"] and r["exit_code"] == 1
+    watch(20, _refused)
+    assert watch(120, _refused)["exit_code"] == 0
+    assert watch(240, _refused)["down_targets"] == ["api"]
+
+
+def test_failures_from_before_the_pc_slept_do_not_count(watch):
+    watch(0, _refused), watch(120, _refused)
+    assert watch(9 * 3600, _refused)["api_wait"] == "failed check 1 of 3"
+
+
+@pytest.mark.parametrize("text", ["no json", "[]", '{"failures": null}', '{"failures": 0, "restarted_at": "x"}',
+                                  '{"failures": 0, "restarted_at": "2027-06-01T00:00:00Z"}'])
+def test_a_damaged_count_starts_at_one(watch, text):
+    path = watch.store.db_path.with_name("api_probe.json")
+    path.write_text(text, encoding="utf-8")
+    assert watch(0, _refused)["api_wait"] == "failed check 1 of 3"
+    assert json.loads(path.read_text(encoding="utf-8"))["failures"] == 1
+
+
+def test_a_count_that_cannot_be_kept_means_down_at_once(watch, monkeypatch):
+    def full(*_):
+        raise OSError("disk full")
+    monkeypatch.setattr(probe_api_health.cache, "_atomic_write_json", full)
+    assert watch(0, _refused)["down_targets"] == ["api"]
 
 
 def test_probe_web_url_unreachable_instant_alert_and_recovery(isolated_cache):
@@ -312,6 +290,7 @@ def test_probe_detects_expired_supervisor_heartbeat(isolated_cache, monkeypatch)
         store=store,
         notifier=notifier,
         transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"status": "ok"})),
+        api_failures=1,
         heartbeat_threshold_seconds=120.0,
         now_utc=now,
     )
