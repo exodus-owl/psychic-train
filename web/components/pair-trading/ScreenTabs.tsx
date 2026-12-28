@@ -32,7 +32,8 @@ export const TABS_SHOWN: readonly { id: Tab; label: string }[] = [
   { id: "coverage", label: "Coverage" },
 ];
 
-/** The context bar over the shared `/conditions` load: a skeleton line, one failed note, or the line. */
+/** The context bar over the shared `/conditions` load: a skeleton line, one failed note, or the line.
+ *  Always wrapped in `.pt-context-row` so loading, loaded, late and failed states keep the same height (E-2 PR 5a). */
 export function ContextBar() {
   const load = useConditions();
   const params = useSearchParams();
@@ -41,13 +42,23 @@ export function ContextBar() {
   const open = () => router.replace(keepQueryTabHref("conditions", params), { scroll: false });
   if (load.error && !load.data) {
     return (
-      <div className="pt-context-bar pt-context-bar--failed">
-        <BlockFailed block="Market context" error={load.error} at={load.failedAt ?? Date.now()} onRetry={load.retry}
-                     testId="pt-context-bar-error" />
+      <div className="pt-context-row pt-context-row--failed">
+        <div className="pt-context-bar pt-context-bar--failed">
+          <BlockFailed block="Market context" error={load.error} at={load.failedAt ?? Date.now()} onRetry={load.retry}
+                       testId="pt-context-bar-error" />
+        </div>
       </div>
     );
   }
-  if (!load.data) return <p className="pt-context-bar pt-context-bar--loading" data-testid="pt-context-bar-loading" aria-busy="true">Market context loading…</p>;
+  if (!load.data) {
+    return (
+      <div className="pt-context-row pt-context-row--loading">
+        <p className="pt-context-bar pt-context-bar--loading" data-testid="pt-context-bar-loading" aria-busy="true">
+          Market context loading…
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="pt-context-row">
       <MarketContextBar data={load.data} onOpenConditions={open} />

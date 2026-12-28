@@ -92,6 +92,13 @@ export function CoMoveView() {
   if (!cm) return null;
   const span = data?.reference.span.value;
   const edge = data ? data.rows.filter((r) => (r.corr_btc.value?.r ?? 0) < -0.2) : [];
+  const errorBox = cm.error && (serverWords(cm.error) ? (
+    <BlockRefused words={serverWords(cm.error)!} at={cm.failedAt ?? Date.now()} shownLoadedAt={data?.generated_at ?? null}
+                  testId="pt-cm-error" />
+  ) : (
+    <BlockFailed block="Co-movement" error={cm.error} at={cm.failedAt ?? Date.now()} onRetry={cm.reload}
+                 shownLoadedAt={data?.generated_at ?? null} testId="pt-cm-error" />
+  ));
   return (
     <section aria-label="Co-movement with BTC" data-testid="pt-cm-view">
       <label data-testid="pt-cm-control" className="pt-cm-control">
@@ -103,26 +110,21 @@ export function CoMoveView() {
           <option value="1d-7d" disabled>1d · 7d (not shown: daily returns over 7 days)</option>
         </select>
       </label>
-      {cm.error && (serverWords(cm.error) ? (
-        <BlockRefused words={serverWords(cm.error)!} at={cm.failedAt ?? Date.now()} shownLoadedAt={data?.generated_at ?? null}
-                      testId="pt-cm-error" />
-      ) : (
-        <BlockFailed block="Co-movement" error={cm.error} at={cm.failedAt ?? Date.now()} onRetry={cm.reload}
-                     shownLoadedAt={data?.generated_at ?? null} testId="pt-cm-error" />
-      ))}
-      {!data && !cm.error && (cm.loading ? <BlockLoading block="Co-movement" testId="pt-cm-loading" />
-        : <p className="pt-meta">No co-movement data.</p>)}
-      {data && (
-        <>
-          <p data-testid="pt-cm-span" className="pt-meta">
-            {span
-              ? `${data.tf} bars, ${data.window} = ${span.bars_expected} returns ending ${formatWhen(span.end)}`
-              : `BTC series: ${statePhrase(data.reference.span)}`}
-          </p>
-          <p data-testid="pt-cm-btc-vol" className="pt-meta">{btcVolLine(data)}</p>
-          <div className="analytic-plot pt-plot" data-board-surface="comparison">
-            <div className="pt-chart-head">
-              <span className="pt-chart-head__title">Co-movement with BTC ({data.tf}, {data.window})</span>
+      <p data-testid={data ? "pt-cm-span" : undefined} className="pt-meta pt-cm-span-slot">
+        {data ? (span
+          ? `${data.tf} bars, ${data.window} = ${span.bars_expected} returns ending ${formatWhen(span.end)}`
+          : `BTC series: ${statePhrase(data.reference.span)}`) : "\u00a0"}
+      </p>
+      <p data-testid={data ? "pt-cm-btc-vol" : undefined} className="pt-meta pt-cm-vol-slot">
+        {data ? btcVolLine(data) : "\u00a0"}
+      </p>
+      <div className="analytic-plot pt-plot" data-board-surface="comparison">
+        <div className="pt-chart-head">
+          <span className="pt-chart-head__title">
+            Co-movement with BTC ({data ? `${data.tf}, ${data.window}` : selection.cm.replace("-", ", ")})
+          </span>
+          {data && (
+            <>
               <ChartStatus
                 health={{
                   state:
@@ -143,31 +145,47 @@ export function CoMoveView() {
                 testId="pt-cm-chart-status"
               />
               <AsofNotApplied />
-            </div>
+            </>
+          )}
+        </div>
+        {data ? (
+          <>
+            {errorBox && <div className="pt-plot-inline-error">{errorBox}</div>}
             <Scatter props={props} />
+          </>
+        ) : (
+          <div className="pt-plot-stage pt-plot-stage--cm pt-plot-stage--empty" data-board-surface="comparison">
+            {errorBox ?? (cm.loading ? <BlockLoading block="Co-movement" testId="pt-cm-loading" />
+              : <p className="pt-meta">No co-movement data.</p>)}
           </div>
-          {cm.brush && (
-            <p data-testid="pt-cm-brushed" className="pt-meta">
-              Coin list filtered to the brushed rectangle.{" "}
-              <button type="button" data-testid="pt-cm-clear" onClick={() => cm.setBrush(null)}>Clear</button>
-            </p>
-          )}
-          {edge.length > 0 && (
-            <p data-testid="pt-cm-edge" className="pt-meta">
-              Drawn at the left edge (below −0.2): {edge.map((r) => `${r.symbol} ${fmt2(r.corr_btc.value!.r)}`).join(", ")}
-            </p>
-          )}
-          <p aria-label="Not drawn" data-testid="pt-cm-not-drawn" className="pt-meta">
+        )}
+      </div>
+      {data && cm.brush && (
+        <p data-testid="pt-cm-brushed" className="pt-meta">
+          Coin list filtered to the brushed rectangle.{" "}
+          <button type="button" data-testid="pt-cm-clear" onClick={() => cm.setBrush(null)}>Clear</button>
+        </p>
+      )}
+      {data && edge.length > 0 && (
+        <p data-testid="pt-cm-edge" className="pt-meta">
+          Drawn at the left edge (below −0.2): {edge.map((r) => `${r.symbol} ${fmt2(r.corr_btc.value!.r)}`).join(", ")}
+        </p>
+      )}
+      <p aria-label="Not drawn" data-testid={data ? "pt-cm-not-drawn" : undefined} className="pt-meta pt-cm-not-drawn-slot">
+        {data ? (
+          <>
             <strong>Not drawn {notDrawn(data).length}:</strong>{" "}
             {notDrawn(data).length === 0 ? "none" : notDrawn(data).map((r, k) => (
               <span key={r.symbol} data-testid={`pt-cm-not-drawn-${r.symbol}`}>
                 {k ? "; " : ""}{r.symbol}: {r.is_btc_reference ? "reference series (ratio volatility vs itself is 0)" : statePhrase(r.corr_btc.value === null ? r.corr_btc : r.ratio_vol_per_day)}
               </span>
             ))}
-          </p>
-          <p data-testid="pt-cm-caption" className="pt-meta">{cmCaption(data.tf)}</p>
-        </>
-      )}
+          </>
+        ) : "\u00a0"}
+      </p>
+      <p data-testid={data ? "pt-cm-caption" : undefined} className="pt-meta pt-cm-caption-slot">
+        {data ? cmCaption(data.tf) : "\u00a0"}
+      </p>
     </section>
   );
 }

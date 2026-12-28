@@ -127,8 +127,8 @@ export function ScreenChart({ data, series, legs, hidden }: {
         />
         <AsofNotApplied />
       </div>
-      <div ref={ref} data-testid="pt-chart-host" className="pt-plot-stage" data-board-surface="comparison"
-           style={{ width: "100%", minHeight: 380 }} />
+      <div ref={ref} data-testid="pt-chart-host" className="pt-plot-stage pt-plot-stage--screen" data-board-surface="comparison"
+           style={{ width: "100%" }} />
     </div>
   );
 }

@@ -309,13 +309,13 @@ describe("gap labels on one row (placeGaps)", () => {
     };
     // Case 1: overlapping segments wide enough for both labels side-by-side (pushed past the first label).
     expect(check([
-      { id: "g1", from: 0, to: 500, kind: "gap", label: "collection gap 2026-09-28 to 2026-11-27" },
-      { id: "g2", from: 0, to: 450, kind: "not-covered", label: "not covered" },
+      { from: 0, to: 500, tone: "gap", label: "collection gap 2026-09-28 to 2026-11-27" },
+      { from: 0, to: 450, tone: "uncovered", label: "not covered" },
     ])).toBe(2);
     // Case 2: second segment too narrow to fit after the first label: at most one is left out, never both.
     expect(check([
-      { id: "g1", from: 0, to: 500, kind: "gap", label: "collection gap 2026-09-28 to 2026-11-27" },
-      { id: "g2", from: 0, to: 260, kind: "not-covered", label: "not covered" },
+      { from: 0, to: 500, tone: "gap", label: "collection gap 2026-09-28 to 2026-11-27" },
+      { from: 0, to: 260, tone: "uncovered", label: "not covered" },
     ])).toBe(1);
   });
 });

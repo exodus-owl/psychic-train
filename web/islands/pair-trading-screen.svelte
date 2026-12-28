@@ -253,11 +253,20 @@
   }
   .pt-screen__ends {
     margin: 4px 0;
+    height: 18px;
+    line-height: 18px;
     font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .pt-screen__clipped p {
     margin: 4px 0;
-    line-height: 1.4;
+    height: 18px;
+    line-height: 18px;
     color: var(--an-ink-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>
