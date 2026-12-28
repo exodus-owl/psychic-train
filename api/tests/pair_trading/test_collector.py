@@ -215,6 +215,31 @@ def test_backfill_is_held_to_half_the_host_share(tmp_path, monkeypatch, isolated
     assert not [c for c in calls if c[0] == "BTCUSDT"]
 
 
+def test_backfill_reads_the_ledger_only_for_a_series_with_something_left(tmp_path, monkeypatch, isolated_cache):
+    install(tmp_path, monkeypatch)
+    clock, ledger, calls, reads = Clock(DAY0), Ledger(), [], []
+    real = ledger.snapshot
+    monkeypatch.setattr(ledger, "snapshot", lambda *, clock: reads.append(1) or real(clock=clock))
+    src = {"binance-spot": Source("api.binance.com", calls=calls), "bybit-spot": Source("api.bybit.com", calls=calls)}
+    ctx = _ctx(clock, ledger, src)
+    keys = [(cid, sid, m.market, iv) for cid, sid, m in collector.series("bars", now=ctx.now())
+            for iv in bar_store.FETCHED]
+    ctx.first_bars = {k: pd.Timestamp(collector._retention_start(k[3], ctx.now())) for k in keys}
+    assert len(keys) > 4
+    collector._backfill(ctx)
+    assert reads == [] and calls == []                           # everything is filled
+
+    gap = ("bitcoin", "binance-spot", "BTCUSDT", "1h")
+    ctx.first_bars[gap] = pd.Timestamp(DAY0 - timedelta(hours=2))
+    ctx.exhausted[gap] = clock() - 60
+    collector._backfill(ctx)
+    assert reads == [] and calls == []                           # the source ran dry less than a day ago
+
+    del ctx.exhausted[gap]
+    collector._backfill(ctx)
+    assert len(reads) == 1 and [c[:2] for c in calls] == [("BTCUSDT", "1h")] and calls[0][3] == DAY0 - timedelta(hours=2)
+
+
 def test_a_failed_coin_is_recorded_and_the_rest_continue(tmp_path, monkeypatch, isolated_cache):
     install(tmp_path, monkeypatch)
     clock = Clock(DAY0 + timedelta(hours=1))
@@ -225,6 +250,18 @@ def test_a_failed_coin_is_recorded_and_the_rest_continue(tmp_path, monkeypatch, 
     assert bar_store.last_bar("bitcoin", "binance-spot", "BTCUSDT", "1h") is not None
     assert bar_store.last_bar("bitcoin", "bybit-spot", "BTCUSDT", "1h") is not None
     assert sources._read_status("binance-spot")["unavailable_since"] is None     # a coin failure, not the source
+
+
+def test_backfill_asks_a_halted_host_nothing_and_the_other_host_goes_on(tmp_path, monkeypatch, isolated_cache):
+    install(tmp_path, monkeypatch)
+    clock, ledger, bn, bb = Clock(DAY0), Ledger(), [], []
+    ledger.halted["api.binance.com"] = clock() + 600
+    ctx = _ctx(clock, ledger, {"binance-spot": Source("api.binance.com", calls=bn),
+                               "bybit-spot": Source("api.bybit.com", calls=bb)})
+    for sid in ("binance-spot", "bybit-spot"):
+        ctx.first_bars[("bitcoin", sid, "BTCUSDT", "1h")] = pd.Timestamp(DAY0 - timedelta(hours=2))
+    collector._backfill(ctx)
+    assert bn == [] and [c[:2] for c in bb] == [("BTCUSDT", "1h")]
 
 
 def test_a_halted_host_is_skipped_and_resumes(tmp_path, monkeypatch, isolated_cache):
