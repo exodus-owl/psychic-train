@@ -2717,7 +2717,6 @@
   padding: var(--sp-1) 6px;
   border-bottom: 1px solid var(--sh-rule);
   vertical-align: top;
-  overflow-wrap: anywhere;
 }
 .system-status__table th {
   color: var(--ink-2);

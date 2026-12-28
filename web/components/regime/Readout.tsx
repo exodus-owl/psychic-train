@@ -50,7 +50,7 @@ export function Readout({ model, composite, hoverIndex }: ReadoutProps) {
         ],
       };
     }
-    const freshDays = component.fresh_days ?? 0;
+    const freshDays = component.fresh_days;
     let prior = -1;
     if (freshDays > 0) {
       for (let k = index - 1; k >= 0; k -= 1) {

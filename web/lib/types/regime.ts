@@ -34,7 +34,7 @@ export interface RegimeComponent {
   last_date: string | null;
   last_fetched_utc: string | null;
   max_gap_days: number;
-  fresh_days?: number;
+  fresh_days: number;
   points: ComponentPoint[];
   chart_health?: ChartHealth | null;
 }

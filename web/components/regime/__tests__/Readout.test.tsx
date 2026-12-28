@@ -33,6 +33,7 @@ function component(over: Partial<RegimeComponent> & Pick<RegimeComponent, "id">)
     last_date: GRID[5],
     last_fetched_utc: "2026-09-24T06:00:00Z",
     max_gap_days: 5,
+    fresh_days: 5,
     points: [],
     ...over,
   };

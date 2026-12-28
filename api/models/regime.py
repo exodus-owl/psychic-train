@@ -93,7 +93,7 @@ class RegimeComponent(BaseModel):
     # Longest normal step between points (release cadence + holiday slack).
     max_gap_days: int
     # Maximum age (calendar days) a prior observation remains valid in the composite.
-    fresh_days: int = 5
+    fresh_days: int
     points: list[ComponentPoint]
     chart_health: ChartHealth | None = None
 
