@@ -2,7 +2,7 @@
 
 By: Claude, 28-12-26, on `adcea121`. Owner's go of 28-12-26: "just make sure quality on data doesnt get lost". Input: the download audit and three checked research reports (`Documents/download-verdict-change-note_28-12-26.md`).
 
-Gate: CONDITIONAL (agy, r1, on `b7127109`; `download-fixes-plan-check-r1_28-12-26.md`). All six findings are taken over below; r2 is asked.
+Gate: PASS (agy, r2, on `bd036d17`; `download-fixes-plan-check-r2_28-12-26.md`)
 
 ## The rule above all others
 
@@ -26,6 +26,12 @@ A fix may only change how much is fetched or stored, never which value is shown.
 Point 5 replaces the count of distinct block numbers that r1 asked for: that column costs 1.15 MB for a recent day, more than four times all the rest, and only looks at one file. When point 5 fails, the block numbers are read as well, and the reason says which file is wrong.
 
 For the 210 days that are stored, the old value must equal the new one; a difference stops the load and is reported. The file's `ETag` is stored with each day, so a later rewrite can be noticed. The daily run keeps counting active addresses as it does now; its transaction number and the block sum must be equal, or the day is refused.
+
+**Found while building (28-12-26):**
+- On 6 October 2022 the chain itself stood still from 22:13 to 05:31 UTC. Point 1 alone would refuse two good days. When no block is near midnight, the neighbouring day's block numbers decide: they join (the chain stood still) or not (the file was cut off). The first day of the dataset starts at 03:24 and is let through.
+- The proof (first and last block, `ETag`) is in `blocks.json` beside the series. A day that was stored without it is read once more and must be equal; a difference stops the load (`StoredDiffers`) and changes nothing.
+- The daily job reads the small file first, so a day that is not whole costs no 270 MB.
+- A day costs 0.07 MB in 2020, 0.45 in 2022, 1.27 in July 2025 and 0.32 now. All history can therefore be above 500 MB; the load stops at 500 by itself (`--max-mb`) and says how many days are left.
 
 **Load:** 2,101 days. Megabytes are measured on the first 50 days and the load stops itself above 500 MB. It starts only by command.
 
