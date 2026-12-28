@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useFreshnessState } from "@/components/freshness/FreshnessProvider";
 import { useLiveClock, useLiveStatus } from "@/components/screener/LiveProvider";
@@ -140,11 +141,22 @@ export function FreshnessStrip({
       )}
       {banner && banner.alerts.length > 0 && (
         <div className="freshness-strip__items" data-testid="strip-alerts">
-          {banner.alerts.map((a) => (
-            <span key={a} className="freshness-strip__item">
-              {a.replaceAll("_", " ").replaceAll("-", " ")}
-            </span>
-          ))}
+          {domain === "pair_trading" && banner.alerts.length > 1 ? (
+            <>
+              <span className="freshness-strip__item">
+                {banner.alerts[0].replaceAll("_", " ").replaceAll("-", " ")}
+              </span>
+              <Link href="/system" className="freshness-strip__item" data-testid="strip-alerts-more">
+                +{banner.alerts.length - 1} more (System)
+              </Link>
+            </>
+          ) : (
+            banner.alerts.map((a) => (
+              <span key={a} className="freshness-strip__item">
+                {a.replaceAll("_", " ").replaceAll("-", " ")}
+              </span>
+            ))
+          )}
         </div>
       )}
       <div className="freshness-strip__items">

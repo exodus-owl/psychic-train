@@ -370,6 +370,14 @@
   gap: 2px;
   margin-left: 6px;
 }
+/* Lineage notes sit on their own line inside the pinned Coin cell so column-width changes when /screen arrives never
+   re-wrap Long/Short buttons and shift lower rows (e.g. TRX below SKY) mid-click (E-2 PR 5a). */
+.pt-coin-table .pt-pin--coin [data-testid^="pt-rename-"] {
+  display: block;
+  margin-left: 0 !important;
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+}
 .pt-table-headrow {
   display: flex;
   flex-wrap: wrap;
@@ -2843,4 +2851,196 @@
 .pt-tl-plot .pt-tl-retention-label,
 .pt-tl-plot .pt-tl-inside-note {
   background: var(--an-bg);
+}
+
+/* Loading stability (E-2 PR 5a): every sub-part above pt-coin-table and PairView owns its final height from first
+   paint across loading, loaded, late and failed states, so clicks on table buttons never land on a moving target. */
+.pt-context-row {
+  min-height: 58px;
+  align-items: center;
+}
+.pt-context-row > .pt-context-bar {
+  margin: 0;
+}
+.pt-context-row--failed .pt-block-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--sp-3);
+  margin: 0;
+  padding: 4px 8px;
+  font-size: var(--fs-sm);
+}
+.pt-context-row--failed .pt-block-failed p {
+  margin: 0;
+}
+.pt-context-row--failed .pt-block-failed button {
+  min-height: 24px;
+  padding: 2px 8px;
+}
+.pt-shell-meta {
+  min-height: 36px;
+}
+.pt-shell-meta .pt-status {
+  margin-bottom: 0;
+}
+.pt-shell-meta .pt-count-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+}
+.pt-shell-top > .freshness-strip {
+  min-height: 96px;
+}
+.pt-shell-top > .freshness-strip [data-testid="strip-alerts"] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+}
+.pt-chart-head {
+  min-height: 32px;
+}
+.pt-plot-stage--screen {
+  min-height: 480px;
+  height: 480px;
+  overflow: hidden;
+}
+.pt-plot-stage--cm {
+  min-height: 360px;
+  height: 360px;
+}
+.pt-plot-stage--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-3);
+  box-sizing: border-box;
+}
+.pt-plot-inline-error {
+  margin-bottom: var(--sp-1);
+}
+.pt-screen-legend,
+.pt-screen-caption,
+.pt-screen-summary,
+.pt-cm-span-slot,
+.pt-cm-vol-slot,
+.pt-cm-not-drawn-slot,
+.pt-cm-caption-slot {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.4;
+}
+.pt-screen-legend {
+  -webkit-line-clamp: 2;
+  min-height: 2.8em;
+  max-height: 2.8em;
+}
+.pt-screen-caption {
+  -webkit-line-clamp: 1;
+  min-height: 1.4em;
+  max-height: 1.4em;
+}
+.pt-screen-summary {
+  -webkit-line-clamp: 1;
+  min-height: 1.4em;
+  max-height: 1.4em;
+}
+.pt-screen-details {
+  min-height: 24px;
+}
+.pt-screen-details--pending {
+  visibility: hidden;
+}
+.pt-cm-span-slot,
+.pt-cm-vol-slot,
+.pt-cm-not-drawn-slot,
+.pt-cm-caption-slot {
+  -webkit-line-clamp: 1;
+  min-height: 1.4em;
+  max-height: 1.4em;
+}
+.pt-cm-list-span-slot {
+  min-height: 22px;
+  margin: 0 0 var(--sp-1);
+}
+.pt-cm-list-span-slot > p {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  line-height: 22px;
+  min-height: 22px;
+}
+.pt-cm-list-span-slot .pt-block-failed {
+  margin: 0;
+  padding: 2px 8px;
+}
+.pt-coin-table thead th.pt-pin--spark {
+  height: 44px;
+  min-height: 44px;
+  vertical-align: middle;
+}
+@media (max-width: 1360px) {
+  .pt-context-row {
+    min-height: 84px;
+  }
+  .pt-shell-meta {
+    min-height: 52px;
+  }
+}
+@media (max-width: 639px) {
+  .pt-plot-stage--screen {
+    min-height: 620px;
+    height: 620px;
+  }
+  .pt-chart-head {
+    min-height: 52px;
+  }
+  .pt-screen-legend {
+    -webkit-line-clamp: 4;
+    min-height: 5.6em;
+    max-height: 5.6em;
+  }
+  .pt-screen-caption,
+  .pt-screen-summary,
+  .pt-cm-caption-slot {
+    -webkit-line-clamp: 3;
+    min-height: 4.2em;
+    max-height: 4.2em;
+  }
+  .pt-cm-span-slot,
+  .pt-cm-vol-slot,
+  .pt-cm-not-drawn-slot {
+    -webkit-line-clamp: 2;
+    min-height: 2.8em;
+    max-height: 2.8em;
+  }
+  .pt-cm-list-span-slot {
+    min-height: 44px;
+  }
+  .pt-cm-list-span-slot > p {
+    -webkit-line-clamp: 2;
+    min-height: 44px;
+  }
+}
+@media (max-width: 480px) {
+  .pt-context-row {
+    min-height: 164px;
+  }
+  .pt-shell-top > .freshness-strip {
+    min-height: 244px;
+  }
+  .pt-shell-top > .freshness-strip [data-testid="strip-alerts"] {
+    -webkit-line-clamp: 2;
+  }
+  .pt-shell-meta {
+    min-height: 112px;
+  }
+  .pt-shell-meta .pt-count-line {
+    -webkit-line-clamp: 2;
+  }
 }

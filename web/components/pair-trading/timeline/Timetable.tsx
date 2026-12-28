@@ -277,17 +277,24 @@ interface PlacedGap extends GapSegment {
   labelLeft: number | null;
 }
 
-function placeGaps(gaps: readonly GapSegment[], x: (ms: number) => number, width: number, centre: number,
+export function placeGaps(gaps: readonly GapSegment[], x: (ms: number) => number, width: number, centre: number,
                    taken: readonly Box[]): PlacedGap[] {
   const shown = new Set<string>();
+  const occupied: Box[] = [...taken];
   const out: PlacedGap[] = [];
   for (const g of gaps) {
     const a = Math.max(0, Math.min(width, x(g.from)));
     const b = Math.max(0, Math.min(width, x(g.to)));
     if (b - a <= 0) continue;
+    const w = textWidth(g.label);
+    const y0 = centre - GAP_LABEL_H / 2;
+    const y1 = centre + GAP_LABEL_H / 2;
     const left = shown.has(g.label) ? null
-      : placeGapLabel({ x0: a, x1: b }, textWidth(g.label), centre - GAP_LABEL_H / 2, centre + GAP_LABEL_H / 2, taken);
-    if (left !== null) shown.add(g.label);
+      : placeGapLabel({ x0: a, x1: b }, w, y0, y1, occupied);
+    if (left !== null) {
+      shown.add(g.label);
+      occupied.push({ x0: left, x1: left + w, y0, y1 });
+    }
     out.push({ ...g, a, b, labelLeft: left });
   }
   return out;
