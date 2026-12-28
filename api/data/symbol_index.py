@@ -2,8 +2,8 @@
 
 Two indexes, both best effort and never raising:
 
-* `coin`: the symbols the screener can actually chart (Hyperliquid markets, then the fallback exchanges Gate.io, MEXC,
-  KuCoin plus the pinned LEO and PEARL providers), named from CoinGecko's coin list. Several CoinGecko coins share a
+* `coin`: the symbols the screener can actually chart (Hyperliquid markets, then the fallback exchanges Gate.io and
+  MEXC plus the pinned LEO and PEARL providers), named from CoinGecko's coin list. Several CoinGecko coins share a
   symbol (SHIB: Shiba Inu, a Binance-Peg copy, a Wormhole copy), so each symbol takes the best candidate: a top-100
   universe coin first, then one that is not a bridged or pegged copy, then the shortest id.
 * `ticker`: US stock tickers and company names from the SEC's public `company_tickers.json`; tickers Hyperliquid lists
@@ -31,7 +31,7 @@ COINGECKO_LIST = "https://api.coingecko.com/api/v3/coins/list"
 SEC_TICKERS = "https://www.sec.gov/files/company_tickers.json"
 # The SEC rejects (HTTP 403) automated clients whose User-Agent carries no contact address. Set SEC_CONTACT_EMAIL to yours.
 USER_AGENT_FMT = "my_site/1.0 personal-use {contact}"
-COIN_VENUES = ("gate", "mexc", "kucoin")
+COIN_VENUES = ("gate", "mexc")
 # Exchange leveraged tokens (SHIB3L, BTC5S): tradable, but never what someone searching for a coin wants.
 _LEVERAGED = re.compile(r"^[A-Z0-9]+\d[LS]$")
 _COPY_WORDS = re.compile(r"peg|wormhole|bridged|wrapped|portal|\(.*\)|\bbsc\b|\bpoly\b|\bibc\b", re.IGNORECASE)

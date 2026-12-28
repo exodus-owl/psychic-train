@@ -8,7 +8,7 @@ export type SuggestKind = "coin" | "ticker";
 export interface Suggestion {
   symbol: string;
   name: string;
-  /** Where the symbol can be charted: Hyperliquid, gate, mexc, kucoin, bitfinex, bigone. */
+  /** Where the symbol can be charted: Hyperliquid, gate, mexc, bitfinex, bigone. */
   venues: string[];
 }
 
