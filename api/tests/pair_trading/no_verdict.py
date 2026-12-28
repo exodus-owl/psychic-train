@@ -80,7 +80,8 @@ SEEDED_REQUESTS: tuple[tuple[str, dict], ...] = (
     ("/api/pair-trading/identity", {"symbol": "QZX"}),
     ("/api/pair-trading/collection", {}),                                           # Phase 02
     ("/api/pair-trading/screen", {}),                                               # Phase 03
-    ("/api/pair-trading/screen", {"anchor": "week", "mode": "btc"}),                # Phase 03
+    # Not `week`: it holds no full hour on Monday between 00:00 and 01:00 UTC, and the page then answers 422 by design.
+    ("/api/pair-trading/screen", {"anchor": "bars:168", "mode": "btc"}),            # Phase 03
     ("/api/pair-trading/screen/co-movement", {}),                                   # Phase 03
     ("/api/pair-trading/screen/co-movement", {"tf": "4h", "window": "90d", "with": "SHIB"}),   # Phase 03
     ("/api/pair-trading/screen/co-movement/grid", {"symbol": "SHIB"}),              # Phase 03
