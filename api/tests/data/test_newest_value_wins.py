@@ -5,8 +5,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from api.analytics.onchain import growth
 from api.analytics.regime import components
-from api.data import cache
+from api.data import cache, defillama_adapter
 
 
 def bars(times: pd.DatetimeIndex, value: float) -> pd.DataFrame:
@@ -35,6 +36,19 @@ def test_a_second_reading_of_a_day_replaces_the_first(isolated_cache):
             cache.write_narrative_point("pytrends", "ai", day, value)
     got = cache.read_narrative_series("pytrends", "ai")
     assert len(got) == 80 and (got["raw_value"] == 2.0).all()
+
+
+def test_the_last_stablecoin_point_of_a_day_wins():
+    days = pd.date_range("2024-01-01", periods=300, tz="UTC")
+    got = defillama_adapter._parse_points([{"date": int(d.timestamp()), "totalCirculatingUSD": {"peggedUSD": v}}
+                                           for v in (1.0, 2.0) for d in days])
+    assert got["date"].tolist() == days.tolist() and (got["value"] == 2.0).all()
+
+
+def test_the_last_value_of_a_day_wins_in_a_daily_growth_series():
+    days = pd.date_range("2024-01-01", periods=300)
+    got = growth.to_daily(pd.Series([1.0] * 300 + [2.0] * 300, index=days.append(days)))
+    assert got.index.equals(days) and (got == 2.0).all()
 
 
 def test_an_archived_day_of_liqtide_keeps_its_own_value_and_label(monkeypatch):
