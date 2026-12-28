@@ -3,7 +3,7 @@ name: spec:trading-system-amendments
 description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, a selection of coins, spot and perpetuals, first a yes or no per trade, later automatic. Read after those specs; where they differ, this file wins."
 keywords: trading system, strategies, compass, direction model, proposal, yes or no, release, spot, shorts, owner sizes, D-55, amendments
 date: 28-12-26
-status: DRAFT r6: agy's judgements r1, r2 and r3 (section 8), the owner's three layers (sections 1 and 3) and the research on order software and spot (section 9) worked in. The picture in section 1 is confirmed by the owner. The rest waits for agy's second look and for D-55. No plan, no code.
+status: DRAFT r7: r6 was approved by agy (r4, 29-12-26). After that the owner chose spot on Hyperliquid, everything in one place (29-12-26); only that changed. The picture in section 1 is confirmed by the owner. The rest waits for agy's look at this change and for D-55. No plan, no code.
 ---
 
 # Trading system: amendments to the specs (28-12-26)
@@ -144,7 +144,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 **Stops.** Per strategy and position one `reduce_only` stop order at the exchange, placed directly after the first fill; a fill that has no stop after 10 seconds, or a lost connection in that time, is a Tier 2 event: `LOCKED` and the flatten loop, not one single closing order. The 15% emergency stop stays behind it.
 
 **Loss limits.** They look at the perpetual account. Spot stands in a pocket of its own: shown apart, not counted, and not sold by the emergency close.
-- **Money per pocket.** Spot stands at another exchange (section 9), so the pockets are separate by themselves. The Hyperliquid account runs in the standard mode with separate balances; another mode refuses to arm.
+- **Money per pocket.** Spot and perpetuals stand in one Hyperliquid account, in the standard mode with separate balances for the two; another mode refuses to arm. So spot is never the margin of a perpetual, and a loss there cannot sell it. The program moves no money between the two balances: the owner does that. Before every order it compares each balance with its own ledger; a difference it cannot explain stops new trades.
 - **Spot has its own technical brake:** at most two orders per coin per day, a largest turnover per week, and the price margin of the firewall. Past that the strategy stops and reports. A fall of the market does not trip it; an error in the program does.
 
 **Guard.** The import test of `api/execution/` allows `api.analytics.strategies` by name, and a second test keeps that folder pure (section 3). Each with a planted violation.
@@ -161,15 +161,14 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 | The book of Nautilus for the 42 days of shadow | Order book and mark price asked at each decision and each pretended order; stops in the shadow follow the mark price of the same 15-second reading. The report states what a jump between two readings can hide |
 | Setting and clearing the dead man's switch at start and stop | Not called below 1,000,000 dollars of trade. The check stays as one question at arming, so that a later change is noticed |
 
-- **Bitvavo has no practice network.** 10B runs on recorded answers and in `dry_run`, and then one real order of 5 to 10 euro for each kind, bought and sold again, with the owner present. This is real money and needs his yes for that moment.
-
-- Out of the non-goals: spot orders. They are a phase of their own (10B) after perpetuals work, at Bitvavo, through its own small gateway (section 9).
+- Out of the non-goals: spot orders. They are a phase of their own (10B) after perpetuals work, on Hyperliquid, through the same gateway (section 9). The practice network has spot, but with other numbers for coins and pairs and with thin books. So 10B ends with one real order of 10 to 15 dollars for BTC and for ETH, bought and sold again, with the owner present. This is real money and needs his yes for that moment.
+- The number of a spot pair is looked up by name **and** by the fixed token id, never by name alone: anybody can make a coin with the same name. A pair that does not match exactly is refused.
 - New drills on the practice network: yes, late yes, double yes, yes after a restart, partly filled, stop missing, coin removed, two strategies in one coin.
 - The 42 days of shadow are measured **per strategy**. A new strategy does not restart the clock of the others.
 
 ### Step 11 (real money)
 
-- **This amends D-42, points 3 and 4, and the guard of the `EXEC` unit:** keys come through `LoadCredential=` instead of `EnvironmentFile=`; there are two (Hyperliquid, Bitvavo), both without the right to withdraw; the list of addresses the program may reach gains `api.bitvavo.com`. It still opens no port.
+- **This amends D-42, point 3, and the guard of the `EXEC` unit:** the key comes through `LoadCredential=` instead of `EnvironmentFile=`. One key, of Hyperliquid, without the right to withdraw; the list of addresses the program may reach does not change. It still opens no port.
 - `strategy_digest` becomes one digest per strategy, for the same reason.
 - The fixed amounts per phase (b3) become `owner_limits`: signed by the owner, not changed by code. **Borrowing stays at most 1.0.** Higher needs a decision of its own by the owner, after the first period with real money. The loss limits stay in force at every size.
 - The allowlist `{BTC, ETH}` of the feed becomes the dated list of layer 3 plus every coin with an open position.
@@ -177,7 +176,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 
 ### Step 12 (portfolio)
 
-- **No key of an exchange on the site's machine user (D-47 stays).** Hyperliquid is read by its public address, as today. Bitvavo has no such reading, so `/portfolio` gets its balance and trades only from the signed notes of the order program (12C) or from a file the owner exports.
+- **No key of an exchange on the site's machine user (D-47 stays).** Hyperliquid is read by its public address, as today, spot and perpetuals.
 - 12C also carries the books per strategy, the spot pocket and both results. Sizes still travel only on that signed road.
 
 ### Not changed
@@ -197,7 +196,8 @@ Steps 1, 2, 3, 4, 7, 8, 8A, O, R, Q, C, the server, and V-0. AI never makes or r
 | # | Question | Who |
 |---|---|---|
 | 1 | What happens to a stop when several together are larger than the position, and when the position shrinks or turns? Not in the documents | Test on the practice network |
-| 2 | Bitvavo: the euro market (much trade, higher fee) or the dollar market (little trade, lower fee), the owner's real fee, and whether his home address is fixed enough for a key that is tied to it | The owner looks in the app; Claude calculates |
+| 2 | The real spot fee of Hyperliquid and how much trade UBTC and UETH have at the size of the owner (the research could not confirm the fee) | Claude measures it before 10B |
+| 3 | How large may the spot part become before a part goes to the owner's own wallet? | The owner, before real money |
 | 5 | How long a proposal is valid | The owner, when the page is drawn |
 | 6 | A secure address inside Tailscale for the passkey. Known: the certificate puts the name of the machine and of the network in a public register; the site itself stays closed. So choose a neutral name, or make an own certificate | Claude looks it up in the documents of Tailscale when Step 9 is planned |
 | 7 | Narrative data and the terms of its sources: may they feed a private trading decision? | Gemini, before a Narrative component gets a voice |
@@ -227,13 +227,14 @@ V-0, then V-1 and campaign T as planned. **As early as possible: the daily recor
 | Order of the list in `auto` | Recorded; decision in Step 11 |
 | D-44 point 2; stores approved by the owner | In D-55 and 3.1 |
 | **Judgement r3:** Bitvavo read key on the site | Not there; through signed notes (Step 12) |
-| D-42 points 3 and 4, unit guard | Named in Step 11 and in D-55 |
-| What falls away with NautilusTrader; Bitvavo without practice network | Table in Step 10 |
+| D-42 point 3, unit guard | Named in Step 11 and in D-55 |
+| What falls away with NautilusTrader | Table in Step 10 |
 | The alarm for strange trades must stand elsewhere | In the site's watcher |
+| **Choice of the owner, 29-12-26, after r4:** spot on Hyperliquid instead of Bitvavo | One exchange, one key, one gateway. Changed: Steps 9 to 12, sections 6 and 9, D-55 points 3 and 9 |
 
 ## 9. Order software, spot and safety (research of 28-12-26, `gemini_order-software-spot_28-12-26.md`)
 
-Checked by Claude at the source on 28 December: versions and Python demands (PyPI), the open faults (GitHub), stops, removals and subaccounts (documents of Hyperliquid), the theft with trade-only keys (Bitquery), markets and order types of Bitvavo (its own interface). Not checked: the fees of Bitvavo and its licence number.
+Checked by Claude at the source on 28 December: versions and Python demands (PyPI), the open faults (GitHub), stops, removals and subaccounts (documents of Hyperliquid), the theft with trade-only keys (Bitquery). Not checked: the spot fees of Hyperliquid.
 
 | Subject | Fact | Decision in this draft |
 |---|---|---|
@@ -244,12 +245,12 @@ Checked by Claude at the source on 28 December: versions and Python demands (PyP
 | Stops | Fixed size, triggered by the mark price, visible to everyone. They do **not** shrink with the position. An attached stop disappears when the rest of an entry is cancelled. A stop needs a worst price; too close means it may not fill | Own order per strategy. New stop first, confirmed, then the old one away; an order is never changed in place. Worst price 5 to 8% past the trigger, locked after the tests |
 | Removed coins | 16 hours to 4 days notice, no promise. **All stops are cancelled**, and the position is settled at the average price of the last hour | Watched daily: marked as removed or maximum leverage lowered means no new trades and a warning to close. Step 5 replays the settlement |
 | A stolen trade key | It cannot withdraw, **but it can lose everything:** on 6 December 4.92 million dollars went in 3.5 minutes, by buying the thief's worthless coin. The sentence "agents cannot withdraw" in D-42 gives too much comfort | On Hyperliquid stands only the money for trading, never the savings. The key lives 90 days at most and is given to the program by systemd (`LoadCredential`), not in the environment. The program may reach only the exchanges and Telegram. An alarm for every trade in a coin outside the list, or without an order id of ours. **It runs outside the order program,** in the site's watcher, which reads the account by its public address and needs no key: a thief who has the key may also have stopped the order program. Main key offline |
-| Spot | UBTC and UETH: nobody audited them, the owner of the contract can block an address, one outage in April 2025 | **Spot at Bitvavo**, ordered from the site, with a key that cannot withdraw. European licence, customers' coins kept apart in a foundation. Kraken is the reserve. So everything still runs through one site |
+| Spot | On Hyperliquid BTC and ETH are UBTC and UETH, tokens of the company Unit: no public audit, the owner of the contract can block an address, one outage in April 2025 | **Spot on Hyperliquid: the choice of the owner (29-12-26), everything in one place.** The research advised a European exchange; the owner knows the difference. What the program does about it: spot never as margin; only the two fixed token ids; watched daily: the price of UBTC and UETH against real BTC and ETH, and whether the token can still be swapped. More than 1% apart for an hour, or swapping stopped: alarm, and no new spot buys |
 
 **Mistakes of others that become tests** (Step 10 drills, beside the ones above): a refused stop that was not noticed; a size that rounds to zero, which Hyperliquid reads as "close everything"; an error of the network read as "order not placed", after which 468 orders were sent twice; only passive orders allowed in the first minutes after an update of the exchange; a dropped answer after the order was accepted. The 14 tests at the end of the report are the start of that list.
 
-**Where this draft does not follow the report:** borrowing up to 2 to 3 times (stays at most 1.0); adding up opposite wishes of strategies (one side per coin); one stop per coin (one per strategy).
+**Where this draft does not follow the report:** borrowing up to 2 to 3 times (stays at most 1.0); adding up opposite wishes of strategies (one side per coin); one stop per coin (one per strategy); spot at another exchange (the owner wants one place).
 
-**What it costs.** Our own gateway means we follow changes of the exchange ourselves. The first is known: new signatures are planned after the first quarter of 2027. Two exchanges mean two keys, two kinds of fees, and `/portfolio` must read both.
+**What it costs.** Our own gateway means we follow changes of the exchange ourselves. The first is known: new signatures are planned after the first quarter of 2027. One place means that one stolen key, or one fault of Hyperliquid, touches spot and perpetuals together. The key cannot be limited to one of the two, and subaccounts do not help.
 
 **New packages** (own PR in Step 10): `hyperliquid-python-sdk` and `eth-account`, only in the order program, with hashes, and no version younger than 14 days. On 18 December look-alikes of `eth-account` that steal keys stood on PyPI for two hours.
