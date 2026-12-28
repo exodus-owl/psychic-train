@@ -67,7 +67,7 @@ class FloorRampResult:
 
 def to_daily(values: pd.Series) -> pd.Series:
     """Sorted daily series; missing days stay NaN (never filled)."""
-    s = pd.Series(values.to_numpy(float), index=pd.DatetimeIndex(values.index)).sort_index()
+    s = pd.Series(values.to_numpy(float), index=pd.DatetimeIndex(values.index)).sort_index(kind="stable")
     s = s[~s.index.duplicated(keep="last")]
     if s.empty:
         return s
