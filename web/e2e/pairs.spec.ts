@@ -217,3 +217,28 @@ test("stale banner shows the API's reason verbatim [UI-only, response intercepte
   await expect(banner).toContainText(reason);
   await expect(page.getByTestId("pairs-table")).toBeVisible(); // stale still shows the rows
 });
+
+test("adjacent numeric columns in the pairs table have a clear horizontal gap (PRS-01)", async ({ page }) => {
+  await openTable(page);
+  const okRow = page.locator('[data-testid^="pairs-row-"][data-status="ok"]').first();
+  await expect(okRow).toBeVisible();
+  const gaps = await okRow.evaluate((tr) => {
+    const tds = Array.from(tr.querySelectorAll("td"));
+    const textRect = (el: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect();
+    };
+    const out: number[] = [];
+    for (let i = 2; i < tds.length - 1; i += 1) {
+      const a = textRect(tds[i]);
+      const b = textRect(tds[i + 1]);
+      if (a.width > 0 && b.width > 0) out.push(b.left - a.right);
+    }
+    return out;
+  });
+  expect(gaps.length).toBeGreaterThan(0);
+  for (const g of gaps) {
+    expect(g).toBeGreaterThanOrEqual(8);
+  }
+});

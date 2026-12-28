@@ -17,29 +17,66 @@ interface Cell {
   lines: string[];
 }
 
+const DAY_MS = 86_400_000;
+
+function daysBetween(olderIso: string, newerIso: string): number {
+  return Math.round((Date.parse(`${newerIso}T00:00:00Z`) - Date.parse(`${olderIso}T00:00:00Z`)) / DAY_MS);
+}
+
 /**
  * Single row above the stack, 8 cells (6 components + reproduced +
- * published). Values are shown for the exact grid date — whitespace reads
- * "no value", never 0 and never carried forward.
+ * published). Values are shown for the exact grid date; when a component has
+ * no reading on `date` but has a prior observation still within `fresh_days`
+ * (the same window the composite uses), that observation is shown with its
+ * date, plus `"none for <date> yet"` only on the newest grid day. Older
+ * observations are never shown as in use — they read `"no value"`.
  */
 export function Readout({ model, composite, hoverIndex }: ReadoutProps) {
   const n = model.gridDates.length;
   if (n === 0) return null;
   const index = hoverIndex !== null && hoverIndex >= 0 && hoverIndex < n ? hoverIndex : n - 1;
   const date = model.gridDates[index];
+  const isLatest = index === n - 1;
 
-  const cells: Cell[] = model.components.map(({ component, values, raws, contributions }) => ({
-    id: component.id,
-    label: component.label,
-    lines:
-      values[index] === null
-        ? ["no value"]
-        : [
-            formatRegimeValue(values[index], component.unit),
-            `level ${formatRegimeRaw(raws[index], component.unit)}`,
-            `contribution ${formatContribution(contributions[index])}`,
-          ],
-  }));
+  const cells: Cell[] = model.components.map(({ component, values, raws, contributions }) => {
+    if (values[index] !== null) {
+      return {
+        id: component.id,
+        label: component.label,
+        lines: [
+          formatRegimeValue(values[index], component.unit),
+          `level ${formatRegimeRaw(raws[index], component.unit)}`,
+          `contribution ${formatContribution(contributions[index])}`,
+        ],
+      };
+    }
+    const freshDays = component.fresh_days ?? 0;
+    let prior = -1;
+    if (freshDays > 0) {
+      for (let k = index - 1; k >= 0; k -= 1) {
+        if (values[k] !== null) {
+          const gap = daysBetween(model.gridDates[k], date);
+          if (gap > 0 && gap <= freshDays) prior = k;
+          break;
+        }
+      }
+    }
+    if (prior >= 0) {
+      const priorDate = model.gridDates[prior];
+      return {
+        id: component.id,
+        label: component.label,
+        lines: [
+          formatRegimeValue(values[prior], component.unit),
+          `level ${formatRegimeRaw(raws[prior], component.unit)}`,
+          `contribution ${formatContribution(contributions[prior])}`,
+          `from ${priorDate}`,
+          ...(isLatest ? [`none for ${date} yet`] : []),
+        ],
+      };
+    }
+    return { id: component.id, label: component.label, lines: ["no value"] };
+  });
 
   const reproduced = model.reproduced.values[index];
   cells.push({

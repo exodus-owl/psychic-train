@@ -128,6 +128,7 @@ def _component(c: ComponentSeries, start, end) -> RegimeComponent:
         last_date=last_d,
         last_fetched_utc=fetched_utc,
         max_gap_days=spec.max_gap_days,
+        fresh_days=spec.fresh_days,
         points=points,
         chart_health=chart_health_for_status(
             status,

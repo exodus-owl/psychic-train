@@ -42,4 +42,25 @@ test.describe("/system live operations view", () => {
     expect(text).not.toMatch(BANNED_STANCE);
     expect(errors).toEqual([]);
   });
+
+  test("datasets table fits within a 1440 px viewport without horizontal clipping (SYS-01)", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/system");
+    const region = page.getByRole("region", { name: "Registered datasets" });
+    await expect(region).toBeVisible();
+    const fit = await region.evaluate((el) => {
+      const table = el.querySelector("table")!;
+      const lastTh = table.querySelector("thead th:last-child")!;
+      const box = el.getBoundingClientRect();
+      const thBox = lastTh.getBoundingClientRect();
+      return {
+        scrollWidth: table.scrollWidth,
+        clientWidth: el.clientWidth,
+        thRight: thBox.right,
+        boxRight: box.right,
+      };
+    });
+    expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth + 1);
+    expect(fit.thRight).toBeLessThanOrEqual(fit.boxRight + 1);
+  });
 });
