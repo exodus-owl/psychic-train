@@ -229,7 +229,7 @@ SECOND = "ohlcv:hyperliquid-perp:ETH:1h:close"
 def question(op: str) -> tuple[list[str], list[Step]]:
     spec = TRANSFORMS[op]
     ids = [f"{GROUP}:{k}" for k in ("open", "high", "low", "close")] if spec.input_kind == "ohlc" else [f"{GROUP}:close"]
-    more = {r: SECOND for r in spec.input_roles[1:]}
+    more = {r: f"{GROUP}:high" if r == "high" else SECOND for r in spec.input_roles[1:]}
     return [*ids, *more.values()], [Step(op, PARAMS[op], more)]
 
 
@@ -241,7 +241,7 @@ def rebuilt(rows: pd.DataFrame, op: str, policy: str, t0: pd.Timestamp):
     t = wide.index.as_unit("ms").asi8
     bars = len(ids) >= 4
     frame = to_grid(t, {s.rsplit(":", 1)[1]: wide[s] for s in ids} if bars else {"value": wide[ids[0]]}, 3_600_000)
-    return run_chain(frame, chain, {SECOND: to_grid(t, {"value": wide[SECOND]}, 3_600_000)} if SECOND in ids else {})
+    return run_chain(frame, chain, {s: to_grid(t, {"value": wide[s]}, 3_600_000) for s in chain[0].inputs.values()})
 
 
 def test_no_calculation_sees_the_future(tmp_path):

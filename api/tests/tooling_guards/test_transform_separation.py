@@ -27,6 +27,9 @@ RULES = {
 OPERATIONS = {
     "robust_z", "pct_rank", "fisher_corr", "kalman_beta", "page_hinkley", "adwin", "cusum", "vol_parkinson",
     "vol_garman_klass", "vol_yang_zhang", "drawdown",
+    # Step 2 PR 2 (MF-3): price returns and comparisons between instruments; none of them holds a position
+    "simple_return", "log_return", "px_to_high", "rolling_std_logret", "rolling_sum", "rolling_mean", "rolling_max",
+    "daily_notional", "xs_rank_within", "xs_floor_pct", "xs_zscore_winsor", "xs_pct_rank", "xs_quantile_bin",
 }
 
 
@@ -82,6 +85,9 @@ def test_no_strategy_returns(monkeypatch):
 
 
 def test_only_a_feature_may_feed_a_calculation(monkeypatch):
+    for op in ("daily_notional", "xs_pct_rank"):
+        with pytest.raises(NonFeatureTransformError):
+            pipeline.feature_pipeline([pipeline.Step(op)])
     for op_class in ("study", "diagnostic"):
         monkeypatch.setitem(registry.TRANSFORMS, "planted", TransformSpec(
             "planted", 1, Params, lambda *_: TransformResult({}), ("v",), min_periods=lambda p: 1, warmup_points=lambda p: 0,

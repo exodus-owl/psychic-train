@@ -22,8 +22,9 @@ FEATURES = sorted(op for op, s in TRANSFORMS.items() if s.op_class == "feature")
 
 def answer(op: str, line: Frame, other: Frame, bars: Frame) -> TransformResult:
     spec = TRANSFORMS[op]
-    step = Step(op, PARAMS[op], {r: "other" for r in spec.input_roles[1:]})
-    return run_chain(bars if spec.input_kind == "ohlc" else line, [step], {"other": other})
+    step = Step(op, PARAMS[op], {r: r for r in spec.input_roles[1:]})
+    high = Frame(bars.t_ms, bars.step_ms, {"value": bars.fields["high"]})
+    return run_chain(bars if spec.input_kind == "ohlc" else line, [step], {"x": other, "high": high})
 
 
 def cut(f: Frame, n: int) -> Frame:
@@ -72,7 +73,8 @@ def test_empty_input_gives_empty_output_and_nothing_comes_too_early(op):
         if spec.input_kind == "ohlc":
             valid = ~np.isnan(np.stack(list(bars.fields.values()))).any(axis=0)
         else:
-            valid = ~np.isnan(line.value) & (~np.isnan(other.value) if len(spec.input_roles) > 1 else True)
+            second = bars.fields["high"] if "high" in spec.input_roles else other.value
+            valid = ~np.isnan(line.value) & (~np.isnan(second) if len(spec.input_roles) > 1 else True)
         for name, v in got.fields.items():
             shown = ~np.isnan(v)
             assert not (shown & ~valid).any(), name

@@ -195,6 +195,21 @@ Branch `claude/step2-pr1-calculations`. The lock changes exactly as in F1: `pola
 | B6 | `cusum` starts again after an alarm | `s_pos` and `s_neg` show the value that raised the alarm, the next bar starts from 0 |
 | B7 | `drawdown` from the series start needs the whole series | `warmup_points` says 500,000, its limit; PR 4 reads from the first row |
 
+## Found while building PR 2 (builder, 28-12-26)
+
+Branch `claude/step2-pr2-cross-section`. No new package. `panel_pipeline` is in `transforms/panel.py`.
+
+| # | Point | What the code does |
+|---|---|---|
+| B8 | A daily row stands at the start of its day, like every daily bar, but holds bars of later that day. Read by its own time it would look into the future | On the 4-hour grid a day is used from its 20:00 bar on, the one that completes it, and for 24 hours at most. The panel canary runs on that grid |
+| B9 | MF spec 5.2 says a return is empty when an end is missing; 5.0 says when any bar in between is | 5.0, the stricter one |
+| B10 | `xs_floor_pct` does not say whether it gives the floor or the floored value | Both: `floored` (used by the score) and `level`. The lowest floor, 1e-4, is a setting |
+| B11 | `floor(5 * share)` in decimals can put a name on the edge one fifth too low | Counted in whole numbers |
+| B12 | Equal values in a universe give a z-score made of rounding noise | They get 0 |
+| B13 | The order of stages is a rule | It is the shape of the call: `derive`, `features`, `size`, `cross`. A step in the wrong place is refused before data is read |
+| B14 | U1 to U6 (who is eligible) need the listing data | They come in as a table of yes and no; Step 5 builds them (MF-4) |
+| B15 | "At least 10 names" (5.5) | A rule of the decision, not of the rank; Step 5 |
+
 ## Repairs r1 (builder, 27-12-26)
 
 Plan check r1 by agy on `00f4de6d`: CONDITIONAL, four findings (`step-2-plan-review-r1_27-12-26.md`). Each was checked against the code and the spec; all four are right and taken over.

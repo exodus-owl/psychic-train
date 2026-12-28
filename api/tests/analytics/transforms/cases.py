@@ -10,6 +10,8 @@ PARAMS = {
     "robust_z": {"w": 24}, "pct_rank": {"w": 60, "m": 20}, "fisher_corr": {"w": 24}, "kalman_beta": {"n0": 20, "g": 3},
     "page_hinkley": {"min_instances": 10, "threshold": 3.0}, "adwin": {"clock": 4}, "cusum": {"h": 2.0},
     "vol_parkinson": {"w": 3}, "vol_garman_klass": {"w": 3}, "vol_yang_zhang": {"w": 3}, "drawdown": {},
+    "simple_return": {"L": 7, "s": 1}, "log_return": {"L": 3}, "px_to_high": {"w": 28}, "rolling_std_logret": {"w": 24},
+    "rolling_sum": {"w": 5}, "rolling_mean": {"w": 30, "f": 0.8}, "rolling_max": {"w": 24, "f": 0.9},
 }
 
 

@@ -1,13 +1,11 @@
 """Distance from the median of the window in robust standard deviations."""
 from __future__ import annotations
 
-import math
-
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from pydantic import Field
 
-from api.analytics.transforms.base import EPS, Params, TransformResult, TransformSpec
+from api.analytics.transforms.base import EPS, Params, TransformResult, TransformSpec, share_of
 
 MAD, IQR, STD = 0.0, 1.0, 2.0                            # `scale_source`
 SHARED = 32                                              # windows cut from one sorted run
@@ -19,7 +17,7 @@ class RobustZ(Params):
 
     @property
     def need(self) -> int:
-        return max(2, math.ceil(round(self.f * self.w, 9)))
+        return max(2, share_of(self.f, self.w))
 
 
 def _sorted_windows(x: np.ndarray, w: int):

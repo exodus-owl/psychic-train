@@ -4,6 +4,7 @@ Inside this package an empty value is NaN. Every array has one position per grid
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Self
@@ -165,12 +166,17 @@ class TransformSpec:
     min_periods: Callable[[Any], int]                    # valid inputs before the first value
     warmup_points: Callable[[Any], int]                  # positions read before the first one shown
     input_roles: tuple[str, ...] = ("x",)
-    input_kind: Literal["line", "ohlc"] = "line"
+    input_kind: Literal["line", "ohlc", "bars", "panel"] = "line"     # bars: close and volume; panel: all instruments at once
     output_kind: Literal["line", "markers", "lag_profile", "matrix", "fan", "segments"] = "line"
-    op_class: Literal["feature", "study", "diagnostic"] = "feature"
+    op_class: Literal["feature", "derive", "xs_feature", "study", "diagnostic"] = "feature"
     causal: bool | Literal["per_trigger"] = True
     cost_class: Literal["inline", "worker"] = "inline"
     badge: str | None = None
+
+
+def share_of(f: float, w: int) -> int:
+    """How many of `w` values a window needs when the share `f` must exist."""
+    return math.ceil(round(f * w, 9))
 
 
 def days_of_bars(days: int, step: int | None) -> int:
