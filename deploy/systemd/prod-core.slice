@@ -1,0 +1,7 @@
+[Unit]
+Description=my_site: the site and its collectors
+
+[Slice]
+CPUWeight=500
+IOWeight=500
+MemoryLow=2G

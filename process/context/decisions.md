@@ -65,7 +65,7 @@ Abbreviations for sources: **RECOVERY** = `process/general-plans/completed/maste
 
 D-32 and D-33 were each given out twice. Next to D-2, "D-32" means the BTC markers (1) and "D-33" the Perp exception (2); in collector and proxy documents they mean the other one.
 
-**Approved, not in this file yet:** D-40 to D-47, D-49 and D-52 (owner, 14-12-26 to 23-12-26), for the big upgrade. D-48 and D-50 were added by Step R phase R1; D-51 by Step Q E-1; D-39 by Step 1 PR 1. Each is appended here, word for word, by the first PR of its step. Their text: `governance-d39-d42-draft.md`; which PR records which: `process/context/planning/big-upgrade-map.md`. Until then nothing in the code may rely on them. **The next free number is D-54.**
+**Approved, not in this file yet:** D-40 to D-42, D-44, D-46, D-47, D-49 and D-52 (owner, 14-12-26 to 23-12-26), for the big upgrade. D-48 and D-50 were added by Step R phase R1; D-51 by Step Q E-1; D-39 by Step 1 PR 1; D-43 and D-45 by the server's piece S1. Each is appended here, word for word, by the first PR of its step. Their text: `governance-d39-d42-draft.md`; which PR records which: `process/context/planning/big-upgrade-map.md`. Until then nothing in the code may rely on them. **The next free number is D-55.**
 
 ## Entries
 
@@ -458,3 +458,27 @@ D-32 and D-33 were each given out twice. Next to D-2, "D-32" means the BTC marke
 - **Alternatives not chosen:** section (m) of the Step Q spec, column B.
 - **Status:** **APPROVED 23-12-26 by the owner**, all seven rules (rule 7 was asked on its own, Q-D8). Recorded in `decisions.md` with the first build PR of Step Q, which is
   the early part. Rule 7 is also in Step 11 (b3) and L15.
+
+### D-43 One Linux machine at home is the production host (APPROVED 21-12-26 by the owner; specified in `ops-linux-laptop-server-spec.md` (i1))
+
+- **Decision:** the site and Steps 1 to 11 run on one always-on headless Linux machine at home, Tailscale-only, under the `deploy/systemd/` units; the
+  Windows PC becomes a workstation for development. Live orders on that host run `P3` and `P4*` with same-box isolation and off-host alerting (D-45).
+  No second host for orders, no cloud, no paid hosting; D-1 unchanged.
+- **Amendment (owner, 28-12-26):** the bought machine is a desktop (HP ProDesk 600 G5 SFF, 8 GB, 256 GB), not a laptop, so it has no battery. A battery
+  backup comes before the first real money, and the owner then confirms again that orders run on this machine (spec r3).
+- **When it takes effect:** at the move (spec h8). Until then the PC is the real site, and D-28 and D-37 stay as they are.
+
+### D-45 External dead-man's-switch heartbeat (APPROVED 21-12-26 by the owner; specified in the ops spec section (j))
+
+- **Decision:** the single Linux production laptop (`justowling`) sends an outbound-only
+  heartbeat to an external monitoring service (Healthchecks.io free plan, Q6 approved 14-12-26). The service alerts the owner's phone
+  (Android) through Telegram, ntfy at urgent priority with Do Not Disturb override, and email when the pings stop.
+- **Why:** every other alert path runs on the monitored host or on the Windows PC, so a power cut, hang or uplink loss
+  is silent (incident 10-12-26: PC down 00:47 to 07:28, nobody told). It provides the independent off-host alerting for
+  the single Linux laptop across `P3` and `P4*` (Ops Q1 = B, 14-12-26).
+- **Boundaries:** outbound HTTPS only, no inbound port, no hosting of the site, D-1 and the deploy hard stops unchanged.
+  The ping key is a bearer secret in `/etc/my_site/heartbeat.env` (root, 0600), read by three units only. No exec unit
+  gets a new network path (`Q7` dropped under Ops Q1 = B).
+- **Touches:** ops spec (j), a1, a2, d6, d7, e1, g3, i1 to i5; Step 11 a1, a6 and Hard Exit Gate L14; D-42 item 4 wording.
+- **Supersedes:** `process/general-plans/active/external-heartbeat_10-12-26/` (Windows drafts on `main`).
+- **Amendment (owner, 28-12-26):** "laptop" reads "server"; the unit of the power watch comes with the battery backup in Step 11.

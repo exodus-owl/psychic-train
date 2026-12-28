@@ -1,18 +1,45 @@
 [Unit]
-Description=my_site Research Worker (heavy calculations, no network)
+Description=my_site research worker (heavy calculations, no network, no key)
 After=mysite-api.service
 
 [Service]
 Type=simple
+User=mysite-research
+UMask=0007
+Slice=research-batch.slice
 WorkingDirectory=/opt/my_site
 Environment=SCREENER_DATA_ROOT=/var/lib/my_site
-# Outside-repo 0600 file for optional settings such as SCREENER_RESEARCH_MEMORY; the worker needs no key
+Environment=SCREENER_CACHE_ROOT=/var/lib/my_site/cache
+Environment=SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb
+Environment=SCREENER_RESEARCH_MEMORY=1GB
+Environment=TMPDIR=/var/lib/my_site/lake/tmp/research-worker
+Environment=PYTHONUNBUFFERED=1
+# Optional settings only; the worker needs no key
 EnvironmentFile=-/etc/my_site/research-worker.env
-ExecStart=/usr/local/bin/uv run --project api --frozen python -m api.scripts.research_worker run
+ExecStart=/opt/my_site/api/.venv/bin/python -m api.scripts.research_worker run
+KillSignal=SIGINT
 Nice=10
-MemoryMax=3G
 Restart=on-failure
 RestartSec=15
+MemoryMax=3G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+InaccessiblePaths=-/var/lib/my_site_exec -/var/lib/my_site_exec_paper -/var/lib/my_site_backup
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+SocketBindDeny=any
+# Of the data folder it sees the lake, its own folders and its switch, and nothing else. The switch is read as it was at the
+# start: after a change, restart this unit
+TemporaryFileSystem=/var/lib/my_site:ro
+BindReadOnlyPaths=/var/lib/my_site/lake -/var/lib/my_site/archive -/var/lib/my_site/state/system_toggles.json
+BindPaths=/var/lib/my_site/lake/tmp/research-worker /var/lib/my_site/state/research /var/lib/my_site/research
 
 [Install]
 WantedBy=multi-user.target

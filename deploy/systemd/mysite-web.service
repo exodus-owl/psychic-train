@@ -1,16 +1,38 @@
 [Unit]
-Description=my_site Next.js Web Frontend (Tailscale-only)
+Description=my_site web pages (Tailscale only)
 After=network-online.target tailscaled.service mysite-api.service
-Wants=network-online.target
+Wants=network-online.target tailscaled.service
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/my_site
+User=mysite
+UMask=0027
+Slice=prod-core.slice
+WorkingDirectory=/opt/my_site/web
+# It reads no data of its own and cannot see the folder; the line stays for tools that look for it
 Environment=SCREENER_DATA_ROOT=/var/lib/my_site
+# The real address comes from a drop-in on the server, 10-host.conf; the placeholder can bind nowhere
+Environment=MYSITE_TS_IP=100.x.y.z
+Environment=NEXT_TELEMETRY_DISABLED=1
 EnvironmentFile=-/etc/my_site/web.env
-ExecStart=/usr/local/bin/pnpm --filter web exec next start -H 100.x.y.z -p 3000
+ExecStartPre=/bin/sh /opt/my_site/deploy/linux/wait-tailscale-ip
+TimeoutStartSec=180
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start -H ${MYSITE_TS_IP} -p 3000
 Restart=on-failure
 RestartSec=10
+MemoryHigh=768M
+MemoryMax=1G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+InaccessiblePaths=/var/lib/my_site -/var/lib/my_site_exec -/var/lib/my_site_exec_paper -/var/lib/my_site_backup
+ReadWritePaths=-/opt/my_site/web/.next/cache
 
 [Install]
 WantedBy=multi-user.target
