@@ -4,15 +4,21 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { scaleLinear, scaleLog } from "d3-scale";
 import { fetchBitcoinContext } from "@/lib/api/bitcoin-context";
+import { formatCompactNumber, formatNumber, formatUsd } from "@/lib/format";
 import { ChartStatus } from "@/components/chart/ChartStatus";
 import { useLiveData } from "@/components/screener/LiveProvider";
 import type { BitcoinContextResponse, ComparisonHistory, ComparisonPoint, EvidenceHistoryPoint } from "@/lib/types/bitcoin-context";
 import type { ChartHealth } from "@/lib/types/screener";
 import styles from "./BitcoinContext.module.css";
 
-const number = (value: number | null, digits = 2) => value === null ? "Unavailable" : value.toLocaleString(undefined, { maximumFractionDigits: digits });
+const number = (value: number | null, digits = 2) => formatNumber(value, { maxDecimals: digits, fallback: "Unavailable" });
 const moment = (value: string | null | undefined) => value ? value.replace(/\.\d+(?=Z$)/, "").replace("T", " ").replace("Z", " UTC") : "Not recorded";
-const signed = (value: number | null) => value === null ? "Unavailable" : (value > 0 ? "+" : "") + value.toFixed(3);
+const signed = (value: number | null) => {
+  if (value === null || !Number.isFinite(value)) return "Unavailable";
+  const rounded = Math.round(value * 1000) / 1000;
+  if (rounded === 0) return "0.000";
+  return (value > 0 ? "+" : "") + value.toFixed(3);
+};
 
 const DAY_MS = 86400000;
 const PLOT_WIDTH = 900;
@@ -162,7 +168,7 @@ function History({
             {active && <line x1={plot.x(active.time)} x2={plot.x(active.time)} y1={PLOT_TOP} y2={PLOT_BOTTOM} className={styles.crosshair} />}
             {active && series.filter(item => shown[item.id] && item.value !== null && Number.isFinite(item.value)).map(item => <circle key={item.id} data-series={item.id} cx={plot.x(active.time)} cy={item.y(item.value!)} r="4" className={`${styles.cursor} ${item.className}`} vectorEffect="non-scaling-stroke" />)}
           </svg>
-          <div className={`${styles.axis} ${styles.priceAxis}`} aria-label="BTC price axis in USD">{plot.ticks.length ? plot.ticks.map(tick => <span key={tick.value} style={{ top: `${100 * tick.y / PLOT_HEIGHT}%` }}><data value={tick.value}>{tick.value.toLocaleString(undefined, { notation: "compact", maximumSignificantDigits: 3 })}</data></span>) : <span className={styles.noPrice}>No price</span>}</div>
+          <div className={`${styles.axis} ${styles.priceAxis}`} aria-label="BTC price axis in USD">{plot.ticks.length ? plot.ticks.map(tick => <span key={tick.value} style={{ top: `${100 * tick.y / PLOT_HEIGHT}%` }}><data value={tick.value}>{formatCompactNumber(tick.value, 3)}</data></span>) : <span className={styles.noPrice}>No price</span>}</div>
         </div>
         <div className={styles.dateAxis}><span>{visible[0].data_day}</span><span>{visible.at(-1)?.data_day}</span></div>
       </div>
@@ -173,7 +179,7 @@ function History({
         <dl className={styles.readoutGrid}>
           <div><dt>Primary evidence</dt><dd data-testid="history-primary"><strong>{number(primaryScore, 1)}{primaryScore !== null ? " / 100" : ""}</strong><span>{active.primary?.profile ?? "No retained primary observation"} · {active.primary?.status ?? "unavailable"}</span>{active.primary?.reason && <span>{active.primary.reason}</span>}{!!active.comparison?.primary_missing_factors.length && <span>Missing: {missingLabels(active.comparison.primary_missing_factors)}</span>}</dd></div>
           <div><dt>Core13 · research only</dt><dd data-testid="history-core-13"><strong>{number(coreScore, 1)}{coreScore !== null ? " / 100" : ""}</strong><span>Fixed 13 · 7.71 total weight · {active.comparison?.status ?? "unavailable"}</span>{active.comparison?.reason && <span>{active.comparison.reason}</span>}{!!active.comparison?.missing_factors.length && <span>Missing: {missingLabels(active.comparison.missing_factors)}</span>}</dd></div>
-          <div><dt>BTC price · USD</dt><dd data-testid="history-btc-price"><strong>{activePrice === null ? "Unavailable" : <data value={activePrice}>{activePrice.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: activePrice < 1 ? 6 : 2 })}</data>}</strong><span>Coin Metrics PriceUSD · {nextDay} 00:00 UTC fixing for this data day</span></dd></div>
+          <div><dt>BTC price · USD</dt><dd data-testid="history-btc-price"><strong>{activePrice === null ? "Unavailable" : <data value={activePrice}>{formatUsd(activePrice)}</data>}</strong><span>Coin Metrics PriceUSD · {nextDay} 00:00 UTC fixing for this data day</span></dd></div>
         </dl>
         <p className={styles.note}>Modeled reconstructed score availability: {nextDay} 12:30 UTC, after the BTC fixing above.</p>
       </div>}

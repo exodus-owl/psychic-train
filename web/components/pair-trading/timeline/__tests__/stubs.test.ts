@@ -128,4 +128,10 @@ describe("linear time (TT-15, DF-3)", () => {
     assembleLanes(r, built, LANES, label(r));
     expect(spy).toHaveBeenCalledTimes(20_000);
   });
+
+  it("formats a small positive unlock as '<0.01% of circulating supply' instead of '0.00%' (PT-26)", () => {
+    expect(sizeText({ kind: "unlock", sizePct: 0.004 } as Parameters<typeof sizeText>[0])).toBe(
+      "<0.01% of circulating supply",
+    );
+  });
 });

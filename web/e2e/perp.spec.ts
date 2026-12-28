@@ -114,6 +114,13 @@ test("navigation opens four painted defaults with stored-value provenance", asyn
     if (source.forward_from) await expect(cell).toContainText(source.forward_from);
   }
   await expect(page.locator(`[data-testid="perp-readout"][data-series-key="${key(getFacts().stale)}"]`)).toContainText("stale");
+  // Step Q E-2 PR 3 (PRP-03, PRP-05): funding shows '% per day' and rv10 shows '% per year' (no scientific notation or raw fraction label).
+  const fundingText = await page.getByTestId("perp-pane-funding").textContent();
+  expect(fundingText).toContain("% per day");
+  expect(fundingText).not.toMatch(/e-\d+/i);
+  const rv10Text = await page.getByTestId("perp-pane-rv10").textContent();
+  expect(rv10Text).toContain("% per year");
+  expect(rv10Text).not.toContain("annualized fraction");
 });
 
 test("presets, shared cursor, wheel and drag keep all panes on the same bounded window", async ({ page }) => {

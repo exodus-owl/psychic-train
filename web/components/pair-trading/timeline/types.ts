@@ -1,6 +1,7 @@
 // Display model of the Timeline swim lanes: the drawn event (`TimetableEvent`, Timetable v2), its lanes and sub-rows
 // per coin, and the plain-text wording of kinds, dates, date basis and sizes. Wording only; every figure comes from
 // the server. The Phase 07 `buildLanes` stays for the Pair page's compact view, which still reads v1 rows.
+import { formatUnlockPct } from "@/lib/format";
 import { formatWhen } from "@/lib/pair-trading/format-value-state";
 import {
   BASIS_BIT, LANE_KINDS, STUB_FLAG, type DatePrecision, type EventKind, type KindCoverage, type LaneHealth, type LaneId,
@@ -143,7 +144,7 @@ export function dateText(ev: TimetableEvent): string {
 
 export function sizeText(ev: TimetableEvent): string | null {
   if (ev.kind !== "unlock") return null;
-  return ev.sizePct === null ? "size unavailable" : `${ev.sizePct.toFixed(2)}% of circulating supply`;
+  return ev.sizePct === null ? "size unavailable" : `${formatUnlockPct(ev.sizePct)} of circulating supply`;
 }
 
 export const isRevised = (ev: TimetableEvent) => (ev.flags & STUB_FLAG.revised) !== 0;

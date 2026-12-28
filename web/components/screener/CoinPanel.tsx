@@ -7,6 +7,7 @@ import { useVariant } from "@/components/screener/VariantProvider";
 import { formatDateTimeZone } from "@/lib/brussels-time";
 import { dateOnlyChipTitle } from "@/lib/equities-freshness";
 import type { ChartRange } from "@/lib/island-loader";
+import { formatSignedPercent } from "@/lib/format";
 import { formatUnavailableReason } from "@/lib/format-unavailable-reason";
 import { formatRsi, rsiTitle } from "@/lib/rsi-format";
 import { type CoinPanel as CoinPanelData, type GainChip, type Timeframe } from "@/lib/types/screener";
@@ -28,9 +29,7 @@ export interface CoinPanelProps {
 }
 
 function formatPercent(value: number | null): string {
-  if (value === null) return "N/A"; // never a 0% standing in for missing data (AC-20)
-  const sign = value > 0 ? "+" : "";
-  return `${sign}${value.toFixed(1)}%`;
+  return formatSignedPercent(value, 1, "N/A"); // never a 0% standing in for missing data (AC-20) or -0.0% (SCR-02)
 }
 
 function chipTitle(tf: Timeframe, chip: GainChip | undefined, dateOnly: boolean): string | undefined {

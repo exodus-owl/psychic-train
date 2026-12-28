@@ -3,7 +3,7 @@
   import { Chart, Canvas, Svg, Axis, Spline, Points } from "layerchart";
   import { scaleUtc, scaleLinear } from "d3-scale";
   import { toLineSegments, clipSegmentToWindow } from "../lib/chart-segments";
-  import { perpGapDates } from "../lib/perp-chart";
+  import { formatPerpAxisTick, perpGapDates } from "../lib/perp-chart";
   import {
     isZoomed, pinchFactor, wheelFactor, isDoubleTap,
     shouldHandleWheel, touchActionFor,
@@ -22,14 +22,19 @@
     top: 8, bottom: 28,
   });
   const axisText = { fontSize: 12, fontWeight: 400 };
-  const compactAxis = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 2 });
-  const compactWideAxis = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 4 });
-  function axisValue(value) {
-    const narrow = width > 0 && width < 480;
-    if (value !== 0 && Math.abs(value) < 0.001) {
-      return value.toExponential(narrow ? 1 : 3).replace("e+", "e");
-    }
-    return (narrow ? compactAxis : compactWideAxis).format(value);
+  function tickStep(domain) {
+    if (!domain) return 0;
+    const ticks = scaleLinear().domain(domain).ticks(4);
+    return ticks.length >= 2 ? Math.abs(ticks[1] - ticks[0]) : 0;
+  }
+  const yStep = $derived(tickStep(yDomain));
+  const overlayStep = $derived(tickStep(overlayDomain));
+  const overlayId = $derived(overlay?.key?.split(":")[1] ?? "");
+  function leftAxisValue(value) {
+    return formatPerpAxisTick(value, id, width > 0 && width < 480, yStep);
+  }
+  function rightAxisValue(value) {
+    return formatPerpAxisTick(value, overlayId, width > 0 && width < 480, overlayStep);
   }
   const DAY_MS = 86_400_000;
   let plot = $state(null);
@@ -211,7 +216,7 @@
           {/each}
         </Canvas>
         <Svg>
-          <Axis placement="left" grid rule ticks={4} format={axisValue} tickLabelProps={axisText} />
+          <Axis placement="left" grid rule ticks={4} format={leftAxisValue} tickLabelProps={axisText} />
           {#if showXAxis}<g data-testid="perp-date-axis"><Axis placement="bottom" rule ticks={xTicks} format={utcDate} tickLabelProps={axisText} tickOcclusion /></g>{/if}
         </Svg>
       </Chart>
@@ -230,7 +235,7 @@
           {/each}
         </Canvas>
         <Svg>
-          <Axis placement="right" rule ticks={4} format={axisValue} tickLabelProps={axisText} />
+          <Axis placement="right" rule ticks={4} format={rightAxisValue} tickLabelProps={axisText} />
           {#if showXAxis && !yDomain}<g data-testid="perp-date-axis"><Axis placement="bottom" rule ticks={xTicks} format={utcDate} tickLabelProps={axisText} tickOcclusion /></g>{/if}
         </Svg>
       </Chart>

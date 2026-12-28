@@ -69,6 +69,11 @@ test("the board renders one panel per watchlist symbol, from a real request", as
   // No error path was taken — if the client, CORS or the shape were broken,
   // this is where it would surface instead of an empty grid.
   await expect(page.getByTestId("board-error")).toHaveCount(0);
+  // Step Q E-2 PR 3 (SCR-02): no gain readout ever renders '-0.0%'.
+  const gainTexts = await page.getByTestId("gain-readout-row").allTextContents();
+  for (const text of gainTexts) {
+    expect(text).not.toContain("-0.0%");
+  }
 });
 
 // ---------------------------------------------------------------------------

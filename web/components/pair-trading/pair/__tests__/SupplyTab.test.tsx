@@ -51,4 +51,27 @@ describe("Supply tab", () => {
     expect(status.textContent).toContain(label);
     expect(forbiddenIn(container)).toEqual([]);
   });
+
+  it("renders '<0.01% of circulating supply' for a small positive unlock instead of '0.00%' (PT-26)", () => {
+    const withTinyUnlock = {
+      ...DATA,
+      legs: [
+        {
+          ...leg("long", []),
+          unlocks: {
+            items: [{
+              id: "u1", date: "2026-12-20", end: null, date_precision: "day", tokens: "100",
+              pct_circulating: { value: 0.004, state: "ok", reason: null }, recipient_label: null,
+            }],
+            state: "ok", reason: null, sources: [],
+          },
+        },
+        leg("short", []),
+      ],
+    } as unknown as EvidenceResponse;
+    render(<SupplyTab data={withTinyUnlock} />);
+    const text = screen.getByTestId("pt-ev-supply-long-unlocks").textContent ?? "";
+    expect(text).toContain("<0.01% of circulating supply");
+    expect(text).not.toContain("0.00%");
+  });
 });

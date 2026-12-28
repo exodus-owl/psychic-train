@@ -227,4 +227,14 @@ describe("SupplyBlock", () => {
     expect(await screen.findByTestId("pt-evidence-block")).toBeTruthy();
     expect(asked).toEqual(["QZX"]);
   });
+
+  it("keeps 3-decimal precision for 0.004% unlocks and renders '<0.001%' instead of '0.000%' for tiny positive unlocks (PT-26)", async () => {
+    const u = unlocks();
+    u.events[0].pct_circulating = { ...u.events[0].pct_circulating, value: 0.004, state: "ok" };
+    u.events[0].pct_max_supply = { ...u.events[0].pct_max_supply, value: 0.0004, state: "ok" };
+    await show(u);
+    expect(screen.getByTestId("pt-supply-m-q:team-pct_circulating").textContent).toContain("0.004%");
+    expect(screen.getByTestId("pt-supply-m-q:team-pct_max_supply").textContent).toContain("<0.001%");
+    expect(screen.getByTestId("pt-supply-m-q:team-pct_max_supply").textContent).not.toContain("0.000%");
+  });
 });

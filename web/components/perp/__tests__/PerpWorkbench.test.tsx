@@ -39,4 +39,24 @@ describe("Perp failure isolation and response races",()=>{
   fireEvent.click(retryBtn);
   await waitFor(()=>expect(screen.getByTestId("perp-readout")).toHaveAttribute("data-value","789"));
  });
+ it("formats funding as '% per day' and rv10 as '% per year' instead of raw fractions (PRP-03, PRP-05)",async()=>{
+  vi.mocked(api.fetchPerpModels).mockResolvedValue(models);vi.mocked(api.fetchPerpHistory).mockResolvedValue([]);vi.mocked(api.fetchPerpHandover).mockResolvedValue({status:"no confirmed perp reading",entries:[]});
+  const base=response("BTC",100000);
+  vi.mocked(api.fetchPerpSeries).mockResolvedValue({
+   ...base,
+   series:[
+    ...base.series,
+    {id:"funding",venue:"Binance",label:"Funding",unit:"daily sum of funding payments",derived:false,display_only:false,status:"ok",reason:null,source:"cache",as_of_utc:null,last_closed_date:"2026-11-19",staleness_limit_days:2,backfill_from:null,forward_from:null,points:[{date:"2026-11-19",value:0.0004,missing:false,reason:null,gap_before:false,as_of_utc:null,origin:"cache",source:"cache",derived:false}]},
+    {id:"rv10",venue:"CCXT",label:"10d realised vol",unit:"annualized fraction",derived:true,display_only:false,status:"ok",reason:null,source:"cache",as_of_utc:null,last_closed_date:"2026-11-19",staleness_limit_days:2,backfill_from:null,forward_from:null,points:[{date:"2026-11-19",value:0.4646994,missing:false,reason:null,gap_before:false,as_of_utc:null,origin:"cache",source:"cache",derived:true}]},
+   ],
+  });
+  render(<PerpWorkbench/>);
+  const readouts=await screen.findAllByTestId("perp-readout");
+  const funding=readouts.find(el=>el.getAttribute("data-series-key")==="Binance:funding");
+  const rv10=readouts.find(el=>el.getAttribute("data-series-key")==="CCXT:rv10");
+  expect(funding?.textContent).toContain("0.040 % per day");
+  expect(funding?.textContent).not.toContain("4.000e-4");
+  expect(rv10?.textContent).toContain("46.5 % per year");
+  expect(rv10?.textContent).not.toContain("annualized fraction");
+ });
 });

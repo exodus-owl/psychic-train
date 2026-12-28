@@ -157,4 +157,21 @@ test.describe("/pair-trading coin drawer: unlocks and supply", () => {
     expect(FORBIDDEN_WORDS.filter((w) => text.includes(w))).toEqual([]);
     expect(text).not.toMatch(/short interest|supply shock|available supply/);
   });
+
+  test("small positive unlocks never display as '0.00%' or '0.000%' (PT-26)", async ({ page }) => {
+    await page.route("**/api/pair-trading/supply/unlocks*", async (route) => {
+      const resp = await route.fetch();
+      const body = await resp.json();
+      if (Array.isArray(body.events) && body.events.length > 0) {
+        body.events[0].pct_circulating = { value: 0.004, state: "ok", reason: null };
+        body.events[0].pct_max_supply = { value: 0.0004, state: "ok", reason: null };
+      }
+      await route.fulfill({ response: resp, json: body });
+    });
+    await openDrawer(page, facts().fil.symbol);
+    const supplyText = await page.getByTestId("pt-supply-unlocks").textContent();
+    expect(supplyText).toContain("0.004%");
+    expect(supplyText).toContain("<0.001%");
+    expect(supplyText).not.toContain("0.000%");
+  });
 });

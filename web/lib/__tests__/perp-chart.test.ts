@@ -1,5 +1,6 @@
+import { scaleLinear } from "d3-scale";
 import { describe, expect, it } from "vitest";
-import { formatPerpValue, perpGapDates, perpPresetWindow } from "@/lib/perp-chart";
+import { formatPerpAxisTick, formatPerpValue, perpGapDates, perpPresetWindow } from "@/lib/perp-chart";
 import type { PerpPaneLine } from "@/lib/island-loader";
 
 function line(missing: boolean[]): PerpPaneLine {
@@ -36,5 +37,22 @@ describe("Perp missing values and gap dates", () => {
     expect(formatPerpValue(null)).toBe("no data");
     expect(Number(formatPerpValue(0))).toBe(0);
     expect(Number(formatPerpValue(0.00001234))).toBe(0.00001234);
+  });
+
+  it("produces strictly distinct y-axis labels on tight 3-day zoomed windows for funding and rv10, wide and narrow", () => {
+    const cases: Array<{ id: string; domain: [number, number] }> = [
+      { id: "funding", domain: [0.00011, 0.00028] },
+      { id: "funding", domain: [-0.00004, 0.00003] },
+      { id: "rv10", domain: [0.571, 0.583] },
+      { id: "rv10", domain: [0.462, 0.468] },
+    ];
+    for (const { id, domain } of cases) {
+      const ticks = scaleLinear().domain(domain).ticks(4);
+      const step = ticks.length >= 2 ? Math.abs(ticks[1] - ticks[0]) : 0;
+      for (const narrow of [false, true]) {
+        const labels = ticks.map(t => formatPerpAxisTick(t, id, narrow, step));
+        expect(new Set(labels).size, `${id} narrow=${narrow} ${labels.join(", ")}`).toBe(labels.length);
+      }
+    }
   });
 });

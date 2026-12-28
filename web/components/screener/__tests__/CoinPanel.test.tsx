@@ -92,3 +92,19 @@ it.each([1, 14, 30, 59])("keeps %i real short price bars drawable while preservi
   expect(screen.getByTestId("rsi-value-SHORT")).toHaveTextContent("N/A");
   expect(data.chart.sma).toEqual([]);
 });
+
+it("never renders '-0.0%' when a gain rounds to zero (SCR-02, EQ-01)", () => {
+  const data = panel("FLAT", VALUE);
+  data.percent_change_by_timeframe = { "15m": -0.0001, "1h": 0, "4h": 1.24, "1d": -1.26, "1w": null };
+  data.gain_by_timeframe = {
+    "15m": { pct: -0.0001, open_ts: null, is_partial: false, stale: false, reason: null },
+    "1h": { pct: 0, open_ts: null, is_partial: false, stale: false, reason: null },
+    "4h": { pct: 1.24, open_ts: null, is_partial: false, stale: false, reason: null },
+    "1d": { pct: -1.26, open_ts: null, is_partial: false, stale: false, reason: null },
+    "1w": { pct: null, open_ts: null, is_partial: false, stale: false, reason: "insufficient-history" },
+  };
+  render(<CoinPanel panel={data} timeframe="1h" />);
+  const row = screen.getByTestId("gain-readout-row");
+  expect(row.textContent).not.toContain("-0.0");
+  expect(row.textContent).toContain("0.0%");
+});
