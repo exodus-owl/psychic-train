@@ -51,7 +51,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 | Component | From | History that can be tested honestly |
 |---|---|---|
 | Price strength against the other coins | Momentum spec, its own measures | Years (Binance 2020 on, Hyperliquid 2023 on) |
-| Attention and mindshare, and their change | Narrative | **Short:** the Discovery score per coin is frozen every day since 17 October 2026 (two days missing, 29 of 70 days possibly written days late); the coins followed on a day since 15 December. Mindshare is not frozen yet. Older counts were fetched later, so they do not show what was known on that day |
+| Attention and mindshare, and their change | Narrative | **Short:** the Discovery score per coin is frozen every day since 17 October 2026 (two days missing; git shows for the days checked that they were written the day after); the coins followed on a day since 15 December. Mindshare is not frozen yet. Older counts were fetched later, so they do not show what was known on that day |
 | Screener: distance to highs and averages, RSI, unusual volume, spread and depth | Screener | Years for price and volume, months for the rest |
 | What holding costs, and crowding: funding, open interest | Perp | Years for funding, short for open interest |
 | Known events: unlocks | Pair Trading timetable | Short |
