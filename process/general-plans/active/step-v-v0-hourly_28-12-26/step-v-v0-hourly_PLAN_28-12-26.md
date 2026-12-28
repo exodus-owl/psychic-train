@@ -44,10 +44,10 @@ Out: V-1 (any reading or lane), any test on prices or returns, order-book depth,
 
 | # | Decision | Why |
 |---|---|---|
-| P1 | A new adapter `api/data/binance_hourly_adapter.py`. It uses `Client`, `bars` and `_agree` of `binance_usdm_xv_adapter.py`; what both need gets a parameter there (interval of `klines`, step of `bars`), nothing is copied | One Binance client, one request ledger |
+| P1 | A new adapter `api/data/binance_hourly_adapter.py`. It uses `Client`, `bars` and `_agree` of `binance_usdm_xv_adapter.py`; what both need gets a parameter there (interval of `klines`, step of `bars`), nothing is copied. `volume_quote`, which `bars` also gives, is not stored: the six fields of the spec | One Binance client, one request ledger |
 | P2 | **Open interest of an hour** `[H, H+1)` is the newest valid value at or before `H+1`, at most 15 minutes old, with `event_ts_utc = H`. Else no row | Spec rule 4. A bar and its open interest then describe the same end |
 | P3 | **The last hour of a daily file needs the first moment of the next file** (00:00). Files are read in order and the last hour waits for the next file. It never falls back to 23:55 while the next file exists | Otherwise every day would hold one value that is five minutes off, and the overlap check would not see it |
-| P4 | Overlap: bars and premium at least 20 days (one monthly file against `fapi`); open interest the 25 newest days of files against `openInterestHist`. Prices, premium and open interest within 0.1 %, volumes within 1 %. A difference stops the coin's kind of data (`venue-mismatch`) and stores nothing of it | Spec rule 3. **Differs for volumes:** MF-1b found real differences up to 0.2 % |
+| P4 | Overlap: bars and premium at least 20 days (one monthly file against `fapi`); open interest the 25 newest days of files against `openInterestHist`. Prices and open interest within 0.1 %, volumes within 1 %. **Premium index: within 0.1 % or 0.000001, whichever is larger,** because it often stands near zero, where a share of nothing is nothing. A difference stops the coin's kind of data (`venue-mismatch`) and stores nothing of it | Spec rule 3. **Differs for volumes:** MF-1b found real differences up to 0.2 % |
 | P5 | The unit of work is one kind for one coin and one month. Progress in `lake/binance_hourly.json`, written after the commit; a run stops after 300 s and is due again 5 minutes later. The overlap check comes **before** the first commit of a kind | A killed run repeats one month and adds nothing twice |
 | P6 | Forward every 4 hours at :05: everything after the newest stored hour, and the last 3 stored hours again | F9, and late corrections |
 | P7 | An hour without a trade is no bar (as MF-1b). Premium has no volume: every hour given is stored | Same rule in both datasets |
@@ -74,7 +74,7 @@ PR 1
 PR 2
 4. `klines(interval)` and `bars(step)` in the MF adapter; its own tests stay unchanged and green.
 5. Reader of `metrics`: sort, equal repeats, two values, zero, damaged file (MD5), wrong symbol, a missing day.
-6. Hour rule P2 and P3; tests: a file whose newest moment stands first; the hour over midnight; a gap of 20 minutes.
+6. Hour rule P2 and P3; tests: a file whose newest moment stands first; a premium index of 0.000001 against 0.000002 agrees and 0.0004 against 0.0005 does not; the hour over midnight; a gap of 20 minutes.
 7. Overlap P4 per kind; a coin that fails does not stop the others.
 8. Progress, stop and go on, 429 and 418, supervisor stop, low memory.
 9. Forward run P6, with the newest hour still missing, and after three days off.
@@ -88,7 +88,7 @@ PR 2
 |---|---|
 | V-G8: 20 days of overlap within 0.1 %, checksums, coins, a missing day stays empty, named classes | Steps 5, 6, 7 and a test that plants a swapped column, a filled gap and dollars instead of coins: each must fail |
 | Nothing is known too early | The canary of Step 1 over the new ids; a test that asks "as of" one minute before the end of an hour |
-| At most 300 MB for a lake job | Step 12 |
+| At most 300 MB for a lake job. **The spec says 150 MB; that cannot hold:** writing to the lake alone peaked at 293 MB in Step 1 (its plan, F6 and P9), and the limit for every lake job was set at 300 there | Step 12 |
 | Tests make no live call | The transport is a fake; the suite's network guard stays on |
 | Off until the owner's yes | Registry test |
 
@@ -105,4 +105,7 @@ PR 2
 
 ## Validate contract
 
-Gate: pending (independent check by agy)
+Round 1 by agy (28-12-26, `step-v-v0-plan-check-r1_28-12-26.md`): CONDITIONAL, three findings. Taken over: 1 (premium near zero, P4, with a limit ten times
+tighter than proposed, because files and live answers were equal in 500 of 500 rows), 2 (reason for 300 MB written down), 3 (`volume_quote` left out, P1).
+
+Gate: pending (round 2 by agy)
