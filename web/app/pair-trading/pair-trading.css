@@ -2883,9 +2883,9 @@
   min-height: 32px;
 }
 .pt-plot-stage--screen {
-  min-height: 432px;
-  height: 432px;
-  overflow: hidden;
+  min-height: 440px;
+  height: 440px;
+  overflow-y: auto;
 }
 .pt-plot-stage--cm {
   min-height: 360px;
@@ -2978,8 +2978,8 @@
 }
 @media (max-width: 639px) {
   .pt-plot-stage--screen {
-    min-height: 458px;
-    height: 458px;
+    min-height: 560px;
+    height: 560px;
   }
   .pt-chart-head {
     min-height: 52px;
