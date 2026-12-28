@@ -39,13 +39,24 @@ D-34 says: no invented default model. So nothing is installed. The editor gets a
 | Lane | Question | Input | Positive above | Negative below | Source of the numbers |
 |---|---|---|---|---|---|
 | Cycle | Season, slowest | BTC month close against its 12-month mean | +5 % | -5 % | Mean over a year, wide margin |
-| HTF | Season | BTC day close against its 200-day average | +2 % | -2 % | Research 28-12-26: the best documented slow rule; 2 % stops half of the false changes |
+| HTF | Season | BTC day close against its 200-day average | +2 % | -2 % | Research 28-12-26: the best documented slow rule; with 2 % margin it turns around 3.7 instead of 7.4 times a year (measured, below) |
 | MTF | Weeks | BTC week close against its 12-week mean | +3 % | -3 % | `ref-1`, M |
 | LTF | Days | BTC day close against its 12-day mean | +1.5 % | -1.5 % | `ref-1`, S |
 | Fast | Hours | BTC 24-hour move in units of its own volatility | +0.5 | -0.5 | `ref-1`, P, without taker flow |
 
 One input per lane, weight 1, boundary 1, Cycle influence 0. **Price only.** Taker flow, funding, open interest, liquidity and credit spread are shown as watched inputs; each may join only through the rule of the amendments (alone, one at a time, better than without, counted as an attempt).
-Expected and said beforehand: Cycle and HTF mostly say the same, both are late (tops 11 to 84 days, lows 53 to 108 days at the 200-day average), and the fast lane changes often. That is what the evidence allows; no input was found that is early.
+How often each lane would have changed (BTC closes of Binance, August 2017 to 27 December 2026; **only how often, no return was looked at**):
+
+| Lane | Up / middle / down | Changes a year | From up to down or back, a year |
+|---|---|---|---|
+| Cycle, ±5 % | 59 / 9 / 32 % | 2.3 | 1.0 |
+| HTF, no margin | 52 / 0 / 48 % | 7.4 | 7.4 |
+| HTF, ±2 % | 51 / 4 / 45 % | 15.1, mostly to and from the middle | **3.7** |
+| MTF | 44 / 17 / 39 % | 11 | 4.7 |
+| LTF | 39 / 27 / 34 % | 93 | 29 |
+| Fast (on daily bars here) | 26 / 49 / 24 % | 226 | 93 |
+
+Expected and said beforehand: Cycle and HTF mostly say the same (73 % of days equal, 14 % opposite), both are late (tops 11 to 84 days, lows 53 to 108 days at the 200-day average), and the fast lane changes often. That is what the evidence allows; no input was found that is early.
 
 ## Design
 
