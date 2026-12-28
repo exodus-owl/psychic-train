@@ -20,7 +20,7 @@ from __future__ import annotations
 import os
 import zlib
 os.environ.setdefault("SCREENER_REFRESH_WORKER", "0")
-# No fallback provider unless a test sets one: the suite must never reach Gate.io, MEXC or KuCoin.
+# No fallback provider unless a test sets one: the suite must never reach Gate.io or MEXC.
 os.environ.setdefault("SCREENER_FALLBACK_PROVIDERS", "")
 import pytest
 
