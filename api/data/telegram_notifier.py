@@ -655,7 +655,7 @@ class TelegramNotifier:
 
         # Group active systems by report_group; expand turned-off systems separately.
         running_groups: dict[str, tuple[list[str], set[str]]] = {}
-        turned_off_lines: list[str] = []
+        turned_off: dict[str, list[str]] = {}                     # why and where -> names: one line for the same reason
 
         for sys_id, sys_st in sys_states.items():
             row = ds_by_id.get(sys_id)
@@ -663,7 +663,7 @@ class TelegramNotifier:
                 counts["turned_off"] += 1
                 sections = ", ".join(sys_st.serves_sections) if sys_st.serves_sections else "background"
                 reason_txt = redact_secrets(sys_st.reason or "turned off by creator", bot_token=token, chat_id=chat_id)
-                turned_off_lines.append(f"• {sys_st.display_name} — {reason_txt} [{sections}]")
+                turned_off.setdefault(f"{reason_txt} [{sections}]", []).append(sys_st.display_name)
                 continue
 
             names, secs = running_groups.setdefault(sys_st.report_group, ([], set()))
@@ -768,8 +768,8 @@ class TelegramNotifier:
 
             lines.append("")
             lines.append("TURNED OFF BY CREATOR:")
-            if turned_off_lines:
-                lines.extend(turned_off_lines)
+            if turned_off:
+                lines.extend(f"• {', '.join(names)} — {why}" for why, names in turned_off.items())
             else:
                 lines.append("• none")
 

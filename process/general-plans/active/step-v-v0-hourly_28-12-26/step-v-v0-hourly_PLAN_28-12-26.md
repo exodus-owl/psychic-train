@@ -97,6 +97,7 @@ Rehearsal in a scratch data root with real answers: BTC, three kinds, the files 
 | B5 | A month of open interest is finished when the file of its last day is there. Until then its days come from the newer files and `fapi`, and the whole month is read once more later | Files come one or two days late |
 | B6 | No new month begins 5 minutes after the start of a run, the checks included; when nothing is left, the lists of files are read once a day | At most 10 minutes in the heavy-job lock |
 | B7 | Off for more than 29 days: open interest between the last stored hour and 29 days ago stays a gap | `openInterestHist` holds 30 days |
+| B8 | The daily Telegram overview puts switched-off systems with the same reason on one line | One more dataset made it longer than Telegram allows, and what fell off was the warnings at its end |
 
 ## Proof
 
