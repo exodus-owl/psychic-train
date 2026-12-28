@@ -26,9 +26,9 @@ def save(dataset, raw_snapshots, context, root=None):
         current = store.read_generation(root)
         if context['base_generation'] != (current['generation'] if current else None):
             raise store.StoreError('Active HTF generation changed before acquisition checkpoint')
-        def persist(body, suffix):
+        def persist_payload(body):
             identifier = hashlib.sha256(body).hexdigest()
-            path = store._file(root, 'objects/' + identifier + suffix)
+            path = store._file(root, 'objects/' + identifier + '.bin')
             path.parent.mkdir(parents=True, exist_ok=True)
             if path.exists():
                 if hashlib.sha256(path.read_bytes()).hexdigest() != identifier:
@@ -37,16 +37,16 @@ def save(dataset, raw_snapshots, context, root=None):
                 cache._atomic_write_bytes(body, path)
             return identifier
         encoded = canonical(asdict(dataset)).encode('utf-8')
-        if len(encoded) > 64*1024*1024:
+        if len(encoded) > store.MAX_ARTIFACT:
             raise store.StoreError('HTF checkpoint dataset exceeds its size bound')
-        dataset_id = persist(encoded, '.json')
+        dataset_id = store.write_object(root, encoded)
         raw = []
         for receipt in raw_snapshots:
             item = dict(receipt)
             body = item.pop('body')
             if not isinstance(body, bytes) or len(body) > 8*1024*1024:
                 raise store.StoreError('Invalid checkpoint source payload')
-            raw.append({**item, 'body_sha256': persist(body, '.bin')})
+            raw.append({**item, 'body_sha256': persist_payload(body)})
         manifest = {'schema': 1, 'dataset': dataset_id, 'raw': raw, 'context': context}
         checkpoint = {**manifest, 'checkpoint': digest(manifest)}
         archive = store._file(root, 'checkpoints/' + checkpoint['checkpoint'] + '.json')
