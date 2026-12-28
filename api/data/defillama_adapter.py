@@ -115,7 +115,7 @@ def _parse_points(raw: list) -> pd.DataFrame:
         rows.append({"date": pd.Timestamp(ts, unit="s", tz="utc"), "value": float(value)})
     if not rows:
         return pd.DataFrame(columns=["date", "value"])
-    df = pd.DataFrame(rows).sort_values("date")
+    df = pd.DataFrame(rows).sort_values("date", kind="stable")      # the last of two rows for one time counts
     # one point per calendar day — DefiLlama's own series is already daily,
     # this just guards against an accidental duplicate timestamp.
     return df.drop_duplicates(subset="date", keep="last")

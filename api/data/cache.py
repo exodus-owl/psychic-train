@@ -326,7 +326,8 @@ def write_ohlcv(
     """
     path = ohlcv_path(symbol, timeframe)
     path.parent.mkdir(parents=True, exist_ok=True)
-    out = df.sort_values("timestamp").drop_duplicates(subset="timestamp", keep="last")
+    # stable: of two rows for one bar the last one given must win, and the default sort may swap them
+    out = df.sort_values("timestamp", kind="stable").drop_duplicates(subset="timestamp", keep="last")
     if retain_bars is not None:
         out = out.tail(retain_bars)
     out = out[OHLCV_COLUMNS]
@@ -555,7 +556,7 @@ def read_liquidity_series(series_id: str) -> pd.DataFrame:
 def write_liquidity_series(series_id: str, df: pd.DataFrame) -> None:
     path = liquidity_series_path(series_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    out = df.sort_values("date").drop_duplicates(subset="date", keep="last")
+    out = df.sort_values("date", kind="stable").drop_duplicates(subset="date", keep="last")
     _atomic_to_parquet(out[["date", "value"]], path)
 
 
@@ -611,7 +612,7 @@ def write_narrative_point(source: str, category_id: str, date: str, raw_value: f
         "date": date, "raw_value": raw_value, "normalized_value": None, "source_status": source_status,
     }])
     combined = pd.concat([existing, new_row], ignore_index=True) if not existing.empty else new_row
-    combined = combined.sort_values("date").drop_duplicates(subset="date", keep="last")
+    combined = combined.sort_values("date", kind="stable").drop_duplicates(subset="date", keep="last")
     _atomic_to_parquet(combined[NARRATIVE_COLUMNS], path)
 
 

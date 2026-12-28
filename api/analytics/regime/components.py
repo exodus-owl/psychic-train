@@ -445,7 +445,7 @@ def build_published(history: pd.DataFrame) -> pd.DataFrame:
             }))
     if not frames:
         return pd.DataFrame(columns=cols)
-    out = pd.concat(frames, ignore_index=True).sort_values("date")
+    out = pd.concat(frames, ignore_index=True).sort_values("date", kind="stable")    # the archived day, with its label, wins
     return out.drop_duplicates(subset="date", keep="last").reset_index(drop=True)[cols]
 
 
