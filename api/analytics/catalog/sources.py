@@ -134,7 +134,7 @@ _kept: dict[str, tuple[Any, list]] = {}
 _kept_lock = threading.Lock()
 
 
-def _unless_changed(name: str, stamp: Any, build: Callable[[], list]) -> list:
+def unless_changed(name: str, stamp: Any, build: Callable[[], Any]) -> Any:
     """The last answer while what it was read from is the same: some stores take a second to read whole."""
     with _kept_lock:
         hit = _kept.get(name)
@@ -170,21 +170,23 @@ def _liquidity_files() -> list[Path]:
     return sorted((cache.cache_root() / "liquidity").glob("*.parquet"))
 
 
+def regime_components() -> list[tuple[str, components.ComponentSeries]]:
+    """The parts of the liquidity page with their dataset, from what is stored; nothing is fetched."""
+    with fred_adapter.cached_reads_only(), defillama_adapter.cached_reads_only(), etf_flows_adapter.cached_reads_only():
+        flows = etf_flows_adapter.EtfFlowsResult(df=etf_flows_adapter.read_cached(), status="ok")
+        return [("fred_liquidity", components.build_net_liquidity()),
+                ("defillama_stablecoins", components.build_stablecoin_supply()),
+                ("fred_liquidity", components.build_broad_dollar()),
+                ("fred_liquidity", components.build_rrp_release()),
+                ("liqtide", components.build_etf_flows(liqtide_adapter.read_history_series(), flows))]
+
+
 def regime() -> list[Found]:
     files = [p for p in _liquidity_files() if p.stem != "stablecoin_supply"]
     found = [Found(f"macro:fred:{p.stem}:-:value", "fred_liquidity", *span)
              for p, span in _spans(files, "date", "TIMESTAMP").items()]
-    with fred_adapter.cached_reads_only(), defillama_adapter.cached_reads_only(), etf_flows_adapter.cached_reads_only():
-        flows = etf_flows_adapter.EtfFlowsResult(df=etf_flows_adapter.read_cached(), status="ok")
-        for dataset_id, built in (("fred_liquidity", components.build_net_liquidity()),
-                                  ("defillama_stablecoins", components.build_stablecoin_supply()),
-                                  ("fred_liquidity", components.build_broad_dollar()),
-                                  ("fred_liquidity", components.build_rrp_release()),
-                                  ("liqtide", components.build_etf_flows(liqtide_adapter.read_history_series(), flows))):
-            if not built.points.empty:
-                found.append(Found(f"regime:justowling:{built.spec.id}:1d:value", dataset_id, *_span(built.points["date"]),
-                                   source_kind="page_analytics"))
-    return found
+    return found + [Found(f"regime:justowling:{built.spec.id}:1d:value", dataset_id, *_span(built.points["date"]),
+                          source_kind="page_analytics") for dataset_id, built in regime_components() if not built.points.empty]
 
 
 def bitcoin_context() -> list[Found]:
@@ -198,7 +200,7 @@ def bitcoin_context() -> list[Found]:
             d for d, v in s.values.items() if v is not None))), unit=s.unit) for key, s in sorted(dataset.series.items())]
         return found + [Found(f"htf:justowling:BTC:1d:{key}_rank", "htf_evidence", source_kind="page_analytics") for key in RANKED]
 
-    return _unless_changed("bitcoin_context", (str(htf_store.private_root()), current["generation"]), build)
+    return unless_changed("bitcoin_context", (str(htf_store.private_root()), current["generation"]), build)
 
 
 def onchain() -> list[Found]:
@@ -236,7 +238,7 @@ def perp() -> list[Found]:
             frames += lake_ingest.snapshot_rows(coin, today, nothing)[0]
         return [Found(sid, "perp_positioning", *_span(g["event_ts_utc"])) for f in frames for sid, g in f.groupby("series_id")]
 
-    return _unless_changed("perp", (today, _tree_stamp(perp_paths.perp_root())), build)
+    return unless_changed("perp", (today, _tree_stamp(perp_paths.perp_root())), build)
 
 
 def research_lake() -> list[Found]:
@@ -292,7 +294,7 @@ def lake_rows() -> list[dict[str, Any]]:
         return []
     with catalog_store.reader() as con:
         run = con.execute("SELECT max(run_seq), count(*) FROM lake.ingest_runs").fetchall()[0]
-        return _unless_changed("lake", (str(catalog_store.lake_root()), run), lambda: _read_lake(con))
+        return unless_changed("lake", (str(catalog_store.lake_root()), run), lambda: _read_lake(con))
 
 
 def _read_lake(con) -> list[dict[str, Any]]:

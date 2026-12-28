@@ -773,9 +773,14 @@ def as_of(series_ids: Iterable[str], t0: Any, *, ingest_cutoff: int | None = Non
     return _read(series_ids, where, params, availability=availability, known_by=at, cutoff=ingest_cutoff, output=output)
 
 
-def latest(series_ids: Iterable[str], *, output: str = "pandas") -> Any:
-    """The newest stored value of every key, for diagnostics. Not causal: never an input of a calculation."""
-    return _read(series_ids, "TRUE", [], output=output)
+def latest(series_ids: Iterable[str], *, start: Any = None, end: Any = None, output: str = "pandas") -> Any:
+    """The newest stored value of every key from `start` to `end`, for a page. Not causal: never an input of a calculation."""
+    where, params = "TRUE", []
+    for sign, t, name in ((">=", start, "start"), ("<=", end, "end")):
+        if t is not None:
+            where += f" AND event_ts_utc {sign} ?::TIMESTAMPTZ"
+            params.append(_instant(t, name).isoformat())
+    return _read(series_ids, where, params, output=output)
 
 
 def series_state(dataset_id: str) -> pd.DataFrame:

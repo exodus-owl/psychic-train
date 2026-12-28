@@ -162,7 +162,7 @@ def _store() -> SupervisorStore | None:
     return SupervisorStore() if default_store_path().exists() else None
 
 
-def _health(dataset_ids: Iterable[str]) -> dict[str, ChartHealth]:
+def health(dataset_ids: Iterable[str]) -> dict[str, ChartHealth]:
     store, out = _store(), {}
     states = {r["dataset_id"]: r for r in store.list_dataset_states()} if store is not None else {}
     for dataset_id in dataset_ids:
@@ -224,7 +224,7 @@ def list_series(*, q: str | None = None, domain: str | None = None, vintage_clas
                     following = _cursor(picked[-1].meta["series_id"])
                     break
                 picked.append(entry)
-    health = _health(sorted({e.meta["dataset_id"] for e in picked}))
+    found_health = health(sorted({e.meta["dataset_id"] for e in picked}))
     return CatalogSeriesList(
         generated_at=iso_z(datetime.now(timezone.utc)), next_cursor=following, missing=missing, problems=have.problems,
-        series=[SeriesMeta(**e.meta, freshness=health[e.meta["dataset_id"]]) for e in picked])
+        series=[SeriesMeta(**e.meta, freshness=found_health[e.meta["dataset_id"]]) for e in picked])
