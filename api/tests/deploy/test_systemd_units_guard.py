@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -30,7 +31,11 @@ WRITES = {
     "mysite-collector": {f"{DATA}/cache/attention", f"{DATA}/cache/_state"},
     WORKER: {f"{DATA}/lake/tmp/research-worker", f"{DATA}/state/research", f"{DATA}/research"},
 }
-SLICES = {"prod-core.slice", "research-batch.slice"}
+SLICES = {
+    "prod-core.slice": {"CPUWeight": ["500"], "IOWeight": ["500"], "MemoryLow": ["2G"]},
+    "research-batch.slice": {"CPUWeight": ["50"], "IOWeight": ["100"], "CPUQuota": ["400%"], "MemoryMax": ["3G"], "MemorySwapMax": ["1G"]},
+}
+WORKER_READS = {f"{DATA}/lake", f"{DATA}/archive", f"{DATA}/state/system_toggles.json"}
 
 
 def parse(text: str) -> dict[str, list[str]]:
@@ -38,7 +43,7 @@ def parse(text: str) -> dict[str, list[str]]:
     for line in text.splitlines():
         if line and line[0] not in "#[":
             key, value = line.split("=", 1)
-            out.setdefault(key, []).append(value)
+            out.setdefault(key.strip(), []).append(value.strip())
     return out
 
 
@@ -53,7 +58,11 @@ def inside(path: str, folder: str) -> bool:
 def faults(name: str, text: str) -> list[str]:
     stem, kind = name.rsplit(".", 1)
     if kind == "slice":
-        return [] if name in SLICES else ["unknown file"]
+        if name not in SLICES:
+            return ["unknown file"]
+        unit = parse(text)
+        unit.pop("Description", None)
+        return [] if unit == SLICES[name] else ["wrong limits"]
     if stem not in WRITES:                                       # also the retired mysite-htf-refresh and its like
         return ["unknown file"]
     unit, bad = parse(text), []
@@ -63,7 +72,7 @@ def faults(name: str, text: str) -> list[str]:
         if any(not c.endswith((" Europe/Brussels", " UTC")) for c in unit.get("OnCalendar", [""])):
             bad.append("no time zone")
         return bad
-    env = dict(e.split("=", 1) for e in unit.get("Environment", []))
+    env = dict(e.split("=", 1) for line in unit.get("Environment", []) for e in shlex.split(line))
     worker = stem == WORKER
     start = " ".join(unit.get("ExecStart", []))
     for key, value in BASE.items():
@@ -88,7 +97,11 @@ def faults(name: str, text: str) -> list[str]:
         bad.append("may listen")
     if stem != "mysite-web" and env.get("SCREENER_CACHE_ROOT") != f"{DATA}/cache":
         bad.append("no cache folder")                            # `cache.require_single_root` would end the program
-    if any(part in key for key in env for part in ("TOKEN", "KEY", "SECRET", "PASSWORD", "CHAT_ID")):
+    if stem != "mysite-web" and env.get("SCREENER_DUCKDB_EXTENSIONS") != "/opt/mysite-duckdb":
+        bad.append("no DuckDB extensions")                       # the home folder is hidden, where DuckDB looks by itself
+    if stem == "mysite-api" and env.get("SCREENER_CORS_ORIGINS") != "http://100.x.y.z:3000":
+        bad.append("the pages' address is not the placeholder")
+    if any(part in key.upper() for key in env for part in ("TOKEN", "KEY", "SECRET", "PASSWORD", "CHAT_ID")):
         bad.append("a key in the file")
     if any(not f.startswith("-/etc/my_site/") for f in unit.get("EnvironmentFile", [])):
         bad.append("keys from a strange place")
@@ -108,6 +121,8 @@ def faults(name: str, text: str) -> list[str]:
             bad.append("the worker has a network")
         if f"{DATA}/state/system_toggles.json" not in paths(unit, "BindReadOnlyPaths"):
             bad.append("the worker cannot see its switch")       # then it is off for ever, without a word
+        if not set(paths(unit, "BindReadOnlyPaths")) <= WORKER_READS or "ReadOnlyPaths" in unit:
+            bad.append("the worker sees too much")
         if unit.get("TemporaryFileSystem") != [f"{DATA}:ro"]:
             bad.append("the worker sees all data")
     return bad
@@ -124,7 +139,7 @@ def test_every_file_keeps_the_rules(name):
 
 
 def test_every_program_is_there():
-    assert set(FILES) == {f"{stem}.service" for stem in WRITES} | SLICES | {"mysite-pair-archive.timer"}
+    assert set(FILES) == {f"{stem}.service" for stem in WRITES} | set(SLICES) | {"mysite-pair-archive.timer"}
 
 
 @pytest.mark.parametrize("name, old, new, said", [
@@ -135,6 +150,10 @@ def test_every_program_is_there():
     ("mysite-api.service", "ExecStartPre=/bin/sh /opt/my_site/deploy/linux/wait-tailscale-ip\n", "", "address is not the checked one"),
     ("mysite-api.service", "Environment=SCREENER_CACHE_ROOT=/var/lib/my_site/cache\n", "", "no cache folder"),
     ("mysite-api.service", "EnvironmentFile=-/etc/my_site/api.env", "Environment=TELEGRAM_BOT_TOKEN=1", "a key in the file"),
+    ("mysite-api.service", "Environment=PYTHONUNBUFFERED=1", 'Environment="PYTHONUNBUFFERED=1" "telegram_bot_token=1"', "a key in the file"),
+    ("mysite-api.service", "Environment=SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb\n", "", "no DuckDB extensions"),
+    ("mysite-api.service", "ORIGINS=http://100.x.y.z:3000", "ORIGINS=http://100.101.102.103:3000", "the pages' address is not the placeholder"),
+    ("mysite-api.service", "ORIGINS=http://100.x.y.z:3000", "ORIGINS=*", "the pages' address is not the placeholder"),
     ("mysite-api.service", "InaccessiblePaths=-/var/lib/my_site_exec ", "InaccessiblePaths=", "sees the order program or the backups"),
     ("mysite-web.service", "ReadWritePaths=-/opt/my_site/web/.next/cache", "ReadWritePaths=/var/lib/my_site", "wrong write paths"),
     ("mysite-web.service", "InaccessiblePaths=/var/lib/my_site ", "InaccessiblePaths=", "the pages see the data"),
@@ -149,6 +168,10 @@ def test_every_program_is_there():
     ("mysite-research-worker.service", " -/var/lib/my_site/state/system_toggles.json", "", "the worker cannot see its switch"),
     ("mysite-research-worker.service", "TemporaryFileSystem=/var/lib/my_site:ro\n", "", "the worker sees all data"),
     ("mysite-research-worker.service", "UMask=0007", "UMask=0027", "wrong umask"),
+    ("mysite-research-worker.service", "BindReadOnlyPaths=", "BindReadOnlyPaths=/var/lib/my_site/state/supervisor.sqlite3 ", "the worker sees too much"),
+    ("prod-core.slice", "MemoryLow=2G\n", "", "wrong limits"),
+    ("research-batch.slice", "MemoryMax=3G\n", "", "wrong limits"),
+    ("research-batch.slice", "CPUQuota=400%", "CPUQuota=600%", "wrong limits"),
     ("mysite-pair-archive.timer", " Europe/Brussels", "", "no time zone"),
     ("mysite-pair-archive.timer", "Persistent=true\n", "", "a missed run is not made up"),
 ])
