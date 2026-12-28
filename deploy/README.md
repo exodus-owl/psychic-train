@@ -1357,3 +1357,19 @@ its key is stored, its `sources.json` row is approved, and its switch in `<DataR
   single step being run and clearing it immediately afterwards.
 - Switches: `attention_github_dev`, `attention_youtube_channels`, `attention_farcaster`, `attention_tiktok_rotated`.
   YouTube and Farcaster also wait until their curated channel lists meet the switch-on bar (20 and 10 channels).
+
+## Smaller Screener downloads
+
+The Screener asks 200 (daily: 500) bars per coin and timeframe each time; normally only 2 of them can be new. The user
+environment variable `SCREENER_SMALL_TAIL` of the API decides what it asks. It is read when the API starts.
+
+| Value | What happens |
+|---|---|
+| not set, or `off` | as always |
+| `compare` | the pages work as always; beside it the small way (about 26 bars) fills `<cache>\ohlcv_tail\`, and every closed bar of both is compared |
+| `on` | the pages use the small way; the whole window is still asked once a day, and whenever anything about a small batch is not right |
+
+1. `[Environment]::SetEnvironmentVariable('SCREENER_SMALL_TAIL', 'compare', 'User')`, then restart the API.
+2. After 48 hours, with the data roots set as the launcher sets them: `python -m api.scripts.small_tail_report`. It ends with 0
+   only when every compared bar was equal and no older bar was changed by the source.
+3. Only then the value `on`, and restart the API. Back at any time: the value `off`, and restart the API.
