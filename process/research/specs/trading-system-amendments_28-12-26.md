@@ -3,7 +3,7 @@ name: spec:trading-system-amendments
 description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, about 20 coins, spot and perpetuals, first a yes or no per trade, later automatic. Read after those specs; where they differ, this file wins."
 keywords: trading system, strategies, compass, direction model, proposal, yes or no, release, spot, shorts, owner sizes, D-55, amendments
 date: 28-12-26
-status: DRAFT r1. The picture in section 1 is confirmed by the owner. The rest waits for agy's judgement and for D-55. No plan, no code.
+status: DRAFT r2, with agy's judgement r1 (28-12-26) worked in; section 8 lists what changed. The picture in section 1 is confirmed by the owner. The rest waits for agy's second look and for D-55. No plan, no code.
 ---
 
 # Trading system: amendments to the specs (28-12-26)
@@ -39,6 +39,7 @@ Rules for signals and their numbers are not in this file. They are locked in the
 | `strong_weak` | The strongest and weakest of the list, compared with each other | Perpetual, long and short | Sets the room per direction |
 
 - The code lives in `api/analytics/strategies/`: numbers in, numbers out, no input or output. Outside `backtest/`, so that the order program runs exactly what was tested (as Step V already does with `trend_rules.py`).
+- It imports only the standard library, NumPy and itself; no `api.data`, no catalog, no AI client, no database, no network.
 - Coin list: at most 20 perpetuals by a locked rule on trade volume and age, worked out per past day from what was known on that day. Coins that later disappeared stay in the past lists.
 - The compass sets room; it opens and closes nothing by itself. The table compass to room is part of the locked settings of a strategy. **Less room makes a position smaller at once; more room only counts for a new or larger trade, so in the first mode it asks for a yes.**
 
@@ -50,7 +51,7 @@ Rules for signals and their numbers are not in this file. They are locked in the
 |---|---|
 | A brake may only lower exposure; real money follows confirmed readings (D-52 points 5 and 6) | Unchanged for the brake of campaign T. For the strategies of section 3 the compass sets room between 0 and the owner's size, and calculated readings may be used with real money: in the first mode because the owner releases every trade, later per strategy by his switch (D-55) |
 | Campaign T | **Not changed.** Its eight trials, order and locks stay. It tests whether the compass knows something. The strategies come in campaigns of their own and never look at the outcome per state before the map is locked |
-| Inputs | Price first. Every other input is added one at a time and stays only when the compass does better with it than without it |
+| Inputs | Price first, for the profiles of V-1 and V-3. Every other input is added one at a time and stays only when the compass does better with it than without it. The locked inputs of campaign T (`ref-1`) do not change. **Every comparison that looks at returns is an attempt** and is written in the ledger of Step 6 before it runs |
 
 ### Step 5 (replay)
 
@@ -59,13 +60,14 @@ Rules for signals and their numbers are not in this file. They are locked in the
 - Perpetuals: funding by the hour, isolated margin and liquidation as specified. Stops are followed on hour bars; when the stop and a better price lie in the same bar, the stop comes first; a jump past the stop is filled at the next open.
 - `release_delay_hours ∈ {0, 8}`: opening and enlarging trades are filled that much later, at the price of that moment. Closing trades and stops never wait.
 - A coin that leaves the exchange is closed at its last known settlement price; without one, at the worst price of its last day.
+- Two strategies that want opposite sides of one coin: the rule of Step 9 below, with the same fixed order for a tie. The report names per strategy how often it was blocked and what those trades would have earned. Each strategy by itself is always replayed unblocked.
 - One fixed reference size. Results at other sizes are worked out from it only while the shares between the strategies stay equal and an order stays below 1% of the trade in that hour.
 
 ### Step 6 (proof)
 
 - One campaign per strategy, one for the three together. Fixed trials per strategy: with the compass; without it (two simple price averages in its place); without shorts. Together also: 8 hours delay. All count as attempts.
 - These trials explain which part helps. They choose nothing: the candidate is the full strategy, named before the first run.
-- The grades and the limits of `strategy-path-change-note-v2_28-12-26.md`, sections 5 and 6, stay.
+- The grades and the limits of `strategy-path-change-note-v2_28-12-26.md`, sections 5 and 6, stay. **They replace the hard gate of Step 6 (DSR 0.95 and PBO) for these campaigns;** DSR and PBO are still calculated and shown. An approved rule set needs the grade, not `confidence_gate = clears`.
 
 ### Momentum spec
 
@@ -79,26 +81,32 @@ Rules for signals and their numbers are not in this file. They are locked in the
 | Size from volatility and Kelly | `size_mode = owner`: per strategy a largest position and a largest total, in the signed rule set. Room and stop distance may make a position smaller, nothing makes it larger. Kelly and the drift estimate are not used in this mode |
 | Net and gross bounds from the Cycle lane | The owner's largest total long, short and gross, in the signed rule set. The Cycle table is not used in this mode |
 | Half the gap per day (`trade_rate`) | Not for the strategies: an entry or exit goes in one order, or in chunks when it is large |
-| Opposite wishes in one coin are netted | **One side per coin.** Hyperliquid keeps one position per coin, and with opposite books a stop would close the wrong part. The strategy that is in the coin first keeps the side; an opposite wish is recorded as `blocked-opposite` and shown. Two strategies on the same side add up, each with its own book and its own stop order. A replay of all strategies together follows the same rule |
+| Opposite wishes in one coin are netted | **One side per coin.** Hyperliquid keeps one position per coin, and with opposite books a stop would close the wrong part. The strategy that is in the coin first keeps the side. When both want in at the same decision, the fixed order in the signed rule set decides, chosen before the test. An opposite wish is recorded as `blocked-opposite` and shown. Two strategies on the same side add up, each with its own book. Each has its own stop order **if the exchange and the library allow several stops on one position (open question 1)**; if not, one strategy per coin. A replay of all strategies together follows the same rule |
 | An approved rule set trades by itself | New per strategy: `entry_mode ∈ {ask, auto}`, first `ask` |
 
 **The yes per trade (`ask`)**
 
 1. In `ARMED` the order program makes the decision and checks it with the firewall as today. For an opening or enlarging trade it writes a row `proposals` (id, digest, strategy, coin, side, size, price band, stop, largest loss, expected funding, `valid_until`) and sends nothing.
-2. The site shows it. A yes goes the same road as the stop button: a file in the inbox with `{"action": "release", "proposal_id", "digest"}`.
-3. The order program accepts a release only when **it made that proposal itself**, the digest is equal, the proposal waits, the time is not over, and the state is `ARMED`. It then takes fresh prices, runs the firewall again, and sends the order with the stop. Anything else is refused and recorded.
-4. One release per proposal, guarded by a unique key like the stop button. A second yes, a late yes and a yes after a restart do nothing. A restart ends all waiting proposals; the next decision makes new ones.
+2. The site shows it. **The yes is signed on the owner's own device with a passkey** (fingerprint, face or PIN), over the digest of the proposal. The site only passes it on: a file in the inbox with `{"action": "release", "proposal_id", "digest", "signature"}`.
+3. The order program knows the public part of the passkey; the owner registers it once with a signed command. It accepts a release only when the signature is right, **it made that proposal itself**, the digest is equal, the proposal waits, the time is not over, and the state is `ARMED`. It then takes fresh prices, runs the firewall again, and sends the order. **The limit price never leaves the price band of the proposal.** Anything else is refused and recorded.
+4. One release per proposal, guarded by a unique key like the stop button. A second yes, a late yes and a yes after a restart do nothing. A restart ends all waiting proposals; the next decision makes new ones. A release that was recorded but never reached the exchange becomes `aborted-on-restart` after the comparison with the exchange, and is never sent again.
 5. A proposal also ends when the price leaves its band, when a new decision replaces it, or when the program leaves `ARMED`.
-6. Partly filled: the stop always has the size that was really filled; the rest is cancelled, not chased.
+6. Partly filled: the stop always has the size that was really filled; the rest is cancelled, not chased. Entries are immediate-or-cancel; the stop is an order of its own, never attached to the entry, because an attached stop disappears with the cancelled rest.
 7. **Smaller, closing, stops and the loss limits never ask.**
 
+- So a hacked site can hide a proposal or show it wrongly, but it cannot say yes. The unsigned stop button stays the only unsigned action, as Step 11 a5 says. A text on the device cannot be trusted when the site is hacked; that is why the size, stop and total of every proposal lie inside limits that the order program checks itself.
+- A passkey needs a secure (https) address inside the Tailscale network. That is open question 6. Until it works there is no `ask` with real money.
 - The site still cannot place an order, change a size, or switch the program on (D-42 stays): it can only say yes to what the order program proposed, inside limits that the owner signed. Rule sets, sizes, `auto` and arming still need the owner's signature.
 - Replay: a release is a recorded input of the decision, so the same record gives the same orders.
 - The record holds two results per strategy: every proposal as if released at once, and what was really traded. The first judges the strategy.
 
-**Stops.** Per strategy and position one `reduce_only` stop order at the exchange, placed directly after the first fill; no fill may stay longer than 10 seconds without a stop, else the position is closed. The 15% emergency stop stays behind it.
+**Stops.** Per strategy and position one `reduce_only` stop order at the exchange, placed directly after the first fill; a fill that has no stop after 10 seconds, or a lost connection in that time, is a Tier 2 event: `LOCKED` and the flatten loop, not one single closing order. The 15% emergency stop stays behind it.
 
 **Loss limits.** They look at the perpetual account. Spot stands in a pocket of its own: shown apart, not counted, and not sold by the emergency close.
+- **Money per pocket.** When the exchange keeps one dollar balance for spot and perpetuals, the ledger and the firewall keep two: a loss of perpetuals never uses money of the spot pocket and the other way round. A perpetual loss that would do so is a Tier 2 event.
+- **Spot has its own technical brake:** at most two orders per coin per day, a largest turnover per week, and the price margin of the firewall. Past that the strategy stops and reports. A fall of the market does not trip it; an error in the program does.
+
+**Guard.** The import test of `api/execution/` allows `api.analytics.strategies` by name, and a second test keeps that folder pure (section 3). Each with a planted violation.
 
 ### Step 10 (practice)
 
@@ -109,7 +117,7 @@ Rules for signals and their numbers are not in this file. They are locked in the
 ### Step 11 (real money)
 
 - `strategy_digest` becomes one digest per strategy, for the same reason.
-- The fixed amounts per phase (b3) become `owner_limits`: signed by the owner, not changed by code. The program starts with borrowing at 1.0; higher is a signed setting that shows the distance to liquidation first. The loss limits stay in force at every size.
+- The fixed amounts per phase (b3) become `owner_limits`: signed by the owner, not changed by code. **Borrowing stays at most 1.0.** Higher needs a decision of its own by the owner, after the first period with real money. The loss limits stay in force at every size.
 - The allowlist `{BTC, ETH}` of the feed becomes the coin list of the rule set.
 - Order of real money: `ask` first. `auto` is a signed setting per strategy; the program refuses it below 30 answered proposals of that strategy, or while a technical fault of the last 30 days is open.
 
@@ -123,6 +131,7 @@ Steps 1, 2, 3, 4, 7, 8, 8A, O, R, Q, C, the server, and V-0. AI never makes or r
 
 ## 5. One new page
 
+- The page is a proposals page, not a monitoring page: D-52 point 4 stays for all monitoring pages.
 - One page for proposals and settings (working name `/trade`; name with the owner). It answers: "What does the system propose, and what is open?"
 - It may show side, size, stop, largest loss in dollars and expected funding. No other page may (D-33 stays there). It shows no probability, no confidence and no promise.
 - Every proposal gives its reason in facts: what the coin did, what the compass says, how old the data is. Stale data means no proposal.
@@ -137,7 +146,23 @@ Steps 1, 2, 3, 4, 7, 8, 8A, O, R, Q, C, the server, and V-0. AI never makes or r
 | 3 | What happens to a position and its stops when Hyperliquid removes a coin? | Gemini |
 | 4 | "First in keeps the side" (Step 9): good enough, or a subaccount per strategy? | agy; Gemini for the terms of subaccounts |
 | 5 | How long a proposal is valid | The owner, when the page is drawn |
+| 6 | A secure address inside Tailscale for the passkey: how, and what becomes public | Claude looks it up in the documents of Tailscale when Step 9 is planned |
 
 ## 7. Order of work
 
 V-0, then V-1 and campaign T as planned. The shared strategy code and `strategy_book` come with Step 5; the campaigns with Step 6; the proposals with Step 9; spot orders in 10B; real money in `ask` in Step 11.
+
+## 8. Changed after agy's judgement r1
+
+| Finding | Outcome |
+|---|---|
+| Unsigned yes: a hacked site could say yes to everything | Signed with a passkey |
+| Borrowing above 1.0 slipped in | Taken out; a decision of its own |
+| Price band, restart after a yes, 10 seconds without a stop | Written out; the last is now Tier 2 |
+| Import guard for the strategy folder | Added |
+| Several stops per position assumed | Depends on open question 1, with a fallback |
+| Same moment, opposite sides; hidden loss of a blocked strategy | Fixed order; blocked trades counted; alone always unblocked |
+| Spot and perpetual money in one balance; endless spot orders | Two pockets in the ledger; own technical brake |
+| Compass inputs as uncounted attempts | Counted |
+| DSR and PBO gate against the two grades | The grades replace it, for these campaigns |
+| Campaign T | Said explicitly: `ref-1` does not change |
