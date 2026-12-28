@@ -41,7 +41,8 @@ with only the folders it needs. Today `deploy/systemd/` holds four examples that
 | F2 | The worker reads its switch from `state/system_toggles.json`; the spec hid that file | It would stay off for ever without a word |
 | F3 | `uv` keeps its Python in a home folder; `ProtectHome=yes` hides it | No unit would start |
 | F4 | `catalog_store.bare_connection` sets no `extension_directory`; DuckDB then looks in the home folder | The lake would answer `duckdb_extension_missing` |
-| F5 | `code_version()` reads the files in `.git` and starts no `git` | No trouble with a checkout of another user |
+| F5 | `code_version()` reads the files in `.git` and starts no `git`. But the archive job does (`_git_commit`), and `git` refuses a checkout of another user; the job then notes no version, without a word | The install step runs `git config --system --add safe.directory /opt/my_site`; the real run checks it |
+| F8 | Write paths, read from the code: the collector writes `cache/attention/` (`_pc_state`, `_logs`) and `cache/_state/halt/`, not `attention/`. The narrative bot writes `llm_onboarding/` **and** `cache/attention/onboarding/` (`append_log`, `write_json`). Pair collector and archive write only `cache/pair_trading/` | Spec d2 had the first two wrong |
 | F6 | `test_deploy_config_shape.py` and `test_research_worker_deploy_shape.py` pin lines of the four units (`EnvironmentFile=-/etc/my_site/`, `Nice=10`, `MemoryMax=3G`, the research env file) | These lines stay |
 | F7 | Measured on the PC: API 488 MB, collector 176 MB, web 84 MB, bot 27 MB, worker 533 MB with its libraries | The limits of spec d2 leave two to four times as much |
 
@@ -50,7 +51,9 @@ with only the folders it needs. Today `deploy/systemd/` holds four examples that
 | # | Decision | Why |
 |---|---|---|
 | P1 | Units: `api`, `web`, `pair-collector`, `pair-archive` with timer, `narrative-bot`, `research-worker`, `collector` (stays off). Slices `prod-core` and `research-batch` | What runs on the PC today, minus S2, S3, S6 and S7. `exec-isolated.slice` comes with Step 10 |
-| P2 | Exactly the rows of spec d2, base set B on each, `UMask=0027` (worker `0007`), interpreter from the venv, never `uv run` | Spec d2 and d4 |
+| P2 | The rows of spec d2, base set B on each, `UMask=0027` (worker `0007`), interpreter from the venv, never `uv run`. **Differs:** the write paths of F8, and the worker keeps its optional `EnvironmentFile=-/etc/my_site/research-worker.env` (F6; it holds no key) | Spec d2 and d4 |
+| P10 | `UV_PYTHON_INSTALL_DIR=/opt/mysite-python` in the install steps of `deploy/README.md` and in the real run, readable by all, owned by the deploy user | F3 |
+| P11 | `SocketBindDeny=any` now, on every unit that does not listen. The real run proves DNS and one HTTPS request **to GitHub** from inside such a unit; no data provider is asked. If it fails, the directive leaves that unit and the reason stands here | Spec d2, its spike for Ubuntu; repeated on Debian 13 |
 | P3 | `SCREENER_DATA_ROOT`, `SCREENER_CACHE_ROOT` and the four `SCREENER_*_PATH` of c4 in every unit that runs `api` code | F1 |
 | P4 | `SCREENER_DUCKDB_EXTENSIONS`: when set, `bare_connection` passes it as `extension_directory`. Unset (Windows, tests, CI) nothing changes | F4. The install script uses the same function, so both look in one place |
 | P5 | The worker binds the switch file read-only. After changing the switch: restart the worker. This stands in `deploy/README.md` | F2. A folder of its own for one file would mean changing every reader |
@@ -65,7 +68,7 @@ with only the folders it needs. Today `deploy/systemd/` holds four examples that
 2. Slices, units, timer (12:00 Europe/Brussels, catches up after a night off).
 3. `wait-tailscale-ip` (POSIX shell). Test in CI with a fake `tailscale`: right address, other address, none, late.
 4. `api/tests/deploy/test_systemd_units_guard.py`: every file belongs to one profile of spec i3 (PROD, BATCH, SLICE). Each planted fault fails: no `User=`, root, `uv run`, `0.0.0.0`,
-   no `MemoryMax=`, no `SCREENER_CACHE_ROOT`, a write path on the whole data root outside the API, a path nested under `InaccessiblePaths=`, a retired unit name, a key on an `Environment=` line, the worker without `IPAddressDeny=any` or without its switch file.
+   no `MemoryMax=`, no `SCREENER_CACHE_ROOT`, a write path on the whole data root outside the API, a path nested under `InaccessiblePaths=`, a write path that differs from the list of F8, a retired unit name, a key on an `Environment=` line, the worker without `IPAddressDeny=any` or without its switch file.
 5. `systemd-analyze verify` over all units in CI, skipped where the program does not exist (Windows). It must be **run**, not skipped, on `ubuntu-latest`: the test fails there when the program is missing.
 6. `deploy/README.md`: section "Linux server" (install order, where keys go, changing a switch, reading the log, stopping everything). Old lines about three templates replaced.
 7. `decisions.md`, `architecture.md`, `operating-instructions.md`: one line each.
@@ -82,6 +85,9 @@ A temporary workflow on the branch, on a GitHub Linux machine (it runs systemd),
 | The worker does `canary_selftest`, with the switch on; with the switch off it takes nothing | the queue |
 | The worker cannot reach the internet, cannot see `supervisor.sqlite3`, cannot write the lake | `systemd-run` with the same settings, three attempts that must fail |
 | The API can write its databases, the web cannot see the data | the same way |
+| Python comes from `/opt/mysite-python`, not from a home folder or `/usr/bin` | `readlink -f` on the venv's interpreter, and `sys.base_prefix` from inside a unit |
+| Each program can write exactly its folders of F8 and no other | a small write test inside each unit's settings: allowed folders succeed, `state/` and the checkout fail |
+| The archive job's version is known | `_git_commit` from inside its unit gives 40 characters |
 | A program that takes too much memory is stopped alone, the API stays up | a test unit in `research-batch.slice` |
 | API and worker both write `experiments.sqlite3` (spec, note Step 8A) | enqueue from the API's user, finish from the worker's |
 
@@ -93,7 +99,7 @@ The collector, the archive and the bot need the network or keys: they are only c
 |---|---|---|
 | Spec i3, profiles and planted faults | step 4 | automatic, stays in CI |
 | Units are valid for systemd | step 5 | automatic, stays in CI |
-| F1 to F4 solved | the real run | hybrid, once, output in the PR |
+| F1 to F5 and F8 solved | the real run | hybrid, once, output in the PR |
 | Windows unchanged | the full API suite; the two present deploy tests unchanged | automatic |
 | Works on the HP with Debian 13 (another systemd than GitHub's Ubuntu) | h2 on the machine | known gap until it arrives |
 
@@ -109,4 +115,7 @@ None.
 
 ## Validate contract
 
-Gate: pending (independent check by agy)
+Round 1 by agy (28-12-26, `server-s1-plan-check-r1_28-12-26.md`): CONDITIONAL, three findings, all taken over: 1 in F8 and P2, 2 in P10 and the real run, 3 in F8, P2 and P11.
+Found while checking them: the bot's second write path (F8) and the archive job's `git` (F5).
+
+Gate: pending (round 2 by agy)
