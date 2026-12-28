@@ -41,6 +41,8 @@ Bought: HP ProDesk 600 G5 SFF, i5-9500 (6 cores, 6 threads), 8 GB, 256 GB SSD, n
 | N3 | `uv` puts its Python in the home folder of whoever ran it; `ProtectHome=yes` hides it and no unit starts | `UV_PYTHON_INSTALL_DIR=/opt/mysite-python` for the install step and for sync-main |
 | N4 | DuckDB looks for its extensions in the home folder; the units' users have none | `SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb` sets `extension_directory` in `catalog_store.bare_connection` |
 | N5 | (d2) gave the collector `attention/`; it writes `cache/attention/` and `cache/_state/halt/`. The narrative bot also writes `cache/attention/onboarding/` | Corrected in (d2) |
+| N6 | The c4 spike, tried on 28-12-26: the worker cannot read the lake's catalog when nobody else has it open (SQLite must then make `-wal` and `-shm` beside it). With a connection held open by the API's user it reads, and the API can write | The API holds one connection open for its whole life. To be built before Step 5 |
+| N7 | `experiments.sqlite3` made in advance as `mysite:mysite-research 0660`: tried, API and worker both write | As the Step 8A note says |
 
 And for S2: `probe_api_health.py` writes `state/api_probe.json` and, for its alerts, `state/supervisor.sqlite3`. The watch unit
 therefore cannot be read-only as (d2) says; the S2 plan settles how.
