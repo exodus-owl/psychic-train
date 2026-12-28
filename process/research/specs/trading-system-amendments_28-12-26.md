@@ -3,7 +3,7 @@ name: spec:trading-system-amendments
 description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, a selection of coins, spot and perpetuals, first a yes or no per trade, later automatic. Read after those specs; where they differ, this file wins."
 keywords: trading system, strategies, compass, direction model, proposal, yes or no, release, spot, shorts, owner sizes, D-55, amendments
 date: 28-12-26
-status: DRAFT r4: agy's judgement r1 (section 8), the owner's three layers (sections 1 and 3) and the research on order software and spot (section 9) worked in. The picture in section 1 is confirmed by the owner. The rest waits for agy's second look and for D-55. No plan, no code.
+status: DRAFT r5: agy's judgements r1 and r2 (section 8), the owner's three layers (sections 1 and 3) and the research on order software and spot (section 9) worked in. The picture in section 1 is confirmed by the owner. The rest waits for agy's second look and for D-55. No plan, no code.
 ---
 
 # Trading system: amendments to the specs (28-12-26)
@@ -44,7 +44,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 
 ### 3.1 Asset selection
 
-**Step A, who may take part.** Tradable perpetuals of Hyperliquid itself (no markets of third parties) with enough trade, enough history, fresh data, a maximum leverage above 3 (lower marks thin coins, which are removed most often) and no known removal. No fixed number of coins: the limits are locked, the list follows. For scale, 28 December 2026: 177 coins are tradable; about 53 trade more than 1 million dollars a day, of which 44 have a maximum leverage above 3; 58 of the 235 ever listed are gone. How many positions may be open at the same time is a setting of the owner.
+**Step A, who may take part.** Tradable perpetuals of Hyperliquid itself (no markets of third parties) with enough trade, enough history, fresh data, a maximum leverage above 3 (lower marks thin coins, which are removed most often) and no known removal. "Known" means announced at that moment: a replay never uses today's list of removed coins for a past day. No fixed number of coins: the limits are locked, the list follows. For scale, 28 December 2026: 177 coins are tradable; about 53 trade more than 1 million dollars a day, of which 44 have a maximum leverage above 3; 58 of the 235 ever listed are gone. How many positions may be open at the same time is a setting of the owner.
 
 **Step B, the order.** From components, each a number per coin per day:
 
@@ -56,10 +56,16 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 | What holding costs, and crowding: funding, open interest | Perp | Years for funding, short for open interest |
 | Known events: unlocks | Pair Trading timetable | Short |
 
-- The first locked version orders by price strength alone, because only that can be tested over years. **The other components are recorded every day from the start, beside it.** A component gets a voice when the list with it does better than the list without it on days it had not seen.
+- The first locked version orders by price strength alone, because only that can be tested over years. **The other components are recorded every day from the start, beside it.** A component gets a voice only when all of this holds, locked before the recording starts:
+  - at least 180 days recorded after the component was written down, and at least 30 trades in which the two lists differ;
+  - the list with it does better than the list without it after all costs and at equal risk (return per risk), with a largest fall that is not deeper, in the whole window **and** in each half of it;
+  - the owner signs the new version. Never by itself.
+  This is a hurdle against luck, no proof: a useless component still passes now and then. So every try counts, and the number of components stays small.
 - At most three components with a voice, equal weights. No weights fitted on the past: with this many choices a lucky past is always found.
 - The rule for long and for short may differ: a coin with much attention that falls is something else than a coin nobody looks at.
-- A label or text made by an AI is no component. Counts are.
+- **No making up of days.** Data without an honest history (Narrative counts, spread and depth, unlocks, open interest) carries the moment it was written. A replay refuses a row that was written more than a day after its day.
+- A label or text made by an AI is no component. Counts are, and only from the stores of coins and narratives that the owner approved.
+- Different rules for long and for short are separate tries.
 - The proposal shows the reasons: place on the list and the number per component, with its age. Components without a voice are shown too, marked as "watched".
 - The selection is made on the site side, stored first, then sent as a dated list with the decision data. The order program checks itself that the coin is tradable, liquid and fresh, and never imports Narrative code.
 - **Yardstick:** the same strategy on the most traded coins, without layer 3. That shows what the selection adds.
@@ -121,8 +127,8 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 **The yes per trade (`ask`)**
 
 1. In `ARMED` the order program makes the decision and checks it with the firewall as today. For an opening or enlarging trade it writes a row `proposals` (id, digest, strategy, coin, side, size, price band, stop, largest loss, expected funding, `valid_until`) and sends nothing.
-2. The site shows it. **The yes is signed on the owner's own device with a passkey** (fingerprint, face or PIN), over the digest of the proposal. The site only passes it on: a file in the inbox with `{"action": "release", "proposal_id", "digest", "signature"}`.
-3. The order program knows the public part of the passkey; the owner registers it once with a signed command. It accepts a release only when the signature is right, **it made that proposal itself**, the digest is equal, the proposal waits, the time is not over, and the state is `ARMED`. It then takes fresh prices, runs the firewall again, and sends the order. **The limit price never leaves the price band of the proposal.** Anything else is refused and recorded.
+2. The site shows it. **The yes is signed on the owner's own device with a passkey** (fingerprint, face or PIN), over the digest of the proposal. The site only passes it on: a file in the inbox with `{"action": "release", "proposal_id", "digest", "authenticatorData", "clientDataJSON", "signature"}`.
+3. The order program knows the public part of the passkey; the owner registers it once with a signed command. It accepts a release only when the signature over `authenticatorData` and the hash of `clientDataJSON` is right, the challenge in it equals the digest, the type is `webauthn.get`, the address and its hash are the expected ones, and the device says that the owner was there and proved who he is (flags UP and UV); and only when **it made that proposal itself**, the digest is equal, the proposal waits, the time is not over, and the state is `ARMED`. It then takes fresh prices, runs the firewall again, and sends the order. **The limit price never leaves the price band of the proposal.** Anything else is refused and recorded.
 4. One release per proposal, guarded by a unique key like the stop button. A second yes, a late yes and a yes after a restart do nothing. A restart ends all waiting proposals; the next decision makes new ones. A release that was recorded but never reached the exchange becomes `aborted-on-restart` after the comparison with the exchange, and is never sent again.
 5. A proposal also ends when the price leaves its band, when a new decision replaces it, or when the program leaves `ARMED`.
 6. Partly filled: the stop always has the size that was really filled; the rest is cancelled, not chased. Entries are immediate-or-cancel; the stop is an order of its own, never attached to the entry, because an attached stop disappears with the cancelled rest.
@@ -131,6 +137,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 - So a hacked site can hide a proposal or show it wrongly, but it cannot say yes. The unsigned stop button stays the only unsigned action, as Step 11 a5 says. A text on the device cannot be trusted when the site is hacked; that is why the size, stop and total of every proposal lie inside limits that the order program checks itself.
 - A passkey needs a secure (https) address inside the Tailscale network. That is open question 6. Until it works there is no `ask` with real money.
 - The site still cannot place an order, change a size, or switch the program on (D-42 stays): it can only say yes to what the order program proposed, inside limits that the owner signed. Rule sets, sizes, `auto` and arming still need the owner's signature.
+- A hacked site could also change the order of the coins of layer 3. In `ask` the owner sees the coin and its reasons; the limits of step A are checked by the order program itself. The list, its inputs (hash) and its version are written in the ledger of every decision. Before a strategy may go to `auto`, the plan of Step 11 decides whether the list must be signed too.
 - Replay: a release is a recorded input of the decision, so the same record gives the same orders.
 - The record holds two results per strategy: every proposal as if released at once, and what was really traded. The first judges the strategy.
 
@@ -180,7 +187,7 @@ Steps 1, 2, 3, 4, 7, 8, 8A, O, R, Q, C, the server, and V-0. AI never makes or r
 | 1 | What happens to a stop when several together are larger than the position, and when the position shrinks or turns? Not in the documents | Test on the practice network |
 | 2 | Bitvavo: the euro market (much trade, higher fee) or the dollar market (little trade, lower fee), the owner's real fee, and whether his home address is fixed enough for a key that is tied to it | The owner looks in the app; Claude calculates |
 | 5 | How long a proposal is valid | The owner, when the page is drawn |
-| 6 | A secure address inside Tailscale for the passkey: how, and what becomes public | Claude looks it up in the documents of Tailscale when Step 9 is planned |
+| 6 | A secure address inside Tailscale for the passkey. Known: the certificate puts the name of the machine and of the network in a public register; the site itself stays closed. So choose a neutral name, or make an own certificate | Claude looks it up in the documents of Tailscale when Step 9 is planned |
 | 7 | Narrative data and the terms of its sources: may they feed a private trading decision? | Gemini, before a Narrative component gets a voice |
 
 ## 7. Order of work
@@ -201,6 +208,12 @@ V-0, then V-1 and campaign T as planned. **As early as possible: the daily recor
 | Compass inputs as uncounted attempts | Counted |
 | DSR and PBO gate against the two grades | The grades replace it, for these campaigns |
 | Campaign T | Said explicitly: `ref-1` does not change |
+| **Judgement r2:** what a passkey really signs | Written out in Step 9 |
+| Removed coins and later data could leak into the past | Two hard rules in 3.1 |
+| "Does better on new days" was too loose | 180 days, 30 trades, both halves, signed by the owner. agy proposed "or"; it is "and" |
+| Long and short rules as one try | Counted apart |
+| Order of the list in `auto` | Recorded; decision in Step 11 |
+| D-44 point 2; stores approved by the owner | In D-55 and 3.1 |
 
 ## 9. Order software, spot and safety (research of 28-12-26, `gemini_order-software-spot_28-12-26.md`)
 

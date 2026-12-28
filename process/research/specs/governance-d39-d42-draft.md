@@ -502,7 +502,7 @@ entry (approved). Resolved 10-12-26 and removed: D-42 package location (`api/exe
   3. **This amends D-33 and the scope of D-42:** long and short, in perpetuals of Hyperliquid that pass locked limits on trade, history and data, and spot BTC and ETH at a licensed European exchange (Bitvavo), all ordered from the site by `mysite-exec`.
   4. The owner sets sizes and limits, with his signature. No calculation makes a position larger than that.
   5. First every opening or enlarging trade waits for the owner's yes, signed on his own device with a passkey; the site only passes it on. Later a strategy may trade by itself, by a signed switch per strategy. Closing for safety never waits.
-  6. **This amends D-44 point 3:** the asset selection may use the momentum measure, and data of Narrative, Screener, Perp and Pair Trading. Its order of coins appears on the proposals page and on research pages only. A label or text made by an AI is no part of it.
+  6. **This amends D-44 point 2 (for the proposals page) and point 3:** the asset selection may use the momentum measure, and data of Narrative, Screener, Perp and Pair Trading. Its order of coins appears on the proposals page and on research pages only. A label or text made by an AI is no part of it.
   7. Borrowing stays at most 1.0. Higher needs a decision of its own.
   8. For these strategies the two grades (28-12-26) replace the hard gate on DSR and PBO of Step 6.
   9. The order program uses its own thin gateways instead of NautilusTrader. On Hyperliquid stands only money for trading: a stolen trade key can lose all of it, though it cannot withdraw.
