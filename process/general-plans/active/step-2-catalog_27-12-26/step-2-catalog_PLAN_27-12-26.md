@@ -260,6 +260,7 @@ Branch `claude/step2-pr5-diagnostics`. New packages: `ruptures`, `stumpy`, `dcor
 | B43 | An answer that says something about the numbers (`flat-series`, `too-few-points`, `dependency-unavailable`) | `unavailable`; any other failure is `failed` |
 | B44 | A writer that died leaves `pending_input` | Replaced after 2 minutes by the next question, or by the worker's hourly tidying |
 | B45 | Step 25, thirty minutes on the PC | Rehearsed on a copy of real prices with a real worker process: first answers 5 to 41 s, worker at most 533 MB, lowest free memory 1,273 MB. The thirty minutes themselves follow after the merge, when the owner turns the worker on |
+| B46 | Seen on the live site on 28-12-26 after a restart, on a busy PC | The first `GET /api/catalog/series` took 40 to 49 s, the next ones 0.01 to 2.4 s: the list is made at the first question. No page asks it yet. Before Step 3 uses it, the list must be made after the start, not by the first visitor |
 
 ## Repairs r1 (builder, 27-12-26)
 

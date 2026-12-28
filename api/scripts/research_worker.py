@@ -132,7 +132,8 @@ def selftest() -> dict[str, Any]:
 
 def diagnostic_transform(job: queue.Job) -> bytes:
     """Its libraries take 350 MB and up to a minute, so they load with the first of these jobs; the heart goes on meanwhile."""
-    os.environ.setdefault("NUMBA_NUM_THREADS", str(threads()))
+    if "numba" not in sys.modules:                       # it reads this once, and refuses another number later
+        os.environ.setdefault("NUMBA_NUM_THREADS", str(threads()))
     import numpy as np
     import pyarrow as pa
 

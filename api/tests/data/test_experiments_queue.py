@@ -280,6 +280,7 @@ def test_a_queue_of_the_first_kind_is_taken_over_with_its_jobs(clock):
     db.close()
     assert (q.get(done).result, q.get(waiting).status) == (5, "queued")
     assert rows("PRAGMA user_version") == [(q.SCHEMA_VERSION,)] and rows("SELECT name FROM sqlite_master WHERE name = 'jobs_1'") == []
+    clock(seconds=1)
     assert q.submit({}, "A", b"1").status == "queued" and q.claim("w").job_id == waiting
 
 
