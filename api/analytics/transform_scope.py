@@ -7,10 +7,11 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-# Equal to `VALUE_WORDS` of `api/tests/pair_trading/no_verdict.py`; a test compares them.
-VALUE_WORDS = ("sentiment", "score", "rank", "signal", "verdict", "rating", "confidence", "bullish", "bearish",
+# `VALUE_WORDS` of `api/tests/pair_trading/no_verdict.py`, four of them as their stem (D-33 keeps those labels out of this
+# code); every series name holding such a word also holds its stem. A test compares the two lists.
+REFUSED_WORDS = ("sentiment", "score", "rank", "signal", "verdict", "rating", "confidence", "bullis", "bearis",
                "recommend", "suggest", "pick", "leader", "laggard", "outperform", "importance", "pressure",
-               "overhang", "resilien", "aggressive", "passive", "buying", "selling", "dumping", "accumulation")
+               "overhang", "resilien", "aggressiv", "passiv", "buying", "selling", "dumping", "accumulation")
 MONITORING_OPS = frozenset({
     "robust_z", "pct_rank", "kalman_beta", "fisher_corr", "vol_parkinson", "vol_garman_klass", "vol_yang_zhang",
     "drawdown", "cusum", "page_hinkley", "adwin", "simple_return", "log_return"})
@@ -27,7 +28,7 @@ def check_scope(scope: str, series_ids: Iterable[str], chain: Iterable[tuple[str
     if scope != "monitoring":
         return None
     for series_id in series_ids:
-        if any(word in series_id.casefold() for word in VALUE_WORDS):
+        if any(word in series_id.casefold() for word in REFUSED_WORDS):
             return "series-not-allowed-in-scope", f"{series_id} is for research only"
     for op, params in chain:
         if op not in MONITORING_OPS:

@@ -386,7 +386,7 @@ def test_on_a_page_of_the_site_no_answer_judges(ask, bars):
         assert s["transform_chain"][0]["op"] == transform_scope.shown_as("monitoring", op)[0]
         assert no_verdict.payload_problems(got) == []
         keys = [*(s["extras"] or {}).get("aligned", {}), *(s["extras"] or {}).get("static", {})]
-        assert not any(no_verdict.hits(k, transform_scope.VALUE_WORDS) for k in keys)
+        assert not any(no_verdict.hits(k, transform_scope.REFUSED_WORDS) for k in keys)
     assert one(ask({**CLOSE, "transforms": [{"op": "robust_z"}]}))["extras"]["static"] == {"bands": [-3.0, -2.0, 2.0, 3.0]}
 
 

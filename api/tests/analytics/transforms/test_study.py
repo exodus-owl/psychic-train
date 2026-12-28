@@ -98,17 +98,20 @@ def test_only_a_feature_of_one_line_is_a_rule(op):
 
 # --- scope --------------------------------------------------------------------------------------------------------------
 
-def test_the_refused_words_and_the_allowed_operations_stay_equal_to_their_source():
-    assert scope.VALUE_WORDS == no_verdict.VALUE_WORDS
+def test_the_refused_words_and_the_allowed_operations_stay_those_of_their_source():
+    assert len(scope.REFUSED_WORDS) == len(no_verdict.VALUE_WORDS)
+    for word, refused in zip(no_verdict.VALUE_WORDS, scope.REFUSED_WORDS):
+        assert word.startswith(refused) and len(word) - len(refused) <= 1
+        assert scope.check_scope("monitoring", [f"htf:x:BTC:1d:{word.upper()}_7"], [])[0] == "series-not-allowed-in-scope"
     assert scope.MONITORING_OPS <= set(TRANSFORMS)
     assert all(TRANSFORMS[op].op_class == "feature" and TRANSFORMS[op].causal is True for op in scope.MONITORING_OPS)
     for op, (name, fields) in scope.ALIASES.items():
         assert set(fields) <= set(TRANSFORMS[op].output_fields)
-        assert not no_verdict.hits(name, scope.VALUE_WORDS) and not any(no_verdict.hits(f, scope.VALUE_WORDS) for f in fields.values())
+        assert not no_verdict.hits(name, scope.REFUSED_WORDS) and not any(no_verdict.hits(f, scope.REFUSED_WORDS) for f in fields.values())
     for op in scope.MONITORING_OPS:                              # every name that leaves the site is a neutral one
         name, fields = scope.shown_as("monitoring", op)
         shown = [name, *(fields.get(f, f) for f in TRANSFORMS[op].output_fields)]
-        assert not any(no_verdict.hits(x, scope.VALUE_WORDS) for x in shown), op
+        assert not any(no_verdict.hits(x, scope.REFUSED_WORDS) for x in shown), op
 
 
 def test_every_other_operation_is_refused_on_a_page_and_allowed_in_research():
