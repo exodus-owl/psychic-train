@@ -716,6 +716,8 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
       await expect(page.getByTestId("pt-coin-table")).toBeVisible();
       await Promise.all([freshSeen, secSeen, cond.seen, scr.seen, cm.seen]);
       const initial = await tableTop(page);
+      const initialFresh = await page.getByTestId("freshness-strip").evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      const initialCount = await page.getByTestId("pt-headline-count").evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
 
       const steps: Array<[string, () => void, () => Promise<void>]> = [
         ["freshness", releaseFresh, async () => {
@@ -732,7 +734,11 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
         release();
         await waitReady();
         const now = await tableTop(page);
-        expect(Math.abs(now - initial), `${width}px after ${name}: ${initial} -> ${now}`).toBeLessThanOrEqual(2);
+        const nowFresh = await page.getByTestId("freshness-strip").evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+        const nowCount = await page.getByTestId("pt-headline-count").evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+        expect(Math.abs(now - initial), `${width}px table after ${name}: ${initial} -> ${now}`).toBeLessThanOrEqual(2);
+        expect(Math.abs(nowFresh - initialFresh), `${width}px freshness after ${name}: ${initialFresh} -> ${nowFresh}`).toBeLessThanOrEqual(2);
+        expect(Math.abs(nowCount - initialCount), `${width}px headline-count after ${name}: ${initialCount} -> ${nowCount}`).toBeLessThanOrEqual(2);
       }
 
       const overflow = await page.getByTestId("pt-chart-host").evaluate((el) => ({

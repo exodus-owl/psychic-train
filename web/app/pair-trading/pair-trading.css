@@ -2431,6 +2431,12 @@
   margin-left: var(--sp-2);
   min-height: 24px;
 }
+.pt-qm-fold--pending {
+  display: inline-flex;
+  align-items: center;
+  visibility: hidden;
+  pointer-events: none;
+}
 
 /* Quant Mode (4.3; UI-45), at 1024 px and wider only. The rail stays mounted but hidden (visibility removes it from
    the tab order and the accessibility tree); the FreshnessStrip keeps its bar line at 28 px with its other lines
@@ -2829,6 +2835,15 @@
 }
 /* Compact Pair-page timetable: keep the stage inside the viewport width so an initial fallback render cannot stretch
    the grid column to 720 px before ResizeObserver fires at 375 px. */
+/* Pair page resize stability (E-2 PR 5b, QD-8): grid/flex ancestors never stick at a wider intrinsic width when
+   narrowing the viewport without a reload (812 -> 375, 1440 -> 1200). */
+.pt-pair,
+.pt-workbench,
+.pt-workbench__canvas,
+.pt-workbench__evidence,
+.pt-pair-box,
+.pt-q4-slot,
+.pt-leg-evidence,
 .pt-pair-timetable,
 .pt-pair-timetable__stage {
   min-width: 0;
@@ -2851,6 +2866,35 @@
 .pt-tl-plot .pt-tl-retention-label,
 .pt-tl-plot .pt-tl-inside-note {
   background: var(--an-bg);
+}
+
+/* Pairs tab stale/busy state (E-2 PR 5b, QD-7 / PT-12). */
+.pt-scan-results--stale .pt-table-scroll {
+  opacity: 0.55;
+  transition: opacity 120ms ease;
+}
+.pt-scan-updating {
+  font-weight: 600;
+  color: var(--ink-1);
+}
+.pt-leg-disabled-note {
+  font-size: var(--fs-xs);
+  margin-left: var(--sp-1);
+}
+.pt-tl-key-svg {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 4px;
+  color: var(--an-ink-1);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.pt-tl-key-svg--filled {
+  fill: currentColor;
+}
+.pt-tl-key-svg--dashed {
+  stroke-dasharray: 2.5 2;
 }
 
 /* Loading stability (E-2 PR 5a): every sub-part above pt-coin-table and PairView owns its final height from first
@@ -2877,6 +2921,9 @@
 .pt-context-row--failed .pt-block-failed button {
   min-height: 24px;
   padding: 2px 8px;
+}
+.pt-shell-row {
+  min-height: 38px;
 }
 .pt-shell-meta {
   min-height: 36px;
@@ -3038,7 +3085,10 @@
     -webkit-line-clamp: 2;
   }
   .pt-shell-meta {
-    min-height: 112px;
+    min-height: 136px;
+  }
+  .pt-shell-meta .pt-status {
+    min-height: 76px;
   }
   .pt-shell-meta .pt-count-line {
     -webkit-line-clamp: 2;
