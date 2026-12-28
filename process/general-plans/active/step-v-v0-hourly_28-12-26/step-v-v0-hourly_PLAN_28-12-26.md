@@ -94,7 +94,7 @@ Rehearsal in a scratch data root with real answers: BTC, three kinds, the files 
 | B2 | An hour counts only when a value at or after its end is there. The first value of the first file (midnight) therefore gives the last hour of the day before | P2, P3 |
 | B3 | The premium of an hour is the close of its bar, so also the value at the end of the hour | Same rule as open interest |
 | B4 | The overlap check of open interest compares the hours both sides have, at least 480 of them; bars and premium must have exactly the same hours | A single missing 5-minute value would otherwise stop the kind for ever |
-| B5 | A month of open interest is finished when the file of its last day is there. Until then its days come from the newer files and `fapi`, and the whole month is read once more later | Files come one or two days late |
+| B5 | A month of open interest is finished when the first file of the next month is there, because its last hour ends in that file (review of #412). Until then its days come from the newer files and `fapi`, and the whole month is read once more later | Files come one or two days late |
 | B6 | No new month begins 5 minutes after the start of a run, the checks included; when nothing is left, the lists of files are read once a day | At most 10 minutes in the heavy-job lock |
 | B7 | Off for more than 29 days: open interest between the last stored hour and 29 days ago stays a gap | `openInterestHist` holds 30 days |
 | B8 | The daily Telegram overview puts switched-off systems with the same reason on one line | One more dataset made it longer than Telegram allows, and what fell off was the warnings at its end |
