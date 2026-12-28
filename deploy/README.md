@@ -1222,10 +1222,7 @@ manual `mysite-pair-archive`:
    Runs `api/scripts/probe_api_health.py`, escalates `api_unreachable` inside Python via
    `TelegramNotifier`, and restarts `mysite-api` at the third failed check in a row (about 6 minutes),
    never within 5 minutes of the last restart it asked for.
-5. **24/7 Linux `systemd` templates (`deploy/systemd/`):**
-   Copy `deploy/systemd/mysite-{api,web,collector}.service` to `/etc/systemd/system/`, set
-   `SCREENER_DATA_ROOT=/var/lib/my_site`, and place `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` /
-   `LSE_API_KEY` only in a `0600` `/etc/my_site/api.env` file outside the repo.
+5. **The Linux server:** section "Linux server" below.
 
 
 ## PC attention refresh
@@ -1342,6 +1339,42 @@ lake, writes only its answers, uses no key and asks nothing from the internet.
 Check, with `SCREENER_DATA_ROOT` and `SCREENER_CACHE_ROOT` set as the launcher sets them:
 `python -m api.scripts.research_worker enqueue canary_selftest`, and a minute later `... research_worker status`.
 On Linux: `deploy/systemd/mysite-research-worker.service`.
+
+## Linux server
+
+The programs as systemd units: `deploy/systemd/` (rules: ops spec (c4) and (d), guard `api/tests/deploy/test_systemd_units_guard.py`).
+The Windows PC stays the real site until the move. Updates, watch, backup, firewall and the daily attention tasks come in later pieces (S2 to S7).
+
+| Unit | What | Enabled |
+|---|---|---|
+| `mysite-api`, `mysite-web` | The site, on the Tailscale address only | yes |
+| `mysite-pair-collector`, `mysite-pair-archive.timer` | Pair Trading | yes |
+| `mysite-narrative-bot` | Telegram bot | yes, never while the PC runs one too |
+| `mysite-research-worker` | Heavy calculations; no network, no key | yes; it takes no job until its switch is on |
+| `mysite-collector` | X and Reddit | **no**, paused by the owner |
+
+Rules the install step (piece S4) must keep, each proven by a real run on 28-12-26:
+
+- **Python outside a home folder:** `UV_PYTHON_INSTALL_DIR=/opt/mysite-python` before every `uv sync`. The units cannot see `/home` or `/root`.
+- **DuckDB's extensions too:** `SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb` before `python -m api.scripts.install_duckdb_extensions`, readable by all.
+- **The queue file first:** `install -o mysite -g mysite-research -m 0660 /dev/null /var/lib/my_site/state/research/experiments.sqlite3`. When the API
+  makes it by itself, the worker (another user) may not write it and stops with `attempt to write a readonly database`.
+- **Git:** `git config --system --add safe.directory /opt/my_site`, else the archive job notes no version.
+- **The address:** `/etc/systemd/system/mysite-api.service.d/10-host.conf` and the same for `mysite-web`, with
+  `[Service]`, `Environment=MYSITE_TS_IP=<tailscale address>` and for the API `Environment=SCREENER_CORS_ORIGINS=http://<tailscale address>:3000`.
+  Without it nothing starts and nothing listens.
+- **Keys:** one file per program in `/etc/my_site/`, `root:root 0600`, outside the repo. `api.env`: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`,
+  `LSE_API_KEY`, `FRED_API_KEY`. The names of the other files stand in the units; `web.env` and `research-worker.env` hold no key.
+
+Daily use:
+
+| To do | Command |
+|---|---|
+| Is everything running? | `systemctl list-units 'mysite-*'` |
+| Read what a program says | `journalctl -u mysite-api -n 100` |
+| Restart one | `sudo systemctl restart mysite-api` |
+| Stop everything | `sudo systemctl stop 'mysite-*'` |
+| Turn the heavy calculations on or off | edit `/var/lib/my_site/state/system_toggles.json`, then `sudo systemctl restart mysite-research-worker`: it reads the file as it was at its start |
 
 ## Stream keys
 

@@ -115,6 +115,23 @@ def test_a_missing_extension_is_named_and_leaves_no_half_lake(lake, monkeypatch)
         put(rows(CLOSE, [1.0]))
 
 
+def test_the_extensions_may_stand_in_a_folder_of_their_own(monkeypatch, tmp_path):
+    """On the server no program has a home folder, where DuckDB would look for them."""
+    def folder():
+        con = cs.bare_connection()
+        try:
+            return con.execute("SELECT current_setting('extension_directory')").fetchone()[0]
+        finally:
+            con.close()
+
+    monkeypatch.delenv("SCREENER_DUCKDB_EXTENSIONS", raising=False)
+    usual = folder()
+    monkeypatch.setenv("SCREENER_DUCKDB_EXTENSIONS", str(tmp_path))
+    assert folder() == str(tmp_path) != usual
+    with pytest.raises(cs.LakeUnavailable, match="duckdb_extension_missing"):
+        cs._open(threads=1, memory_limit="256MB")
+
+
 def test_a_lake_copied_to_another_folder_opens_every_time(lake, tmp_path, monkeypatch):
     put(rows(CLOSE, [1.0, 2.0]))
     import shutil

@@ -16,6 +16,7 @@ for f in cache direction htf htf-budget quarantine llm_onboarding attention logs
 install -d -o mysite -g mysite -m 2751 $D/state
 for f in research state/research; do install -d -o mysite -g mysite-research -m 2770 $D/$f; done
 install -d -o mysite -g mysite-research -m 2750 $D/lake $D/lake/tmp
+install -o mysite -g mysite-research -m 0660 /dev/null $D/state/research/experiments.sqlite3
 install -d -o mysite-research -g mysite-research -m 0750 $D/lake/tmp/research-worker
 for f in cache/pair_trading cache/attention cache/attention/onboarding cache/_state; do install -d -o mysite -g mysite -m 2750 $D/$f; done
 install -o mysite -g mysite -m 0644 /dev/null $D/state/system_toggles.json; echo '{}' > $D/state/system_toggles.json
@@ -94,7 +95,7 @@ ls -la $D/state/research; journalctl -u mysite-research-worker --no-pager | tail
 ok "a lake made by the api" "inside mysite-api $PY -c 'import pandas as pd
 from api.data import catalog_store as c
 t=pd.date_range(\"2026-12-01\", periods=5, freq=\"1h\", tz=\"UTC\")
-c.append_batch(\"raw_exchange\", pd.DataFrame({\"series_id\":\"ohlcv:selftest:BTC:1h:close\",\"event_ts_utc\":t,\"value\":pd.array([1.0]*5,dtype=\"Float64\"),\"quality_flag\":\"ok\"}), source_version_base=\"selftest@1#0000000000000000\", run_meta={\"dataset_id\":\"lake_selftest\"})'"
+c.append_batch(\"raw_exchange\", pd.DataFrame({\"series_id\":\"ohlcv:selftest:BTC:1h:close\",\"event_ts_utc\":t,\"value\":pd.array([1.0]*5,dtype=\"Float64\"),\"quality_flag\":\"ok\"}), knowledge_ts_utc=None, source_version_base=\"selftest@1#0000000000000000\", run_meta={\"dataset_id\":\"lake_selftest\"})'"
 ok "api asks for a count of the lake" "$Q enqueue lake_probe"
 for i in $(seq 20); do $Q status > /tmp/st 2>&1; grep -qE '"done": 2|"failed": [1-9]' /tmp/st && break; sleep 3; done
 ok "worker reads the lake" "grep -q '\"done\": 2' /tmp/st"; cat /tmp/st; journalctl -u mysite-research-worker --no-pager | tail -4; ls -la $D/lake
