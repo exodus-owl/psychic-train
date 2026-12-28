@@ -343,10 +343,6 @@ def _backfill(ctx: Context) -> JobResult:
         if host in full:
             continue
         for interval in bar_store.FETCHED:
-            snap = ctx.ledger.snapshot(clock=ctx.clock).get(host)
-            if snap is None or snap.halted_until or snap.used * 2 >= snap.share:
-                full.add(host)
-                break
             key = (cid, sid, m.market, interval)
             if ctx.clock() - ctx.exhausted.get(key, float("-inf")) < 86400:
                 continue
@@ -357,6 +353,11 @@ def _backfill(ctx: Context) -> JobResult:
             step = timedelta(seconds=bar_store.STEP_S[interval])
             if first is None or first - step < pd.Timestamp(target):
                 continue
+            # Only for a series with something left to ask: a snapshot reads the ledger file of every host.
+            snap = ctx.ledger.snapshot(clock=ctx.clock).get(host)
+            if snap is None or snap.halted_until or snap.used * 2 >= snap.share:
+                full.add(host)
+                break
             start = max(pd.Timestamp(target), first - step * BACKFILL_CHUNK_BARS)
             r = _fetcher(ctx, sid)(m, interval, start.to_pydatetime(), first.to_pydatetime(), now=now, ctx=ctx)
             res.requests += r.requests
