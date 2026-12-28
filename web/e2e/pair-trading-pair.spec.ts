@@ -464,4 +464,72 @@ test.describe("/pair-trading/pair compact timetable (Timetable v2 Slice 5)", () 
       .toEqual([long, short, "2026-10-01", "2026-11-15", "2026-10-05T00:00Z"]);
     await expect(page.getByTestId("pt-tl-window")).toHaveText("2026-10-01 to 2026-11-15");
   });
+
+  test("late /conditions moves pt-ratio-chart-host and pt-q4-slot by <= 2 px at 1440 and 375 px", async ({ page }) => {
+    for (const width of [1440, 375] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      let release!: () => void;
+      let markSeen!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      const seen = new Promise<void>((r) => { markSeen = r; });
+      await page.route(/\/api\/pair-trading\/conditions(?:\?|$)/, async (route) => {
+        markSeen();
+        await held;
+        await route.continue();
+      });
+      await page.goto(url(facts().pairs.two_quote));
+      const chart = page.getByTestId("pt-ratio-chart-host");
+      const slot = page.getByTestId("pt-q4-slot");
+      await expect(chart).toBeVisible();
+      await expect(slot).toBeAttached();
+      await seen;
+      const beforeChart = await chart.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      const beforeSlot = await slot.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      release();
+      await expect(page.getByTestId("pt-context-bar")).toBeVisible();
+      const afterChart = await chart.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      const afterSlot = await slot.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      expect(Math.abs(afterChart - beforeChart), `${width}px chart: ${beforeChart} -> ${afterChart}`).toBeLessThanOrEqual(2);
+      expect(Math.abs(afterSlot - beforeSlot), `${width}px q4-slot: ${beforeSlot} -> ${afterSlot}`).toBeLessThanOrEqual(2);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
+  });
+});
+
+test.describe("/pair-trading/pair failed /conditions stability (E-2 PR 5a)", () => {
+  test.use({
+    allowExpectedErrors: {
+      http: [{ url: /\/api\/pair-trading\/conditions(?:\?|$)/, status: 500 }],
+      reason: "E-2 PR 5a verifies ContextBar keeps its height when /conditions returns 500",
+    },
+  });
+  test("failed /conditions moves pt-ratio-chart-host and pt-q4-slot by <= 2 px at 1440 and 375 px", async ({ page }) => {
+    for (const width of [1440, 375] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      let release!: () => void;
+      let markSeen!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      const seen = new Promise<void>((r) => { markSeen = r; });
+      await page.route(/\/api\/pair-trading\/conditions(?:\?|$)/, async (route) => {
+        markSeen();
+        await held;
+        await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "simulated" }) });
+      });
+      await page.goto(url(facts().pairs.two_quote));
+      const chart = page.getByTestId("pt-ratio-chart-host");
+      const slot = page.getByTestId("pt-q4-slot");
+      await expect(chart).toBeVisible();
+      await expect(slot).toBeAttached();
+      await seen;
+      const beforeChart = await chart.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      const beforeSlot = await slot.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      release();
+      await expect(page.getByTestId("pt-context-bar-error")).toBeVisible();
+      const afterChart = await chart.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      const afterSlot = await slot.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      expect(Math.abs(afterChart - beforeChart), `${width}px chart: ${beforeChart} -> ${afterChart}`).toBeLessThanOrEqual(2);
+      expect(Math.abs(afterSlot - beforeSlot), `${width}px q4-slot: ${beforeSlot} -> ${afterSlot}`).toBeLessThanOrEqual(2);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
+  });
 });

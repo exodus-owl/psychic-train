@@ -373,7 +373,11 @@ test.describe("/pair-trading Screen (Phase 03)", () => {
       await expect(page.getByTestId("pt-cm-beta-TRX")).toContainText(trx.beta!.toFixed(2));
       await expect(page.getByTestId("pt-btc-vol")).toHaveText(
         `BTC vol 7d ${vol(f.co_movement.btc_vol["7d"]!)}/day · 90d ${vol(f.co_movement.btc_vol["90d"]!)}/day`);
+      await expect(page.getByTestId("pt-cm-not-drawn")).toContainText("not enough history");
+      await page.getByTestId("pt-screen-details").locator("> summary").click();
+      await expect(page.getByTestId("pt-cm-not-drawn-ADA")).toBeVisible();
       await expect(page.getByTestId("pt-cm-not-drawn-ADA")).toContainText("not enough history");
+      await page.getByTestId("pt-screen-details").locator("> summary").click();
       await page.getByTestId("pt-sort-corr").click();
       const order = await page.getByTestId(/^pt-coin-row-/).evaluateAll((rows) => rows.map((r) =>
         (r as HTMLElement).dataset.testid!.replace("pt-coin-row-", "")));
@@ -551,4 +555,193 @@ test.describe("/pair-trading Screen table (PT-UI-2b2)", () => {
     await page.getByTestId("pt-brush-clear").click();
     expect((await shownRows(page)).length).toBe(all);
   });
+});
+
+test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
+  async function holdRoute(page: import("@playwright/test").Page, pattern: RegExp, status?: number) {
+    let release!: () => void;
+    let markSeen!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const seen = new Promise<void>((r) => { markSeen = r; });
+    await page.route(pattern, async (route) => {
+      markSeen();
+      await held;
+      if (status) {
+        await route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ detail: "simulated" }) });
+      } else {
+        await route.continue();
+      }
+    });
+    return { release, seen };
+  }
+
+  async function tableTop(page: import("@playwright/test").Page): Promise<number> {
+    return page.getByTestId("pt-coin-table").evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+  }
+
+  for (const width of [1440, 1280, 375] as const) {
+    for (const order of [["conditions", "screen", "cm"], ["cm", "screen", "conditions"]] as const) {
+      test(`pt-coin-table moves <= 2 px at ${width} px (${order.join(" -> ")})`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        const cond = await holdRoute(page, /\/api\/pair-trading\/conditions(?:\?|$)/);
+        const scr = await holdRoute(page, /\/api\/pair-trading\/screen(?:\?|$)/);
+        const cm = await holdRoute(page, /\/api\/pair-trading\/screen\/co-movement(?:\?|$)/);
+        await page.goto("/pair-trading");
+        await expect(page.getByTestId("pt-coin-table")).toBeVisible();
+        await Promise.all([cond.seen, scr.seen, cm.seen]);
+        const initial = await tableTop(page);
+
+        const gates = { conditions: cond, screen: scr, cm };
+        for (const step of order) {
+          gates[step].release();
+          if (step === "conditions") await expect(page.getByTestId("pt-context-bar")).toBeVisible();
+          if (step === "screen") await expect(page.getByTestId("pt-chart")).toBeVisible();
+          if (step === "cm") await expect(page.getByTestId("pt-cm-list-span")).toBeVisible();
+          const now = await tableTop(page);
+          expect(Math.abs(now - initial), `${width}px after ${step}: ${initial} -> ${now}`).toBeLessThanOrEqual(2);
+        }
+      });
+    }
+  }
+
+  test.describe("when /screen fails with HTTP 500", () => {
+    test.use({
+      allowExpectedErrors: {
+        http: [{ url: /\/api\/pair-trading\/screen(?:\?|$)/, status: 500 }],
+        reason: "E-2 PR 5a verifies table stability when /api/pair-trading/screen returns 500",
+      },
+    });
+    test("pt-coin-table moves <= 2 px at 1440 and 375 px when /screen fails", async ({ page }) => {
+      for (const width of [1440, 375] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        const scr = await holdRoute(page, /\/api\/pair-trading\/screen(?:\?|$)/, 500);
+        await page.goto("/pair-trading");
+        await expect(page.getByTestId("pt-coin-table")).toBeVisible();
+        await scr.seen;
+        const before = await tableTop(page);
+        scr.release();
+        await expect(page.getByTestId("pt-screen-error")).toBeVisible();
+        const after = await tableTop(page);
+        expect(Math.abs(after - before), `${width}px /screen 500: ${before} -> ${after}`).toBeLessThanOrEqual(2);
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      }
+    });
+  });
+
+  test("mid-click on Long TRX (below renamed rows) while /conditions, /screen and /co-movement resolve is never lost", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const cond = await holdRoute(page, /\/api\/pair-trading\/conditions(?:\?|$)/);
+    const scr = await holdRoute(page, /\/api\/pair-trading\/screen(?:\?|$)/);
+    const cm = await holdRoute(page, /\/api\/pair-trading\/screen\/co-movement(?:\?|$)/);
+    await page.goto("/pair-trading");
+    const btn = page.getByTestId("pt-choose-long-TRX");
+    await expect(btn).toBeVisible();
+    await Promise.all([cond.seen, scr.seen, cm.seen]);
+    await btn.scrollIntoViewIfNeeded();
+    const box = (await btn.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    cond.release();
+    scr.release();
+    cm.release();
+    await expect(page.getByTestId("pt-context-bar")).toBeVisible();
+    await expect(page.getByTestId("pt-chart")).toBeVisible();
+    await expect(page.getByTestId("pt-cm-list-span")).toBeVisible();
+    await page.mouse.up();
+    await expect(page).toHaveURL(/long=TRX/);
+  });
+
+  for (const width of [1440, 375] as const) {
+    test(`pt-coin-table moves <= 2 px at ${width} px with long freshness and section texts, and chart never scrolls`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      let releaseFresh!: () => void;
+      let markFresh!: () => void;
+      const freshHeld = new Promise<void>((r) => { releaseFresh = r; });
+      const freshSeen = new Promise<void>((r) => { markFresh = r; });
+      await page.route(/\/api\/freshness\/summary(?:\?|$)/, async (route) => {
+        markFresh();
+        await freshHeld;
+        const resp = await route.fetch();
+        const body = await resp.json();
+        const pt = body.domains?.pair_trading ?? {};
+        await route.fulfill({
+          response: resp,
+          json: {
+            ...body,
+            domains: {
+              ...body.domains,
+              pair_trading: {
+                ...pt,
+                status: "warning",
+                alerts: [
+                  "pair_trading_collector:collector_stopped",
+                  "pair_trading_feeds:timeout",
+                  "pair_trading_supply_archive:archive_gap",
+                  "stale_collector_heartbeat_on_secondary_venue_mirror",
+                ],
+              },
+            },
+          },
+        });
+      });
+
+      let releaseSec!: () => void;
+      let markSec!: () => void;
+      const secHeld = new Promise<void>((r) => { releaseSec = r; });
+      const secSeen = new Promise<void>((r) => { markSec = r; });
+      await page.route(/\/api\/pair-trading\/section(?:\?|$)/, async (route) => {
+        markSec();
+        await secHeld;
+        const resp = await route.fetch();
+        const body = await resp.json();
+        await route.fulfill({
+          response: resp,
+          json: {
+            ...body,
+            headlines_24h: {
+              ...(body.headlines_24h ?? {}),
+              lanes_collected: 2,
+              lanes_approved: 5,
+              stored: { state: "ok", value: 148, reason: "", prov: null, unavailable_since: null },
+            },
+          },
+        });
+      });
+
+      const cond = await holdRoute(page, /\/api\/pair-trading\/conditions(?:\?|$)/);
+      const scr = await holdRoute(page, /\/api\/pair-trading\/screen(?:\?|$)/);
+      const cm = await holdRoute(page, /\/api\/pair-trading\/screen\/co-movement(?:\?|$)/);
+
+      await page.goto("/pair-trading");
+      await expect(page.getByTestId("pt-coin-table")).toBeVisible();
+      await Promise.all([freshSeen, secSeen, cond.seen, scr.seen, cm.seen]);
+      const initial = await tableTop(page);
+
+      const steps: Array<[string, () => void, () => Promise<void>]> = [
+        ["freshness", releaseFresh, async () => {
+          await expect(page.getByTestId("strip-alerts")).toBeVisible();
+          await expect(page.getByTestId("strip-alerts-more")).toHaveText("+3 more (System)");
+          await expect(page.getByTestId("strip-alerts-more")).toHaveAttribute("href", "/system");
+        }],
+        ["section", releaseSec, async () => { await expect(page.getByTestId("pt-section-status")).toBeVisible(); }],
+        ["conditions", cond.release, async () => { await expect(page.getByTestId("pt-context-bar")).toBeVisible(); }],
+        ["screen", scr.release, async () => { await expect(page.getByTestId("pt-chart")).toBeVisible(); }],
+        ["cm", cm.release, async () => { await expect(page.getByTestId("pt-cm-list-span")).toBeVisible(); }],
+      ];
+      for (const [name, release, waitReady] of steps) {
+        release();
+        await waitReady();
+        const now = await tableTop(page);
+        expect(Math.abs(now - initial), `${width}px after ${name}: ${initial} -> ${now}`).toBeLessThanOrEqual(2);
+      }
+
+      const overflow = await page.getByTestId("pt-chart-host").evaluate((el) => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        overflowY: getComputedStyle(el).overflowY,
+      }));
+      expect(overflow.overflowY).not.toBe("auto");
+      expect(overflow.scrollHeight).toBeLessThanOrEqual(overflow.clientHeight);
+    });
+  }
 });

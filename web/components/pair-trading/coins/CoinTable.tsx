@@ -232,20 +232,34 @@ export function CoinTable({ chart }: { chart?: ReactNode } = {}) {
           {sort ? `sorted by ${sortCol?.label ?? sort.key} (${sort.dir === "asc" ? "low to high" : "high to low"}); ${noValue} rows without a value last` : "universe order"} · click a header to sort
         </p>
       )}
-      {cmData && (
-        <p data-testid="pt-cm-list-span" className="pt-meta">
-          {cmData.reference.span.value
-            ? `${cmData.tf} bars, ${cmData.window} = ${cmData.reference.span.value.bars_expected} returns ending ${formatWhen(cmData.reference.span.value.end)}`
-            : "BTC series unavailable for co-movement"} · <span data-testid="pt-btc-vol">{btcVolLine(cmData)}</span>
-        </p>
+      {coMove && (
+        <div className="pt-cm-list-span-slot">
+          {cmData ? (
+            <p data-testid="pt-cm-list-span" className="pt-meta">
+              {cmData.reference.span.value
+                ? `${cmData.tf} bars, ${cmData.window} = ${cmData.reference.span.value.bars_expected} returns ending ${formatWhen(cmData.reference.span.value.end)}`
+                : "BTC series unavailable for co-movement"} · <span data-testid="pt-btc-vol">{btcVolLine(cmData)}</span>
+            </p>
+          ) : coMove.error ? (
+            serverWords(coMove.error) ? (
+              <BlockRefused words={serverWords(coMove.error)!} at={coMove.failedAt ?? Date.now()}
+                            shownLoadedAt={null} testId="pt-cm-list-error" />
+            ) : (
+              <BlockFailed block="Co-movement" error={coMove.error} at={coMove.failedAt ?? Date.now()} onRetry={coMove.reload}
+                           shownLoadedAt={null} testId="pt-cm-list-error" />
+            )
+          ) : (
+            <p className="pt-meta pt-muted" aria-hidden="true">Co-movement loading…</p>
+          )}
+          {cmData && coMove.error && (serverWords(coMove.error) ? (
+            <BlockRefused words={serverWords(coMove.error)!} at={coMove.failedAt ?? Date.now()}
+                          shownLoadedAt={cmData.generated_at} testId="pt-cm-list-error" />
+          ) : (
+            <BlockFailed block="Co-movement" error={coMove.error} at={coMove.failedAt ?? Date.now()} onRetry={coMove.reload}
+                         shownLoadedAt={cmData.generated_at} testId="pt-cm-list-error" />
+          ))}
+        </div>
       )}
-      {coMove?.error && (serverWords(coMove.error) ? (
-        <BlockRefused words={serverWords(coMove.error)!} at={coMove.failedAt ?? Date.now()}
-                      shownLoadedAt={cmData?.generated_at ?? null} testId="pt-cm-list-error" />
-      ) : (
-        <BlockFailed block="Co-movement" error={coMove.error} at={coMove.failedAt ?? Date.now()} onRetry={coMove.reload}
-                     shownLoadedAt={cmData?.generated_at ?? null} testId="pt-cm-list-error" />
-      ))}
       {group === "4" && events.error && (
         <BlockFailed block="Events and supply" error={events.error} at={events.failedAt ?? Date.now()} onRetry={events.retry}
                      shownLoadedAt={events.data?.generated_at ?? null} testId="pt-ev-error" />
