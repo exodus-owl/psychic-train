@@ -1,7 +1,7 @@
-"""MF-1a: archive Hyperliquid perp candles (1d, 4h, 1h) for every perp, delisted included.
+"""MF-1a: archive Hyperliquid perp candles (1d, 4h, 1h) for every perp, delisted included; 15m for BTC, ETH and SOL.
 
-`candleSnapshot` serves only the newest 5,000 candles per interval (about 208 days at
-1h, 833 at 4h), so the first run backfills the whole window and later runs fetch from
+`candleSnapshot` serves only the newest 5,000 candles per interval (about 52 days at 15m,
+208 at 1h, 833 at 4h), so the first run backfills the whole window and later runs fetch from
 the per-(interval, coin) cursor to now. An outage therefore heals itself as long as it
 is shorter than the window. Runs every 4 hours at :01 (after the 4h close); the 1d bar
 is picked up by the 00:01 run. Delisted names are fetched once. Raw responses only:
@@ -17,7 +17,10 @@ from api.data.hl_archive import HeavyRun, InfoError, InfoRejected, RunSummary
 DATASET = "lake_hl_perp_bars"
 WINDOW = 5000
 _HOUR_MS = 3_600_000
-INTERVALS: tuple[tuple[str, int], ...] = (("4h", 4 * _HOUR_MS), ("1h", _HOUR_MS), ("1d", 24 * _HOUR_MS))
+# Interval, its length, and the coins it is kept for (None: every perp). 15m is for research only (Step V, V-0).
+INTERVALS: tuple[tuple[str, int, tuple[str, ...] | None], ...] = (
+    ("4h", 4 * _HOUR_MS, None), ("1h", _HOUR_MS, None), ("1d", 24 * _HOUR_MS, None),
+    ("15m", _HOUR_MS // 4, ("BTC", "ETH", "SOL")))
 SLOT = (timedelta(hours=4), timedelta(minutes=1))
 
 
@@ -62,9 +65,10 @@ def _fetch_series(run: HeavyRun, perp: hl_archive.Perp, interval: str, step: int
 
 
 def _work(run: HeavyRun) -> None:
-    for interval, step in INTERVALS:
+    for interval, step, coins in INTERVALS:
         for perp in run.perps:
-            _fetch_series(run, perp, interval, step)
+            if coins is None or perp.name in coins:
+                _fetch_series(run, perp, interval, step)
 
 
 def run(now: datetime | None = None, **kwargs) -> RunSummary:

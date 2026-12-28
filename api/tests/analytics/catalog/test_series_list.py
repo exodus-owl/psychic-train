@@ -171,6 +171,11 @@ def test_the_chosen_series_of_a_chain_gets_its_comparison(ask, monkeypatch):
     ("stablecoins:defillama:usdt:1d:circulating_usd", ("USDT in circulation (DefiLlama)", "USD", "linear")),
     ("perp:hyperliquid-ctx:BTC:1h:premium", ("BTC premium (hyperliquid ctx)", "fraction", "linear")),
     ("perp:hyperliquid-ctx:BTC:1h:funding_pred", ("BTC funding pred (hyperliquid ctx)", "fraction", "linear")),
+    ("perp:binance-usdm-metrics:BTCUSDT:1h:open_interest_coin", ("BTCUSDT open interest coin (binance usdm metrics)", "coins", "linear")),
+    ("perp:binance-usdm-metrics:BTCUSDT:1h:premium_index", ("BTCUSDT premium index (binance usdm metrics)", "fraction", "linear")),
+    ("macro:fred:DGS10:-:value", ("FRED DGS10: 10-year US bonds, yield", "percent", "linear")),
+    ("macro:fred:VIXCLS:-:value", ("FRED VIXCLS: expected swings of US shares, 30 days (VIX)", "index", "linear")),
+    ("macro:fred:WALCL:-:value", ("FRED WALCL", "USD millions", "linear")),
 ])
 def test_every_field_says_its_own_unit(series_id, said):
     assert sources.describe(registry.parse_series_id(series_id)) == said
