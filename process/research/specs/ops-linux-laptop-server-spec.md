@@ -3,7 +3,7 @@ name: research:ops-linux-laptop-server-spec
 description: "Ops SPEC: move the justowling production stack from the owner's Windows PC to a 24/7 headless Debian 13 business laptop on mains power (battery capped at 45-55 % as a built-in DC UPS), reachable only over Tailscale. Covers the host role and topology against D-42 and Step 11, hardware requirements and purchase acceptance tests, the OS and power baseline, the systemd unit set with cgroup v2 slices (prod-core, research-batch, exec-isolated), per-service 0600 secrets, the nftables + Tailscale boundary, Linux ports of sync-main and watch-api, storage and backups, the zero-data-loss Windows-to-Linux cutover with a 48 h rollback, the [STEP-n SYNC] and [SYNCED 22-12-26] amendments, and the hard exit gate."
 keywords: linux, laptop, server, 24/7, headless, debian 13, trixie, ubuntu 24.04, systemd, cgroup v2, slice, memorymax, tlp, charge threshold, battery, dc ups, power-watch, ac power on, ac recovery, rj45, nvme, tbw, ext4, noatime, tailscale, nftables, magicdns, environmentfile 0600, systemd-creds, unattended-upgrades, chrony, sync-main, watch-api, live checkout, d-37, d-42, step 11, exec host, host_role, migration, cutover, sqlite backup, sha256 manifest, rollback
 date: 10-12-26
-revision: r2.2 (14-12-26, adds section (j) external heartbeat); previously r2.1 (10-12-26) — owner review r2 (1 CRITICAL, 1 HIGH, 1 MEDIUM) patched on top of r2; see "Review log"
+revision: r3 (28-12-26, the bought machine is an HP desktop: note directly under the status); previously r2.2 (14-12-26, adds section (j) external heartbeat) and r2.1 (10-12-26) — owner review r2 (1 CRITICAL, 1 HIGH, 1 MEDIUM) patched on top of r2; see "Review log"
 status: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26; spikes run on the real laptop). No PLAN, no code. Q1 = B (one Linux laptop runs P3 and P4* co-hosted with same-box isolation, amending D-42 and Step 11, 14-12-26); Q2–Q6 decided 10/14-12-26.
 ---
 
@@ -14,6 +14,35 @@ gates; no implementation plan, no production code. Tags: `[STEP-n SYNC]` an amen
 must land with or before the step that needs it; Narrative and Pair Trading rows are synced to main 40987387 (22-12-26); `[SPIKE]` a fact the PLAN must prove on the
 real laptop or pinned versions before code; `[PLAN VERIFY]` re-check on `main` at PLAN; `[OWNER]` an owner action or
 purchase that no agent performs; the former INNOVATE choices were settled 22-12-26.
+
+## r3 (28-12-26): the bought machine is an HP desktop
+
+Bought: HP ProDesk 600 G5 SFF, i5-9500 (6 cores, 6 threads), 8 GB, 256 GB SSD, no battery. Judged by agy in two rounds
+(`server-change-note-review-r1_28-12-26.md`, round 2 approved). **Where this note and a later section differ, this note holds.**
+"Laptop" below reads "server". The tables d1, d2 (memory) and c2 are changed in place.
+
+| Section | Now |
+|---|---|
+| (b) requirements, A1 to A7 | R1 to R5 are met by the purchase decision of the owner. A1 (watts) for information; A2 (battery) dropped; A3 = pull the plug during normal work: starts by itself, all units active, every database `ok`; A6 stays: `smartctl` on arrival is saved, more than 50% wear or any media error means return or replace |
+| (c3) | Battery, panel and lid rows dropped. No sleep, power on after a power cut (BIOS), Wake-on-LAN and radios off stay. Kernel line gets `fsck.repair=yes`; ext4 keeps `barrier=1,data=ordered` |
+| (d7), g3, rows that name `mysite-power-watch` | Not built before Step 11. With it comes a USB battery backup for server and router, **before the first real money**. Until then a power cut is a hard stop |
+| (d8) | `mysite-power` comes with (d7) |
+| (g2) | The local set leaves out exchange prices that can be fetched again; the list in the script names them. The copy on the PC follows the same list |
+| Q1 = B (live trading on this machine) | The owner confirms it again before Step 11, because the battery is gone |
+| Memory | 16 GB before Step 6 |
+| Network chip | Intel I219: TSO and GSO off only after "Hardware Unit Hang" in the log |
+
+**Found while planning S1, checked against main `01b39476`. Four points where this spec did not fit the code:**
+
+| # | Fact | Now |
+|---|---|---|
+| N1 | `cache.require_single_root()` ends a program that has `SCREENER_DATA_ROOT` without `SCREENER_CACHE_ROOT`; other stores would write into the checkout. No unit and no line of this spec set it | Every unit that runs `api` code sets both |
+| N2 | The research worker reads its switch in `state/system_toggles.json`. (d2) hid that file, so the worker would stay off for ever | `BindReadOnlyPaths=-/var/lib/my_site/state/system_toggles.json`, file mode `0644`. The bind keeps the file as it was at the start, so a changed switch needs `systemctl restart mysite-research-worker` |
+| N3 | `uv` puts its Python in the home folder of whoever ran it; `ProtectHome=yes` hides it and no unit starts | `UV_PYTHON_INSTALL_DIR=/opt/mysite-python` for the install step and for sync-main |
+| N4 | DuckDB looks for its extensions in the home folder; the units' users have none | `SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb` sets `extension_directory` in `catalog_store.bare_connection` |
+
+And for S2: `probe_api_health.py` writes `state/api_probe.json` and, for its alerts, `state/supervisor.sqlite3`. The watch unit
+therefore cannot be read-only as (d2) says; the S2 plan settles how.
 
 ## Summary
 
@@ -198,13 +227,13 @@ The whole NVMe is one LVM volume group (`vg0`) after the EFI partition, so every
 the large data space and `/` holds only the OS, `/opt/my_site`, the venvs, `node_modules`, `/var/cache` and the journal
 (review r2 #2). Logical volumes grow online (`lvextend -r`); about 15 % of the group stays unallocated for that.
 
-| Logical volume → mount | Size on 2 TB (1 TB: halve the data and backup volumes) | FS, options | Holds |
+| Logical volume → mount | Size on 256 GB (about 238 GiB usable, some 30 stay free) | FS, options | Holds |
 |---|---|---|---|
-| `root` → `/` | 80 GB | ext4, `noatime` | OS, `/opt/my_site`, venvs, `node_modules`, `/var/cache/my_site-deploy`, journal (`SystemMaxUse=2G`), swap file. |
-| `data` → `/var/lib/my_site` | 1.1 TB | ext4, `noatime`, `tune2fs -m 1` | `SCREENER_DATA_ROOT`: cache, state, direction, htf, lake, archive, research. |
-| `exec` → `/var/lib/my_site_exec` | 16 GB | ext4, `noatime` | Step 11 live state (c4). |
-| `execpaper` → `/var/lib/my_site_exec_paper` | 16 GB | ext4, `noatime` | Step 10 paper state (c4). |
-| `backup` → `/var/lib/my_site_backup` | 450 GB | ext4, `noatime` | Two local backup sets (g2). Sized ≥ 2 × the data volume's used space; the daily digest warns at 80 % full. |
+| `root` → `/` | 50 GB, the swap file included | ext4, `noatime` | OS, `/opt/my_site`, venvs, `node_modules`, `/var/cache/my_site-deploy`, journal (`SystemMaxUse=2G`), swap file. |
+| `data` → `/var/lib/my_site` | 90 GB | ext4, `noatime`, `tune2fs -m 1` | `SCREENER_DATA_ROOT`: cache, state, direction, htf, lake, archive, research. |
+| `exec` → `/var/lib/my_site_exec` | 8 GB | ext4, `noatime` | Step 11 live state (c4). |
+| `execpaper` → `/var/lib/my_site_exec_paper` | 8 GB | ext4, `noatime` | Step 10 paper state (c4). |
+| `backup` → `/var/lib/my_site_backup` | 50 GB | ext4, `noatime` | Two local backup sets (g2). Holds only what cannot be fetched again (r3); the daily digest warns at 80 % full. |
 | swap file on `/` | 8 GiB | `vm.swappiness=10` | Headroom against a burst OOM kill of `mysite-api`; slices still cap each tenant (d1) `[SPIKE: confirm no thrash in A7]`. |
 
 Each root is a real mount point, not a symlink, so `cache._validate_external_root()` accepts the data root. A full
@@ -294,16 +323,15 @@ one database's directory, never write on the whole data root.
 
 ## (d) Systemd units, slices and the Linux ports
 
-### d1. Slices (cgroup v2), sized for 32 GB / 8c16t
+### d1. Slices (cgroup v2), sized for 8 GB / 6 cores without hyper-threading
 
 | Slice | `CPUWeight` | `IOWeight` | Memory | Members |
 |---|---|---|---|---|
-| `prod-core.slice` | 500 | 500 | `MemoryLow=4G` | api, web, watch, sync, pair collector/archive, narrative bot, attention refresh, collector(s), power watch |
-| `research-batch.slice` | 50 | 100 | `MemoryMax=16G`, `CPUQuota=1000%` (≤ 10 of 16 threads) | research worker, backup |
-| `exec-isolated.slice` | 1000 | 1000 | `MemoryMin=1G` | `mysite-exec*`, `mysite-exec-paper` |
+| `prod-core.slice` | 500 | 500 | `MemoryLow=2G` | api, web, watch, sync, pair collector/archive, narrative bot, attention refresh, collector(s), power watch |
+| `research-batch.slice` | 50 | 100 | `MemoryMax=3G`, `MemorySwapMax=1G`, `CPUQuota=400%` (4 of 6 cores) | research worker, backup |
+| `exec-isolated.slice` | 1000 | 1000 | `MemoryMin=512M` | `mysite-exec*`, `mysite-exec-paper` |
 
-A batch job can never take more than 10 threads or 16 GB, and the API and exec keep CPU and I/O priority. On a 6-core
-laptop the PLAN scales `CPUQuota` to `(threads − 6) × 100 %` `[PLAN VERIFY]`.
+A batch job can never take more than 4 cores or 3 GB, and the API and exec keep CPU and I/O priority.
 
 ### d2. Unit contract (prod-core and batch; exec per Step 11 with the c4 roots)
 
@@ -322,21 +350,21 @@ the bind makes a not-yet-created child (for example before Step 11 exists) a no-
 
 | Unit | `User=` | `EnvironmentFile=` | `ExecStart=` (venv interpreter, never `uv run`) | Writable (`ReadWritePaths=`) | Other paths | Memory |
 |---|---|---|---|---|---|---|
-| `mysite-api` | `mysite` | `-/etc/my_site/api.env` | `/opt/my_site/api/.venv/bin/python -m uvicorn api.main:app --host 100.x.y.z --port 8000 --workers 1` | `/var/lib/my_site` (every prod subdirectory it owns; the c4 modes keep it out of `state/sync`) | — | `MemoryHigh=4G`, `MemoryMax=6G` |
-| `mysite-web` | `mysite` | `-/etc/my_site/web.env` (nothing secret) | `/usr/bin/node /opt/my_site/web/node_modules/next/dist/bin/next start -H 100.x.y.z -p 3000` (cwd `web/`) `[PLAN VERIFY: same as start-web.ps1]` | `-/opt/my_site/web/.next/cache` (the `-` prefix: a missing path never fails start with `EXIT_NAMESPACE`) | `InaccessiblePaths=/var/lib/my_site` `[PLAN VERIFY: the web server reads nothing under the data root, including the build marker]` | `MemoryHigh=1536M`, `MemoryMax=2G` |
+| `mysite-api` | `mysite` | `-/etc/my_site/api.env` | `/opt/my_site/api/.venv/bin/python -m uvicorn api.main:app --host 100.x.y.z --port 8000 --workers 1` | `/var/lib/my_site` (every prod subdirectory it owns; the c4 modes keep it out of `state/sync`) | — | `MemoryHigh=2G`, `MemoryMax=3G` |
+| `mysite-web` | `mysite` | `-/etc/my_site/web.env` (nothing secret) | `/usr/bin/node /opt/my_site/web/node_modules/next/dist/bin/next start -H 100.x.y.z -p 3000` (cwd `web/`) `[PLAN VERIFY: same as start-web.ps1]` | `-/opt/my_site/web/.next/cache` (the `-` prefix: a missing path never fails start with `EXIT_NAMESPACE`) | `InaccessiblePaths=/var/lib/my_site` `[PLAN VERIFY: the web server reads nothing under the data root, including the build marker]` | `MemoryHigh=768M`, `MemoryMax=1G` |
 | `mysite-watch-api` (+ timer) | `mysite-watch` | `-/etc/my_site/watch.env` | d6 | none | `ReadOnlyPaths=/var/lib/my_site/state /var/lib/my_site/cache/pair_trading/_collector` | `MemoryMax=256M` |
 | `mysite-sync-main` (+ timer) | `mysite-deploy` | `-/etc/my_site/watch.env` (Telegram alert only) | d5 | `/opt/my_site`; `BindPaths=/var/lib/my_site/state/sync`; `CacheDirectory=my_site-deploy` | `TemporaryFileSystem=/var/lib/my_site:ro` (hides the rest of the data root); `Environment=UV_CACHE_DIR=/var/cache/my_site-deploy/uv XDG_CACHE_HOME=/var/cache/my_site-deploy/xdg npm_config_cache=/var/cache/my_site-deploy/npm npm_config_store_dir=/var/cache/my_site-deploy/pnpm-store HOME=/var/cache/my_site-deploy` `[SPIKE: pnpm hard-links from the store need the store and /opt on the same filesystem (both on `/`)]` | `MemoryMax=3G` (web build) |
-| `mysite-pair-collector` | `mysite` | `-/etc/my_site/pair-trading.env` | as `start-pair-collector.ps1` `[SYNCED 22-12-26]` | `/var/lib/my_site/cache/pair_trading` (+ its log path) `[PLAN VERIFY]` | `ReadOnlyPaths=/var/lib/my_site` | `MemoryHigh=1G`, `MemoryMax=2G` |
-| `mysite-pair-archive` (+ timer) | `mysite` | `-/etc/my_site/pair-trading.env` | as `start-pair-archive.ps1` `[SYNCED 22-12-26]` | `/var/lib/my_site/cache/pair_trading` `[PLAN VERIFY]` | `ReadOnlyPaths=/var/lib/my_site` | `MemoryMax=2G` |
+| `mysite-pair-collector` | `mysite` | `-/etc/my_site/pair-trading.env` | as `start-pair-collector.ps1` `[SYNCED 22-12-26]` | `/var/lib/my_site/cache/pair_trading` (+ its log path) `[PLAN VERIFY]` | `ReadOnlyPaths=/var/lib/my_site` | `MemoryHigh=768M`, `MemoryMax=1G` |
+| `mysite-pair-archive` (+ timer) | `mysite` | `-/etc/my_site/pair-trading.env` | as `start-pair-archive.ps1` `[SYNCED 22-12-26]` | `/var/lib/my_site/cache/pair_trading` `[PLAN VERIFY]` | `ReadOnlyPaths=/var/lib/my_site` | `MemoryMax=1G` |
 | `mysite-narrative-bot` | `mysite` | `-/etc/my_site/narrative.env` | `… -m api.data.attention.llm_onboarding_bot` with `SCREENER_NARRATIVE_BOT=1` `[SYNCED 22-12-26]` | `/var/lib/my_site/llm_onboarding` + the bot's state/budget paths `[PLAN VERIFY]` | `ReadOnlyPaths=/var/lib/my_site` | `MemoryHigh=512M`, `MemoryMax=1G` |
-| `mysite-attention-refresh` (+ timer) | `mysite` | `-/etc/my_site/attention.env` | the step list of `run-attention-refresh.ps1`, same order, fatal/non-fatal rules and `attention_refresh_failed` alert `[SYNCED 22-12-26]` Settled: one stdlib-only Python driver (`deploy/linux/run_attention.py`) with a `refresh` and a `voices` profile, tested in CI. | `/var/lib/my_site/attention /var/lib/my_site/cache/attention /var/lib/my_site/logs` `[PLAN VERIFY]` | `ReadOnlyPaths=/var/lib/my_site` | `MemoryMax=2G` |
-| `mysite-attention-voices` (+ timer) | `mysite` | `-/etc/my_site/attention-voices.env` | `run_attention.py voices`: `telegram_channels`, `news_gov`, `github_dev`, `youtube_channels`, `farcaster`, `tiktok_rotated`, `reddit_monid`, each non-fatal, behind its own `social_gate.py --system` switch, and given only its own key | as `mysite-attention-refresh` | `ReadOnlyPaths=/var/lib/my_site` | `MemoryMax=2G` |
-| `mysite-collector` (+ doctor) | `mysite` | `-/etc/my_site/collector.env` | existing unit's module, `--group xreader` venv | `/var/lib/my_site/attention` (+ `_pc_state`) `[PLAN VERIFY]` | `ReadOnlyPaths=/var/lib/my_site` | `MemoryMax=2G` |
-| `mysite-research-worker` | `mysite-research` | none (no keys, no network) | `… -m api.scripts.research_worker run` | `BindPaths=/var/lib/my_site/lake/tmp/research-worker /var/lib/my_site/state/research /var/lib/my_site/research`; `UMask=0007` | `TemporaryFileSystem=/var/lib/my_site:ro` + `BindReadOnlyPaths=/var/lib/my_site/lake -/var/lib/my_site/archive` (everything else in the data root, including `supervisor.sqlite3`, `direction/` and `cache/`, is simply absent, Step 1); `IPAddressDeny=any`, `RestrictAddressFamilies=AF_UNIX`, `Nice=10`, `Environment=TMPDIR=/var/lib/my_site/lake/tmp/research-worker` | `MemoryMax=` from the Step 1 soak (≥ DuckDB `memory_limit` + 2 GB) `[SPIKE]` |
+| `mysite-attention-refresh` (+ timer) | `mysite` | `-/etc/my_site/attention.env` | the step list of `run-attention-refresh.ps1`, same order, fatal/non-fatal rules and `attention_refresh_failed` alert `[SYNCED 22-12-26]` Settled: one stdlib-only Python driver (`deploy/linux/run_attention.py`) with a `refresh` and a `voices` profile, tested in CI. | `/var/lib/my_site/attention /var/lib/my_site/cache/attention /var/lib/my_site/logs` `[PLAN VERIFY]` | `ReadOnlyPaths=/var/lib/my_site` | `MemoryMax=1G` |
+| `mysite-attention-voices` (+ timer) | `mysite` | `-/etc/my_site/attention-voices.env` | `run_attention.py voices`: `telegram_channels`, `news_gov`, `github_dev`, `youtube_channels`, `farcaster`, `tiktok_rotated`, `reddit_monid`, each non-fatal, behind its own `social_gate.py --system` switch, and given only its own key | as `mysite-attention-refresh` | `ReadOnlyPaths=/var/lib/my_site` | `MemoryMax=1G` |
+| `mysite-collector` (+ doctor) | `mysite` | `-/etc/my_site/collector.env` | existing unit's module, `--group xreader` venv | `/var/lib/my_site/attention` (+ `_pc_state`) `[PLAN VERIFY]` | `ReadOnlyPaths=/var/lib/my_site` | `MemoryMax=1G` |
+| `mysite-research-worker` | `mysite-research` | none (no keys, no network) | `… -m api.scripts.research_worker run` | `BindPaths=/var/lib/my_site/lake/tmp/research-worker /var/lib/my_site/state/research /var/lib/my_site/research`; `UMask=0007` | `TemporaryFileSystem=/var/lib/my_site:ro` + `BindReadOnlyPaths=/var/lib/my_site/lake -/var/lib/my_site/archive -/var/lib/my_site/state/system_toggles.json` (everything else in the data root, including `supervisor.sqlite3`, `direction/` and `cache/`, is simply absent, Step 1); `IPAddressDeny=any`, `RestrictAddressFamilies=AF_UNIX`, `Nice=10`, `Environment=TMPDIR=/var/lib/my_site/lake/tmp/research-worker` | `MemoryMax=3G`, `SCREENER_RESEARCH_MEMORY=1GB` (measured: 533 MB with its libraries) |
 | `mysite-power-watch` | `mysite-power` | `-/etc/my_site/watch.env` | d7 | none | B **without** `/var/lib/my_site_exec` in `InaccessiblePaths=`; `TemporaryFileSystem=/var/lib/my_site_exec:ro` + `BindReadOnlyPaths=-/var/lib/my_site_exec/state/hb`; `InaccessiblePaths=/var/lib/my_site` | `MemoryMax=128M` |
 | `mysite-backup` (+ timer) | `mysite-backup` | none | g2 | `/var/lib/my_site_backup` | B **without** `/var/lib/my_site_exec` and `/var/lib/my_site_backup` in `InaccessiblePaths=`; `ReadOnlyPaths=/var/lib/my_site`; `TemporaryFileSystem=/var/lib/my_site_exec:ro` + `BindReadOnlyPaths=-/var/lib/my_site_exec/state/exec_reports/backup`; `IPAddressDeny=any` | `MemoryMax=1G` |
 
-Every prod and batch unit: `Environment=SCREENER_DATA_ROOT=/var/lib/my_site`, `Environment=PYTHONUNBUFFERED=1`,
+Every prod and batch unit that runs `api` code: `Environment=SCREENER_DATA_ROOT=/var/lib/my_site`, `Environment=SCREENER_CACHE_ROOT=/var/lib/my_site/cache`, `Environment=SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb`, `Environment=PYTHONUNBUFFERED=1`,
 `WorkingDirectory=/opt/my_site`, `After=`/`Wants=network-online.target tailscaled.service` where it uses the network,
 `Slice=` per d1. Every timer: `Persistent=true`, local-time schedules written with the `Europe/Brussels` zone suffix so
 DST is explicit.
@@ -661,7 +689,7 @@ uplink all fail, the owner's phone is still alerted by the provider when the pin
 
 | Item | Change |
 |---|---|
-| New **D-43** (**approved 21-12-26** by the owner) "Linux laptop is the production host" | The site and Steps 1–11 run on one always-on headless Linux laptop at home, Tailscale-only, under `deploy/systemd/` units; the Windows PC is a dev workstation. Live exec on that host runs `P3` and `P4*` with same-box isolation and Healthchecks.io off-host alerting (**Q1 = B**, 14-12-26); no second dedicated exec host. No cloud, no paid hosting, D-1 unchanged. |
+| New **D-43** (**approved 21-12-26** by the owner; the machine became a desktop on 28-12-26) "One Linux machine at home is the production host" | The site and Steps 1–11 run on one always-on headless Linux machine at home, Tailscale-only, under `deploy/systemd/` units; the Windows PC is a dev workstation. Live exec on that host runs `P3` and `P4*` with same-box isolation and Healthchecks.io off-host alerting (**Q1 = B**, 14-12-26); no second dedicated exec host. No cloud, no paid hosting, D-1 unchanged. |
 | D-37 | Live checkout becomes `/opt/my_site` on the laptop, updated only by `mysite-sync-main`; the Windows path is retired at h8. |
 | D-28 | "the PC must fast-forward via `sync-main.ps1`" reads "the production host must fast-forward via its sync-main (PowerShell on Windows, the d5 port on Linux)". |
 | D-36 | Unchanged ("owner PC" now means the production host). |
