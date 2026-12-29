@@ -12,9 +12,10 @@ from typing import Any
 from api.analytics import direction, direction_sources
 from api.analytics.chart_health import chart_health_for_status
 from api.analytics.direction_state.accept import accept
+from api.analytics.direction_state.fast import HISTORY, fast_lane, fast_sources
 from api.analytics.direction_state.profile import DirectionProfile
 from api.analytics.direction_state.state import state_now, state_that_counts, values
-from api.data import direction_computed_store as store
+from api.data import direction_computed_store as store, direction_fast_bars
 from api.data.dataset_registry import get_system_state
 from api.models.direction import DirectionComputed
 
@@ -56,7 +57,7 @@ def _inputs(inputs: Sequence[Mapping[str, Any]], about: datetime) -> list[dict[s
             'id': i['id'], 'lane': i['lane'], 'label': source['label'], 'value': source['value'], 'unit': source['unit'],
             'lower': rule and rule['lower'], 'upper': rule and rule['upper'], 'reading': reading, 'weight_share': share,
             'contribution': None if share is None or reading is None else share * reading, 'position': position,
-            'data_to': source['data_day'], 'late_after_days': source['staleness_limit_days'],
+            'data_to': source.get('data_to') or source['data_day'], 'late_after_days': source['staleness_limit_days'],
             'age_days': source['data_day'] and (about.date() - datetime.fromisoformat(source['data_day']).date()).days})
     return out
 
@@ -68,27 +69,32 @@ def run(now: datetime) -> Evaluation:
     config, version = direction.saved_rules()
     if config is None:
         return Evaluation('not-set-up', about, following, 'no saved direction model')
-    profile = DirectionProfile.model_validate({'config': config, 'config_version': version})
+    fast_version, settings = store.fast_settings()
+    profile = DirectionProfile.model_validate({'config': config, 'config_version': version, 'fast': settings})
     known = any(r['evaluated_for_utc'] == about.isoformat() and r['profile_id'] == profile.profile_id for r in store.rows(about))
     shown = store.latest() or {}
-    if known and (shown.get('evaluated_for_utc'), shown.get('config_version')) == (about.isoformat(), version):
+    if known and (shown.get('evaluated_for_utc'), shown.get('config_version'), shown.get('fast_version')) == (about.isoformat(), version, fast_version):
         return Evaluation('current', about, following)
     catalogue = direction_sources.build_catalogue(about)
     newest_day = next(s for s in catalogue if s['id'] == 'btc.1d.close')
-    if newest_day['status'] != 'ok' and now < about + DELAY + PATIENCE:
-        return Evaluation('waiting', about, now + RETRY, 'the last daily bar is not there yet')
+    sources = [] if not settings or not settings['inputs'] else fast_sources(direction_fast_bars.read(now, about - HISTORY.to_pytimedelta()), about)
+    used = {i['source_id'] for i in (settings or {'inputs': ()})['inputs'] if i['contribute']}
+    if now < about + DELAY + PATIENCE and (newest_day['status'] != 'ok' or any(s['id'] in used and s['status'] != 'ok' for s in sources)):
+        return Evaluation('waiting', about, now + RETRY, 'the last bars are not there yet')
     accepted = accept(config, catalogue, about)
-    state = state_now(values(accepted['lanes'], None, profile.long_rule))    # the fast lane is not set up yet
+    fast = None if settings is None else fast_lane(settings, sources, about)
+    state = state_now(values(accepted['lanes'], fast and fast['lane'], profile.long_rule))
     head = {'evaluated_for_utc': about.isoformat(), 'known_at_utc': now.astimezone(timezone.utc).isoformat(timespec='seconds'),
-            'config_version': version, 'fast_version': None}
+            'config_version': version, 'fast_version': fast_version}
     if not known:                       # known: the owner went back to rules that were calculated already
         before = store.last_before(about, profile.profile_id)
         if before is not None and before['evaluated_for_utc'] != (about - EVERY).isoformat():
             before = None               # a gap: no answer to compare with
         store.keep_profile(profile.profile_id, profile.model_dump())
-        store.append(about, {**head, 'profile_id': profile.profile_id, 'lanes': accepted['lanes'], 'fast': None, 'state': state,
+        store.append(about, {**head, 'profile_id': profile.profile_id, 'lanes': accepted['lanes'], 'fast': fast and fast['lane'], 'state': state,
                              'state_that_counts': state_that_counts(before and before['state'], state)})
-    store.show({**head, 'lanes': accepted['lanes'], 'inputs': _inputs(accepted['inputs'], about)})
+    store.show({**head, 'lanes': accepted['lanes'] | ({'fast': fast['lane']} if fast else {}),
+                'inputs': _inputs([*accepted['inputs'], *(fast['inputs'] if fast else ())], about)})
     return Evaluation('current', about, following)
 
 

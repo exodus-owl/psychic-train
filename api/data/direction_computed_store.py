@@ -1,7 +1,8 @@
 """The calculated direction readings, apart from the owner's own decisions (`direction_store`, which is never touched).
 
 `<DataRoot>/state/direction_computed/`: `profiles/<id>.json` is written once; `live/<YYYY-MM>.jsonl` gets one line per
-evaluation; `latest.json` is the last line with the inputs of that moment, for the page. Private rules, so not in the
+evaluation; `latest.json` is the last line with the inputs of that moment, for the page; `fast_settings/` keeps every saved version
+of the fast lane, and `current.json` there says which one counts. Private rules, so not in the
 checkout, not in the market cache and not in the research store.
 """
 from __future__ import annotations
@@ -10,9 +11,14 @@ from datetime import datetime, timedelta
 import json
 from pathlib import Path
 import stat
+import threading
 from typing import Any
 
 from api.data import cache
+from api.data.direction_store import RevisionConflict, digest, utc_now
+
+NO_FAST = 'empty'                       # the version before the first save
+_saving = threading.Lock()
 
 
 def folder() -> Path:
@@ -68,6 +74,29 @@ def latest() -> dict[str, Any] | None:
         return json.loads((folder() / 'latest.json').read_text(encoding='utf-8'))
     except (FileNotFoundError, ValueError):
         return None
+
+
+def fast_settings() -> tuple[str, dict[str, Any] | None]:
+    """The version that counts and its settings; `('empty', None)` before the first save. A broken file is an error, not
+    an empty lane."""
+    path = folder() / 'fast_settings' / 'current.json'
+    if not path.is_file():
+        return NO_FAST, None
+    version = json.loads(path.read_text(encoding='utf-8'))['version']
+    return version, json.loads((path.parent / f'{version}.json').read_text(encoding='utf-8'))
+
+
+def save_fast_settings(expected: str, settings: dict[str, Any]) -> str:
+    version = digest(settings)
+    with _saving:
+        if fast_settings()[0] != expected:
+            raise RevisionConflict('The fast lane was changed in another view. Reload before saving.')
+        home = folder() / 'fast_settings'
+        home.mkdir(parents=True, exist_ok=True)
+        if not (home / f'{version}.json').exists():
+            cache._atomic_write_json(settings, home / f'{version}.json')
+        cache._atomic_write_json({'version': version, 'saved_at_utc': utc_now()}, home / 'current.json')
+    return version
 
 
 def keep_profile(profile_id: str, profile: dict[str, Any]) -> None:

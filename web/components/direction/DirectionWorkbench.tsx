@@ -9,6 +9,7 @@ import type { DirectionComputed, DirectionConfig, DirectionHistory, DirectionInp
 import type { PerpHandoverResponse } from "@/lib/types/perp";
 import { DirectionDial } from "./DirectionDial";
 import { DirectionConfigEditor } from "./DirectionConfigEditor";
+import { FastLane } from "./FastLane";
 
 const LANES: DirectionLane[] = ["cycle", "htf", "mtf", "ltf"];
 const PERIOD_LABELS: Record<DirectionLane, string> = { cycle: "Broadest context", htf: "Higher-timeframe · dated evidence", mtf: "Closed weekly observations", ltf: "Closed daily observations" };
@@ -23,12 +24,13 @@ function observationValue(source: { id: string; value: number | null }) {
 }
 
 /** Always one line, so that nothing moves when it arrives late, fails or is switched off. */
-function calculatedText(computed: DirectionComputed | null, version: string | null | undefined, lane: DirectionLane, loading: boolean) {
+function calculatedText(computed: DirectionComputed | null, version: string | null | undefined, lane: DirectionLane | "fast", loading: boolean) {
   const found = computed?.lanes[lane];
   if (!computed) return loading ? "Calculated: …" : "Calculated: not available";
   if (!computed.enabled) return "Calculated: off";
+  if (lane === "fast" && computed.evaluated_for_utc && !found) return "Calculated: not set up";
   if (!found || !computed.evaluated_for_utc || computed.config_version !== version) return "Calculated: not yet for these rules";
-  return `Calculated: ${found.word === "calculated" ? label(found.reading, lane) : found.word} · ${computed.evaluated_for_utc.slice(5, 16).replace("T", " ")} UTC`;
+  return `Calculated: ${found.word === "calculated" ? label(found.reading, lane === "fast" ? undefined : lane) : found.word} · ${computed.evaluated_for_utc.slice(5, 16).replace("T", " ")} UTC`;
 }
 
 function RuleBreakdown({ result }: { result: DirectionLaneResult }) {
@@ -139,6 +141,7 @@ export function DirectionWorkbench() {
         <p className="direction-ledger-note">Hand size denotes temporal scope, never strength or confidence. Perp never rewrites the upper readings.</p>
       </div>
     </div>
+    <FastLane calculated={calculatedText(computed, data?.config_version, "fast", loading)} onSaved={() => void load()} />
     <section className="direction-inspector" aria-label="Selected direction reading">
       <header className="direction-section-head"><div><p className="eyebrow">Reading inspector</p><h3>{selected.toUpperCase()} {current ? `· ${label(current.reading, selected as DirectionLane)}` : "· source hand-over"}</h3></div>{data?.config_version && <span className="direction-version" title={data.config_version}>Rules {data.config_version.slice(0, 12)}</span>}</header>
       {selected === "perp" ? <div className="direction-perp">

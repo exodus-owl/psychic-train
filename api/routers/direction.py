@@ -4,9 +4,11 @@ from contextlib import contextmanager
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from api.analytics import direction, direction_computed
+from api.analytics.direction_state.fast import SOURCES as FAST_SOURCES
 from api.analytics.direction_state.start_model import START_MODEL, StartModel
+from api.data import direction_computed_store
 from api.data.direction_store import HistoryError, RevisionConflict
-from api.models.direction import ConfigureRequest, DirectionComputed, InputDecision, RevisionRequest
+from api.models.direction import ConfigureRequest, DirectionComputed, FastSettingsAnswer, InputDecision, RevisionRequest, SaveFastSettings
 from api.routers.freshness import attach_freshness_headers
 
 router = APIRouter(prefix='/api/direction', tags=['direction'])
@@ -61,6 +63,25 @@ def get_computed(request: Request) -> DirectionComputed:
     """What the saved rules said at the last evaluation. Apart from the confirmed readings of `GET /api/direction`."""
     _query(request)
     return direction_computed.computed()
+
+
+@router.get('/fast-settings')
+def get_fast_settings(request: Request) -> FastSettingsAnswer:
+    _query(request)
+    with _errors():
+        version, settings = direction_computed_store.fast_settings()
+    return FastSettingsAnswer.model_validate({'version': version, 'settings': settings})
+
+
+@router.post('/fast-settings', dependencies=[Depends(_json)])
+def save_fast_settings(body: SaveFastSettings, response: Response) -> FastSettingsAnswer:
+    """The fast lane has no confirmation: saving it is the owner's only decision about it."""
+    with _errors():
+        if unknown := {i.source_id for i in body.settings.inputs} - set(FAST_SOURCES):
+            raise ValueError(f'Unknown fast source: {", ".join(sorted(unknown))}')
+        version = direction_computed_store.save_fast_settings(body.expected_version, body.settings.model_dump())
+    attach_freshness_headers(response, dataset_id="direction_state", reason="direction_fast_settings")
+    return FastSettingsAnswer(version=version, settings=body.settings)
 
 
 @router.post('/config', dependencies=[Depends(_json)])

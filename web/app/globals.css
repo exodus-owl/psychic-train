@@ -2552,9 +2552,9 @@
 .direction-perp-entries { list-style: none; padding: 0; }
 .direction-perp-entries li { display: grid; gap: var(--sp-2); border-top: 1px solid var(--sh-rule); padding-top: var(--sp-3); overflow-wrap: anywhere; }
 .direction-perp-entries span, .direction-perp-entries small { font-size: var(--fs-sm); color: var(--ink-2); }
-.direction-library, .direction-history { border-top: 1px solid var(--sh-rule); margin-top: var(--sp-4); }
-.direction-library summary, .direction-history summary { min-height: 44px; padding-block: var(--sp-3); cursor: pointer; font-size: var(--fs-sm); font-weight: 600; }
-.direction-library p, .direction-history p { color: var(--ink-2); font-size: var(--fs-sm); }
+.direction-fast, .direction-library, .direction-history { border-top: 1px solid var(--sh-rule); margin-top: var(--sp-4); }
+.direction-fast summary, .direction-library summary, .direction-history summary { min-height: 44px; padding-block: var(--sp-3); cursor: pointer; font-size: var(--fs-sm); font-weight: 600; }
+.direction-fast p, .direction-fast li, .direction-library p, .direction-history p { color: var(--ink-2); font-size: var(--fs-sm); }
 .direction-library table { min-width: 680px; width: 100%; }
 .direction-library th, .direction-library td { white-space: normal; max-width: 240px; overflow-wrap: anywhere; vertical-align: top; }
 .direction-library table small { display: block; font-size: var(--fs-xs); color: var(--ink-2); font-weight: 400; margin-top: var(--sp-1); }

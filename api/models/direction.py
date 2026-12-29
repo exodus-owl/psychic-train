@@ -10,6 +10,7 @@ from api.models.screener import ChartHealth
 
 Lane = Literal['cycle', 'htf', 'mtf', 'ltf']
 Reading = Literal[-1, 0, 1]
+AnyLane = Literal['cycle', 'htf', 'mtf', 'ltf', 'fast']
 
 
 class StrictModel(BaseModel):
@@ -101,7 +102,7 @@ class ComputedLane(BaseModel):
 
 class ComputedInput(BaseModel):
     id: str
-    lane: Lane
+    lane: AnyLane
     label: str
     value: float | None
     unit: str
@@ -125,9 +126,19 @@ class DirectionComputed(BaseModel):
     next_evaluation_utc: str | None = None
     config_version: str | None = None
     fast_version: str | None = None
-    lanes: dict[Lane, ComputedLane] = Field(default_factory=dict)
+    lanes: dict[AnyLane, ComputedLane] = Field(default_factory=dict)
     inputs: list[ComputedInput] = Field(default_factory=list)
     chart_health: ChartHealth
+
+
+class FastSettingsAnswer(BaseModel):
+    version: str
+    settings: FastSettings | None
+
+
+class SaveFastSettings(StrictModel):
+    expected_version: str = Field(pattern=r'^(?:empty|[0-9a-f]{64})$')
+    settings: FastSettings
 
 
 class RevisionRequest(StrictModel):

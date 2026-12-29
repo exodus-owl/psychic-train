@@ -151,7 +151,7 @@ def test_the_package_opens_no_store_and_never_decides():
         names = {n.module or '' for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         names |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         assert not [n for n in names if n.startswith('api.data') or n == 'sqlite3'], path.name
-        assert not [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in ('mutate', 'snapshot', 'append')]
+        assert not [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in ('mutate', 'snapshot', 'transaction')]
 
 
 # --- the seven states -------------------------------------------------------------------------------------------------
