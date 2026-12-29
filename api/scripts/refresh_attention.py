@@ -666,7 +666,7 @@ def _drop_overlay_entries(doc, dropped, source, led, pending, log, day) -> set[s
     return {symbol for symbol, _ in dropped}
 
 
-def _resolver_context(source: str):
+def _resolver_context(source: str, first_state: str = "watching"):
     """(settings, ledger, {coin id: snapshot name}, candidate coin ids) or a fixed-token reason string."""
     settings, _ = onboarding_settings.safe_load()
     if settings is None:
@@ -679,7 +679,7 @@ def _resolver_context(source: str):
     coins = led["coins"]
     todo = sorted((cid for cid, e in coins.items() if e["state"] in ("watching", "member")
                    and e["class"] in ("normal", "unknown") and not settings.blocked(e["symbol"], source)),
-                  key=lambda c: (coins[c]["state"] != "watching",
+                  key=lambda c: (coins[c]["state"] != first_state,
                                  str((coins[c].get("resolver") or {}).get(source, {}).get("at") or ""), c))
     return settings, led, names, todo
 
@@ -743,7 +743,9 @@ def _run_resolve_wiki(symbols, client, today, sleep) -> str:
     """T223 O4: Wikipedia title (strict checks) and the Reddit/X cashtag-only entry for unnamed ledger coins, at most
     resolver_max_coins_per_run, stopping at the first HTTP 429. Writes only the bot overlays, pending and the log."""
     from api.data.attention import onboarding_resolver as res, onboarding_sources as osrc, web_queries
-    ctx = _resolver_context("wikipedia")
+    # Members first (29-12-26: the 5 tries a day all went to candidates while 37 of the 69 scored coins had no
+    # article); candidates after them, each group oldest attempt first.
+    ctx = _resolver_context("wikipedia", first_state="member")
     if isinstance(ctx, str):
         return ctx
     settings, led, names, todo = ctx

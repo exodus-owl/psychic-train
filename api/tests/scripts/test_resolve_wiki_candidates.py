@@ -57,3 +57,20 @@ def test_no_match_returns_the_plain_names_answer_and_a_429_stops_at_once():
     assert page["canonical"] == "Lighter" and st == "ok" and days == 0 and len(asked) == 4
     (_, st, _, _), asked = _run({}, capped={"Lighter (cryptocurrency)"})
     assert st == "capped" and asked == ["Lighter", "Lighter (cryptocurrency)"]
+
+
+def test_wikipedia_tries_scored_members_before_candidates(monkeypatch):
+    """29-12-26: the 5 tries a day all went to candidates while 37 of the 69 scored coins had no article."""
+    from api.data.attention import onboarding_settings, onboarding_store, universe_store
+
+    settings = SimpleNamespace(blocked=lambda sym, src: False)
+    coins = {
+        "w-old": {"symbol": "WOLD", "state": "watching", "class": "normal", "resolver": {"wikipedia": {"at": "2026-12-01"}}},
+        "m-new": {"symbol": "MNEW", "state": "member", "class": "normal", "resolver": {"wikipedia": {"at": "2026-12-28"}}},
+        "m-old": {"symbol": "MOLD", "state": "member", "class": "unknown", "resolver": {"wikipedia": {"at": "2026-12-02"}}},
+    }
+    monkeypatch.setattr(onboarding_settings, "safe_load", lambda: (settings, None))
+    monkeypatch.setattr(onboarding_store, "read_ledger", lambda: ({"coins": coins}, "ok"))
+    monkeypatch.setattr(universe_store, "read_latest", lambda: {})
+    assert ra._resolver_context("wikipedia", first_state="member")[3] == ["m-old", "m-new", "w-old"]
+    assert ra._resolver_context("trends")[3][0] == "w-old"  # other sources keep candidates first
