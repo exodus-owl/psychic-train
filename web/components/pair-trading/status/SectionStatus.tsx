@@ -149,6 +149,9 @@ export function SectionStatus({ fetchData = fetchSection, fetchCollection = fetc
       )}
       <details>
         <summary>Sources ({data.sources.length})</summary>
+        <p className="pt-meta" data-testid="pt-status-full-summary">
+          <ValueCell value={data.eligible_count} /> coins · list date <ValueCell value={asOf} /> · identity registry {data.identity_status}
+        </p>
         <div className="pt-table-scroll">
         <table data-testid="pt-status-table" className="pt-table">
           <thead>

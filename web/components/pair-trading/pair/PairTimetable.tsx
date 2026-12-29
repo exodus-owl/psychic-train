@@ -134,7 +134,7 @@ export function PairTimetable({ long, short, range, anchor, onAnchorChange, fetc
                              testId="pt-pair-timetable-error" />}
       <div ref={setBox} className="pt-pair-timetable__stage" data-board-surface="comparison">
         {!data ? (!error && <BlockLoading block="The legs' timetable" testId="pt-pair-timetable-loading" />) : (
-          <Timetable lanes={lanes} window={win} range={win} width={Math.max(240, measured - labelWidth)} today={now()} selectedId={selectedId}
+          <Timetable lanes={lanes} window={win} range={win} width={Math.max(160, measured - labelWidth)} today={now()} selectedId={selectedId}
                      onOpen={(t) => setSelectedId(t.focusId)} context={context} compact labelWidth={labelWidth} interactive
                      tier={tier} onAnchor={(ms) => onAnchorChange(`${new Date(ms).toISOString().slice(0, 16)}Z`)}
                      emission={data.emission_segments} planned={data.planned} />

@@ -106,7 +106,8 @@ describe("LegEvidencePanel", () => {
     expect(screen.getByTestId("pt-q4-slot").style.minHeight).toBe("260px");
     const p = seen.at(-1)!;
     expect(Object.keys(p).sort()).toEqual(["anchor", "long", "onAnchorChange", "range", "short"]);
-    expect([p.long, p.short, p.range, p.anchor]).toEqual(["PEPE", "SHIB", { start: "2026-12-01", end: "2027-03-01" }, "2026-12-01T00:00Z"]);
+    // Default range is today ± 45 days (PT-17) from DATA.generated_at (2026-12-09).
+    expect([p.long, p.short, p.range, p.anchor]).toEqual(["PEPE", "SHIB", { start: "2026-10-25", end: "2027-01-23" }, "2026-12-01T00:00Z"]);
     p.onAnchorChange("2026-12-05T00:00Z");
     expect(nav.replace).toHaveBeenLastCalledWith(
       "/pair-trading/pair?long=PEPE&short=SHIB&tl_anchor=2026-12-05T00:00Z", { scroll: false });

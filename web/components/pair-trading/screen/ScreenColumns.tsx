@@ -131,7 +131,7 @@ export function SparkCell({ symbol, screen, domain }: {
   }
   if (!isDrawn(line) || !domain) {
     return (
-      <td className="pt-pin pt-pin--spark pt-muted" data-testid={`pt-spark-${symbol}`} data-state={line.state}>
+      <td id={`pt-no-price-${symbol}`} className="pt-pin pt-pin--spark pt-muted" data-testid={`pt-spark-${symbol}`} data-state={line.state}>
         {VALUE_STATE_PHRASE[line.state]}
       </td>
     );

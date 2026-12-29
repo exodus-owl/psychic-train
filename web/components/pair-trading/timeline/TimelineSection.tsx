@@ -30,7 +30,8 @@ import {
 } from "@/components/pair-trading/timeline/layout";
 import { assembleLanes, buildEvents, decodeStubs } from "@/components/pair-trading/timeline/stubs";
 import { tierFor } from "@/lib/pair-trading/timeline-tiers";
-import { LANE_LABEL } from "@/components/pair-trading/timeline/types";
+import { MARK_SYMBOLS, markSymbolId } from "@/components/pair-trading/timeline/MarkDefs";
+import { LANE_LABEL, type MarkShape } from "@/components/pair-trading/timeline/types";
 import { createUrlWriter, type UrlWriter } from "@/components/pair-trading/timeline/useGesturePipeline";
 import { useTileLoader, type Tile } from "@/components/pair-trading/timeline/useTileLoader";
 import { JournalTray, studyAllowed, useJournal } from "@/components/pair-trading/shared/JournalTray";
@@ -258,6 +259,33 @@ function worstHealth(tiles: readonly ContextSeriesResponse[]): ChartHealth | nul
   }
   return worst;
 }
+
+function KeyGlyph({ shape, variant }: { shape: Exclude<MarkShape, "bar" | "bracket">; variant?: "filled" | "solid" | "dashed" }) {
+  const { w, h } = MARK_SYMBOLS[shape];
+  const scale = h > 16 ? 14 / h : 1;
+  const cls = `pt-tl-key-svg${variant === "filled" ? " pt-tl-key-svg--filled" : ""}${variant === "dashed" ? " pt-tl-key-svg--dashed" : ""}`;
+  return (
+    <svg width={Math.round(w * scale)} height={Math.round(h * scale)} viewBox={`0 0 ${w} ${h}`}
+         className={cls} aria-hidden="true" focusable="false" data-key-shape={shape}>
+      <use href={`#${markSymbolId(shape)}`} />
+    </svg>
+  );
+}
+
+const LEGEND_SHAPES: ReadonlyArray<{ shape: MarkShape; text: (lo: number, hi: number) => string; kinds?: readonly string[] }> = [
+  { shape: "diamond", kinds: ["unlock"], text: (lo, hi) => `unlock (size on a fixed scale, ${lo}% to ${hi}% of circulating supply)` },
+  { shape: "diamond-stem", kinds: ["unlock"], text: () => "one-off unlock on its cliff stem; a band: a stated emission rate" },
+  { shape: "circle", kinds: ["listing"], text: () => "listing" },
+  { shape: "square", kinds: ["delisting"], text: () => "delisting" },
+  { shape: "bar", kinds: ["governance_vote"], text: () => "governance vote period" },
+  { shape: "tick", kinds: ["market_notice"], text: () => "market-wide notice" },
+  { shape: "tick-round", kinds: ["official_notice"], text: () => "official notice" },
+  { shape: "dot", kinds: ["news"], text: () => "news" },
+  { shape: "hexagon", kinds: ["protocol_release"], text: () => "protocol release" },
+  { shape: "ring", kinds: ["security_advisory"], text: () => "security advisory" },
+  { shape: "bar", kinds: ["service_incident"], text: () => "service incident period (an arrow: no end stated yet)" },
+  { shape: "bracket", text: () => "month or quarter date" },
+];
 
 export function TimelineSection({
   fetchTimeline = getTimeline, fetchEvents = getTimelineEvents, fetchLedger = getTimelineLedger,
@@ -749,20 +777,28 @@ export function TimelineSection({
           <TimelineExportMenu query={query} tf={tier} alignBy={settingsUrl.align} orient={settingsUrl.orient}
                               hedge={settings.hedge} zFit={settings.zFit} anchor={settings.anchor} preset={settingsUrl.studyH} />
           <TimelineContextControls settings={settings} hasLegs={hasLegs} anchorShown={anchorShown} onChange={change} />
-          <ul className="pt-tl-legend" aria-label="How to read the marks">
-            <li><span className="pt-tl-key pt-tl-key--diamond" aria-hidden="true" />unlock (size on a fixed scale, {data.draw_scale_limits.lower_pct}% to {data.draw_scale_limits.upper_pct}% of circulating supply)</li>
-            <li><span className="pt-tl-key pt-tl-key--circle" aria-hidden="true" />listing</li>
-            <li><span className="pt-tl-key pt-tl-key--square" aria-hidden="true" />delisting</li>
-            <li><span className="pt-tl-key pt-tl-key--bar" aria-hidden="true" />governance vote period</li>
-            <li><span className="pt-tl-key pt-tl-key--tick" aria-hidden="true" />market-wide notice</li>
-            <li><span className="pt-tl-key pt-tl-key--tick-round" aria-hidden="true" />official notice</li>
-            <li><span className="pt-tl-key pt-tl-key--dot" aria-hidden="true" />news</li>
-            <li><span className="pt-tl-key pt-tl-key--hexagon" aria-hidden="true" />protocol release</li>
-            <li><span className="pt-tl-key pt-tl-key--ring" aria-hidden="true" />security advisory</li>
-            <li><span className="pt-tl-key pt-tl-key--bar" aria-hidden="true" />service incident period (an arrow: no end stated yet)</li>
-            <li><span className="pt-tl-key pt-tl-key--diamond-stem" aria-hidden="true" />one-off unlock on its cliff stem; a band: a stated emission rate</li>
-            <li><span className="pt-tl-key pt-tl-key--bracket" aria-hidden="true" />month or quarter date</li>
-            <li><span className="pt-tl-key pt-tl-key--filled" aria-hidden="true" />observed · <span className="pt-tl-key pt-tl-key--solid" aria-hidden="true" />scheduled · <span className="pt-tl-key pt-tl-key--dashed" aria-hidden="true" />announced</li>
+          <ul className="pt-tl-legend" aria-label="How to read the marks" data-testid="pt-tl-legend">
+            {(() => {
+              const presentKinds = new Set(built?.order.map((e) => e.kind) ?? []);
+              const items = LEGEND_SHAPES.filter((it) => {
+                if (presentKinds.size === 0) return true;
+                if (it.kinds) return it.kinds.some((k) => presentKinds.has(k as never));
+                return true;
+              });
+              return items.map((it, idx) => (
+                <li key={`${it.shape}-${idx}`}>
+                  {it.shape === "bar" || it.shape === "bracket"
+                    ? <span className={`pt-tl-key pt-tl-key--${it.shape}`} aria-hidden="true" />
+                    : <KeyGlyph shape={it.shape} />}
+                  {it.text(data.draw_scale_limits.lower_pct, data.draw_scale_limits.upper_pct)}
+                </li>
+              ));
+            })()}
+            <li>
+              <KeyGlyph shape="diamond" variant="filled" />observed ·{" "}
+              <KeyGlyph shape="diamond" variant="solid" />scheduled ·{" "}
+              <KeyGlyph shape="diamond" variant="dashed" />announced
+            </li>
             <li><span className="pt-tl-key pt-tl-key--gap" aria-hidden="true" />not covered (named, never 0)</li>
             <li>each L1 and L1b point is the close of its bar</li>
           </ul>

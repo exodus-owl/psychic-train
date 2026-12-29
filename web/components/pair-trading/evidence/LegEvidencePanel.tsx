@@ -76,7 +76,14 @@ function CountLine({ id, count, noun, reason, tab, label }: {
 }) {
   return count > 0 ? (
     <p className="pt-leg-block__count" data-testid={`${id}-count`}>
-      {count} {noun}{count === 1 ? "" : "s"} · <Link href={tab} data-testid={`${id}-link`} scroll={false}>{label}</Link>
+      {count} {noun}{count === 1 ? "" : "s"} ·{" "}
+      <Link
+        href={tab}
+        data-testid={`${id}-link`}
+        onClick={() => document.getElementById("pt-evidence")?.scrollIntoView({ block: "start" })}
+      >
+        {label}
+      </Link>
     </p>
   ) : <Reason id={`${id}-reason`}>{reason}</Reason>;
 }
@@ -199,17 +206,47 @@ function Strip({ data }: { data: EvidenceResponse }) {
   );
 }
 
+function shiftIsoDays(isoDay: string, deltaDays: number): string {
+  const ms = Date.parse(`${isoDay}T00:00:00Z`) + deltaDays * 86_400_000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
 /** The reserved Q4 slot (UI-33): fixed height and label column, filled by `slot` or the dated-events strip. */
 function Q4Slot({ data, slot: Slot }: { data: EvidenceResponse; slot?: ComponentType<Q4SlotProps> }) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   const anchor = params.get("tl_anchor");
-  // The Timeline's window when the page carries one (TT-51: links keep the window both ways), else the evidence window.
+  // The Timeline's window when the page carries one (TT-51: links keep the window both ways), else today ± 45 days (PT-17).
   const from = params.get("tl_from");
   const to = params.get("tl_to");
-  const range = useMemo(() => (from && to && DATE_RE.test(from) && DATE_RE.test(to) && from < to ? { start: from, end: to }
-    : { start: data.legs[0].dated_events.window_start, end: data.legs[0].dated_events.window_end }), [data, from, to]);
+  const fullRangeEnd = data.legs[0].dated_events.window_end;
+  const range = useMemo(() => {
+    if (from && to && DATE_RE.test(from) && DATE_RE.test(to) && from < to) {
+      return { start: from, end: to };
+    }
+    const todayIso = data.generated_at.slice(0, 10);
+    return { start: shiftIsoDays(todayIso, -45), end: shiftIsoDays(todayIso, 45) };
+  }, [data.generated_at, from, to]);
+  const laterCount = useMemo(() => {
+    const seen = new Set<string>();
+    for (const leg of data.legs) {
+      for (const ev of leg.dated_events.row.events) {
+        const day = ev.record.start.slice(0, 10);
+        if (day > range.end && day <= fullRangeEnd) seen.add(ev.record.id);
+      }
+    }
+    return seen.size;
+  }, [data.legs, range.end, fullRangeEnd]);
+  const laterHref = useMemo(() => {
+    const q = new URLSearchParams(params.toString());
+    q.set("long", data.legs[0].symbol);
+    q.set("short", data.legs[1].symbol);
+    q.set("tl_from", range.start);
+    q.set("tl_to", fullRangeEnd > range.end ? fullRangeEnd : range.end);
+    if (anchor) q.set("tl_anchor", anchor);
+    return `/pair-trading/timeline?${q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":")}`;
+  }, [params, data.legs, range.start, range.end, fullRangeEnd, anchor]);
   const onAnchorChange = (next: string | null) => {
     const q = new URLSearchParams(params.toString());
     if (next) q.set("tl_anchor", next);
@@ -219,8 +256,19 @@ function Q4Slot({ data, slot: Slot }: { data: EvidenceResponse; slot?: Component
   };
   return (
     <div className="pt-q4-slot" data-testid="pt-q4-slot" style={{ minHeight: Q4_MIN_HEIGHT }}>
-      {Slot ? <Slot long={data.legs[0].symbol} short={data.legs[1].symbol} range={range} anchor={anchor}
-                    onAnchorChange={onAnchorChange} /> : <Strip data={data} />}
+      {Slot ? (
+        <>
+          <Slot long={data.legs[0].symbol} short={data.legs[1].symbol} range={range} anchor={anchor}
+                onAnchorChange={onAnchorChange} />
+          {laterCount > 0 && (
+            <p className="pt-meta">
+              <Link href={laterHref} data-testid="pt-pair-timetable-later">
+                {laterCount} later event{laterCount === 1 ? "" : "s"}
+              </Link>
+            </p>
+          )}
+        </>
+      ) : <Strip data={data} />}
     </div>
   );
 }
