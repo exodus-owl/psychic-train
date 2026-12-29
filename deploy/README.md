@@ -1361,6 +1361,15 @@ Three commands, all with `sudo /usr/bin/python3` (piece S4). They need nothing t
 | `... install.py --keep-firewall` | In a **new** connection, within five minutes. Without it the firewall is taken back by itself |
 | `/opt/my_site/deploy/linux/preflight.py` | Looks at the whole machine, changes nothing, says per fault how to repair it. `--json` for a program |
 
+Two programs run by themselves, once `install.py --apply` has seen the libraries and the pages:
+
+- **`mysite-sync-main`**, every 15 minutes: goes to the newest commit of `main` of which every check on GitHub is green, installs libraries, builds the
+  pages beside the old ones, and restarts what is switched on. When new pages do not answer, the old ones come back. A failed step waits 15 minutes,
+  1 hour, 4 hours, then a day. The first run makes the libraries and the pages: `sudo systemctl start mysite-sync-main`. Read it with
+  `journalctl -u mysite-sync-main -n 50`. It needs `uv` and `pnpm` in `/usr/local/bin` and Node 22 in `/usr/bin`.
+- **`mysite-watch`**, every 2 minutes: looks at the API, the pages and the collector, restarts only what is down (the API at the third look), and tells you
+  by Telegram. It reads the site's database and never writes in it.
+
 Users, folders, rights and key files stand in one table, `deploy/linux/layout.py`. As long as `/etc/my_site/trial.env` exists, the server fetches nothing.
 Remove it at the move and restart `mysite-api`. The CI job `linux-install` runs all of this for real, with planted mistakes.
 

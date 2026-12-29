@@ -41,6 +41,17 @@ Out: S3 backup, S5 copy of the data and the encryption, S6 alert from outside, S
 | P11 | **Watcher** (d6): `probe_api_health.py` gets `--state-dir`. The watcher keeps its own alerts and counters in `/var/lib/my_site/state/watch/`, its own small database, and reads the heartbeat in `supervisor.sqlite3` **read-only** (`?mode=ro`, never `immutable=1`, which would skip the newest rows). `mysite-watch` gets read right through the group `mysite`: the API writes with `UMask=0027`, so the database, `-wal` and `-shm` are 0640. **When the API is stopped, `-wal` and `-shm` are gone and a reader without write right cannot open the database.** The watcher then says "heartbeat unreadable" and decides on `/api/health` alone; it does not crash. Health good but the heartbeat unreadable three times in a row: a message, no restart. That settles the open point of spec r3: no write right on the site's database. Without the option it works as on the PC | 2 |
 | P12 | It restarts only the program that is down, looks once more, and reports by Telegram, with the same waits as on the PC (API at the third failure, never within 5 minutes of a start) | 2 |
 
+### Changed while building PR 2 (29-12-26)
+
+| Was | Is | Why |
+|---|---|---|
+| P10: `main` is taken, and only the restart waits for green | The checkout itself waits: it goes to the newest commit of which **every** check on GitHub is green | With the red code on the disk, a program that crashes would start again with it, and the timers would use it at once |
+| P10: without a token it waits for a file that says "go" | Without a token it asks GitHub without one | The repository is public. With a token in `sync.env` it uses that, also for the fetch |
+| Progress in text files per step | One `sync.json` with the last good commit, the failures and the messages of the day | Both steps have the same waits now: also a failed API step no longer restarts the API every 15 minutes |
+| The build by hand of the guide | The first run makes libraries and pages itself, when they are not there | One command less for the owner |
+| Cache folder of the pages made anew at each swap | The existing one comes along | `mysite-deploy` is not in the group `mysite`, and must not be: that group reads all data |
+| A shared lock tells the watcher that a build runs | It asks systemd whether `mysite-sync-main` is busy | No right on a folder needed |
+
 ## What the owner does (guide part 3, written with PR 1)
 
 1. `sudo /usr/bin/python3 /opt/my_site/deploy/linux/install.py` : read what it would do, send Claude the text (no secrets in it).

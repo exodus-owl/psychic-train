@@ -72,7 +72,7 @@ def test_the_worker_can_read_what_its_unit_shows_it():
 def test_every_user_and_every_key_file_is_known():
     assert {u for unit in UNITS.values() for u in unit["User"]} <= set(layout.USERS)
     named = {Path(f.lstrip("-")).name for unit in UNITS.values() for f in unit.get("EnvironmentFile", [])}
-    assert named <= set(layout.KEY_FILES)
+    assert named <= {*layout.KEY_FILES, layout.TRIAL.name}
     assert "TELEGRAM_BOT_TOKEN" not in layout.KEY_FILES["web.env"] and layout.KEY_FILES["research-worker.env"] == []
 
 

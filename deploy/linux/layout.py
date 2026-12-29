@@ -104,7 +104,7 @@ def host_texts(address: str) -> dict[str, str]:
     head = "# Written by deploy/linux/install.py\n[Service]\n"
     ip = f"Environment=MYSITE_TS_IP={address}\n"
     return {"mysite-api.service": f"{head}{ip}Environment=SCREENER_CORS_ORIGINS=http://{address}:{SITE_PORT}\nEnvironmentFile=-{TRIAL.as_posix()}\n",
-            "mysite-web.service": f"{head}{ip}"}
+            "mysite-web.service": f"{head}{ip}", "mysite-sync-main.service": f"{head}{ip}", "mysite-watch.service": f"{head}{ip}"}
 
 
 def key_file_text(name: str) -> str:

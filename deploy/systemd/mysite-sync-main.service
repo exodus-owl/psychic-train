@@ -1,0 +1,45 @@
+[Unit]
+Description=my_site follows main: takes a green commit, rebuilds what changed, restarts
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+
+[Service]
+Type=oneshot
+User=mysite-deploy
+UMask=0022
+Slice=prod-core.slice
+WorkingDirectory=/opt/my_site
+# The real address comes from a drop-in on the server, 10-host.conf
+Environment=MYSITE_TS_IP=100.x.y.z
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=HOME=/var/cache/my_site-deploy
+Environment=XDG_CACHE_HOME=/var/cache/my_site-deploy/xdg
+Environment=UV_CACHE_DIR=/var/cache/my_site-deploy/uv
+Environment=UV_PYTHON_INSTALL_DIR=/opt/mysite-python
+Environment=npm_config_store_dir=/var/cache/my_site-deploy/pnpm-store
+Environment=SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb
+Environment=NEXT_TELEMETRY_DISABLED=1
+Environment=CI=1
+Environment=PYTHONUNBUFFERED=1
+# Outside the repo, root:root 0600: a read-only GitHub token (not needed while the repository is public), and Telegram
+EnvironmentFile=-/etc/my_site/sync.env
+EnvironmentFile=-/etc/my_site/watch.env
+ExecStart=/usr/bin/python3 /opt/my_site/deploy/linux/sync_main.py
+TimeoutStartSec=45min
+CacheDirectory=my_site-deploy
+CacheDirectoryMode=0700
+MemoryMax=3G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+InaccessiblePaths=-/var/lib/my_site_exec -/var/lib/my_site_exec_paper -/var/lib/my_site_backup
+# Of the data folder it sees its own notes and nothing else
+TemporaryFileSystem=/var/lib/my_site:ro
+BindPaths=/var/lib/my_site/state/sync
+ReadWritePaths=/opt/my_site /opt/mysite-python /opt/mysite-duckdb

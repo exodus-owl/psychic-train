@@ -224,3 +224,31 @@ def test_m_the_home_network_reaches_nothing_and_tailscale_reaches_the_site():
             process.kill()
         for name in ("srv", "out"):
             sh("ip", "netns", "del", name)
+
+
+def test_n_the_watcher_reads_the_database_of_a_running_api_and_says_so_when_it_cannot():
+    """The API keeps its newest rows in `-wal`. Without `-wal` and `-shm` a user who may not write cannot open it."""
+    db = f"{DATA}/state/supervisor.sqlite3"
+    hold = (f"import sqlite3,sys\ncon=sqlite3.connect('{db}',isolation_level=None)\ncon.execute('PRAGMA journal_mode=WAL')\n"
+            "con.execute('CREATE TABLE IF NOT EXISTS supervisor_heartbeat(worker_name,last_tick_utc)')\n"
+            "con.execute(\"INSERT INTO supervisor_heartbeat VALUES('freshness-supervisor','newest')\")\nprint('ready',flush=True)\ninput()\n")
+    read = f"import sqlite3;print(sqlite3.connect('file:{db}?mode=ro',uri=True).execute('SELECT last_tick_utc FROM supervisor_heartbeat').fetchone()[0])"
+    api = subprocess.Popen(["runuser", "-u", "mysite", "--", "sh", "-c", 'umask 027; exec /usr/bin/python3 -c "$0"', hold],
+                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert api.stdout.readline() == "ready\n" and Path(f"{db}-wal").exists()
+        got = as_user("mysite-watch", "/usr/bin/python3", "-c", read)
+        assert got.stdout.strip() == "newest", got
+    finally:
+        api.communicate("\n", timeout=20)
+    assert not Path(f"{db}-wal").exists()
+    got = as_user("mysite-watch", "/usr/bin/python3", "-c", read)
+    assert got.returncode != 0 and "unable to open" in got.stderr, got
+
+
+@pytest.mark.parametrize("unit, said", [("mysite-sync-main", "skipped: current branch is"), ("mysite-watch", "not switched on yet")])
+def test_o_the_updates_and_the_watcher_start_in_their_closed_room(unit, said):
+    """Here the checkout is no `main` and the site is off, so both say that and stop."""
+    got = sh("systemctl", "start", f"{unit}.service")
+    log = sh("journalctl", "-u", f"{unit}.service", "-n", "40", "-o", "cat", "--no-pager").stdout
+    assert got.returncode == 0 and said in log, (got, log)
