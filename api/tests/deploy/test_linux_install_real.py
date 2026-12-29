@@ -243,7 +243,7 @@ def test_n_the_watcher_reads_the_database_of_a_running_api_and_says_so_when_it_c
         api.communicate("\n", timeout=20)
     assert not Path(f"{db}-wal").exists()
     got = as_user("mysite-watch", "/usr/bin/python3", "-c", read)
-    assert got.returncode != 0 and "unable to open" in got.stderr, got
+    assert got.returncode != 0 and "sqlite3.OperationalError" in got.stderr, got
 
 
 @pytest.mark.parametrize("unit, said", [("mysite-sync-main", "skipped: current branch is"), ("mysite-watch", "not switched on yet")])
