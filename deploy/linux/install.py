@@ -176,6 +176,9 @@ def programs(address: str) -> Iterator[Step]:
         for name in ("mysite-api.service", "mysite-web.service"):
             if run("systemctl", "is-enabled", name, check=False).stdout.strip() != "enabled":
                 yield f"{name} starts with the machine", lambda name=name: run("systemctl", "enable", name)
+        for name in ("mysite-watch.timer", "mysite-sync-main.timer"):
+            if run("systemctl", "is-enabled", name, check=False).stdout.strip() != "enabled":
+                yield f"{name} runs from now on", lambda name=name: run("systemctl", "enable", "--now", name)
 
 
 # --- firewall ---------------------------------------------------------------------------------------------------------

@@ -20,7 +20,10 @@ OTHERS = tuple(f"{DATA}_{name}" for name in ("exec", "exec_paper", "backup"))
 BASE = {"NoNewPrivileges": "yes", "ProtectSystem": "strict", "ProtectHome": "yes", "PrivateTmp": "yes", "PrivateDevices": "yes",
         "ProtectKernelTunables": "yes", "ProtectControlGroups": "yes", "LockPersonality": "yes", "RestrictRealtime": "yes"}
 LISTENS = {"mysite-api", "mysite-web"}
-WORKER = "mysite-research-worker"
+WORKER, SYNC, WATCH = "mysite-research-worker", "mysite-sync-main", "mysite-watch"
+# Everybody else is `mysite` with 0027
+WHO = {WORKER: ("mysite-research", "0007"), SYNC: ("mysite-deploy", "0022"), WATCH: ("mysite-watch", "0027")}
+MONOTONIC = {f"{SYNC}.timer": {"OnBootSec": ["5min"], "OnUnitInactiveSec": ["15min"]}, f"{WATCH}.timer": {"OnBootSec": ["3min"], "OnUnitActiveSec": ["2min"]}}
 # What each program may write, read from the code (plan S1, F8). A program that is not here is not allowed.
 WRITES = {
     "mysite-api": {DATA},
@@ -30,6 +33,8 @@ WRITES = {
     "mysite-narrative-bot": {f"{DATA}/llm_onboarding", f"{DATA}/cache/attention/onboarding"},
     "mysite-collector": {f"{DATA}/cache/attention", f"{DATA}/cache/_state"},
     WORKER: {f"{DATA}/lake/tmp/research-worker", f"{DATA}/state/research", f"{DATA}/research"},
+    SYNC: {f"{DATA}/state/sync", "/opt/my_site", "/opt/mysite-python", "/opt/mysite-duckdb"},
+    WATCH: {f"{DATA}/state/watch"},
 }
 SLICES = {
     "prod-core.slice": {"CPUWeight": ["500"], "IOWeight": ["500"], "MemoryLow": ["2G"]},
@@ -66,6 +71,8 @@ def faults(name: str, text: str) -> list[str]:
     if stem not in WRITES:                                       # also the retired mysite-htf-refresh and its like
         return ["unknown file"]
     unit, bad = parse(text), []
+    if name in MONOTONIC:                                        # after a while off they simply run again
+        return [] if {k: v for k, v in unit.items() if k.startswith("On")} == MONOTONIC[name] else ["another rhythm"]
     if kind == "timer":
         if unit.get("Persistent") != ["true"]:
             bad.append("a missed run is not made up")
@@ -78,24 +85,30 @@ def faults(name: str, text: str) -> list[str]:
     for key, value in BASE.items():
         if unit.get(key) != [value]:
             bad.append(f"{key} is not {value}")
-    if unit.get("User") != ["mysite-research" if worker else "mysite"]:
+    user, umask = WHO.get(stem, ("mysite", "0027"))
+    if unit.get("User") != [user]:
         bad.append("wrong user")
-    if unit.get("UMask") != ["0007" if worker else "0027"]:
+    if unit.get("UMask") != [umask]:
         bad.append("wrong umask")
     if unit.get("Slice") != ["research-batch.slice" if worker else "prod-core.slice"]:
         bad.append("wrong slice")
     if "MemoryMax" not in unit:
         bad.append("no memory limit")
-    if "uv run" in start or not start.startswith(("/opt/my_site/api/.venv/bin/python ", "/usr/bin/node ")):
+    if stem == SYNC:                                             # it replaces the site's Python, so it runs on that of the machine
+        if start != "/usr/bin/python3 /opt/my_site/deploy/linux/sync_main.py":
+            bad.append("not the program of the checkout")
+    elif "uv run" in start or not start.startswith(("/opt/my_site/api/.venv/bin/python ", "/usr/bin/node ")):
         bad.append("not the program of the checkout")
     if any(address in text for address in ("0.0.0.0", "[::]")):
         bad.append("listens everywhere")
     if stem in LISTENS:
         if env.get("MYSITE_TS_IP") != "100.x.y.z" or "${MYSITE_TS_IP}" not in start or "wait-tailscale-ip" not in str(unit.get("ExecStartPre")):
             bad.append("address is not the checked one")
-    elif unit.get("SocketBindDeny") != ["any"]:
+    elif stem != SYNC and unit.get("SocketBindDeny") != ["any"]:  # tools that build pages may open a port for themselves
         bad.append("may listen")
-    if stem != "mysite-web" and env.get("SCREENER_CACHE_ROOT") != f"{DATA}/cache":
+    if stem in (SYNC, WATCH) and env.get("MYSITE_TS_IP") != "100.x.y.z":
+        bad.append("address is not the placeholder")
+    if stem not in ("mysite-web", SYNC) and env.get("SCREENER_CACHE_ROOT") != f"{DATA}/cache":
         bad.append("no cache folder")                            # `cache.require_single_root` would end the program
     if stem != "mysite-web" and env.get("SCREENER_DUCKDB_EXTENSIONS") != "/opt/mysite-duckdb":
         bad.append("no DuckDB extensions")                       # the home folder is hidden, where DuckDB looks by itself
@@ -112,6 +125,8 @@ def faults(name: str, text: str) -> list[str]:
     if not set(OTHERS) <= set(hidden):
         bad.append("sees the order program or the backups")
     seen = paths(unit, "ReadWritePaths", "ReadOnlyPaths", "BindPaths", "BindReadOnlyPaths")
+    if stem == SYNC and (unit.get("TemporaryFileSystem") != [f"{DATA}:ro"] or paths(unit, "BindPaths") != [f"{DATA}/state/sync"]):
+        bad.append("the updates see the data")
     if any(inside(p, h) for p in seen for h in hidden):
         bad.append("a path below a hidden one")                  # systemd refuses to start such a unit
     if stem == "mysite-web" and DATA not in hidden:
@@ -139,7 +154,7 @@ def test_every_file_keeps_the_rules(name):
 
 
 def test_every_program_is_there():
-    assert set(FILES) == {f"{stem}.service" for stem in WRITES} | set(SLICES) | {"mysite-pair-archive.timer"}
+    assert set(FILES) == {f"{stem}.service" for stem in WRITES} | set(SLICES) | {"mysite-pair-archive.timer", *MONOTONIC}
 
 
 @pytest.mark.parametrize("name, old, new, said", [
@@ -169,6 +184,13 @@ def test_every_program_is_there():
     ("mysite-research-worker.service", "TemporaryFileSystem=/var/lib/my_site:ro\n", "", "the worker sees all data"),
     ("mysite-research-worker.service", "UMask=0007", "UMask=0027", "wrong umask"),
     ("mysite-research-worker.service", "BindReadOnlyPaths=", "BindReadOnlyPaths=/var/lib/my_site/state/supervisor.sqlite3 ", "the worker sees too much"),
+    ("mysite-sync-main.service", "User=mysite-deploy", "User=mysite", "wrong user"),
+    ("mysite-sync-main.service", "TemporaryFileSystem=/var/lib/my_site:ro\n", "", "the updates see the data"),
+    ("mysite-sync-main.service", "ExecStart=/usr/bin/python3 ", "ExecStart=/opt/my_site/api/.venv/bin/python ", "not the program of the checkout"),
+    ("mysite-sync-main.timer", "15min", "1min", "another rhythm"),
+    ("mysite-watch.service", "User=mysite-watch", "User=mysite", "wrong user"),
+    ("mysite-watch.service", "ReadWritePaths=/var/lib/my_site/state/watch", "ReadWritePaths=/var/lib/my_site/state", "wrong write paths"),
+    ("mysite-watch.service", "MYSITE_TS_IP=100.x.y.z", "MYSITE_TS_IP=100.101.102.103", "address is not the placeholder"),
     ("mysite-research-worker.service", "BindReadOnlyPaths=", "BindReadOnlyPaths=/var/lib/my_site/state/direction_computed ", "the worker sees too much"),
     ("prod-core.slice", "MemoryLow=2G\n", "", "wrong limits"),
     ("research-batch.slice", "MemoryMax=3G\n", "", "wrong limits"),

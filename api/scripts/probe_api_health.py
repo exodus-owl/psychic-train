@@ -17,6 +17,7 @@ import argparse
 import json
 import logging
 import os
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,7 @@ import httpx
 
 from api.data import cache, logging_config
 from api.data.pair_trading.budget import _pid_alive
-from api.data.supervisor_store import SupervisorStore, default_store_path, iso_z, parse_utc
+from api.data.supervisor_store import SupervisorStore, default_store_path, iso_z, parse_utc, read_heartbeat
 from api.data.telegram_notifier import TelegramNotifier
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ logger = logging.getLogger(__name__)
 ALERT_KEY = "system:api_unreachable"
 WEB_ALERT_KEY = "system:web_unreachable"
 PAIR_COLLECTOR_ALERT_KEY = "system:pair_collector_down"
+HEARTBEAT_ALERT_KEY = "system:heartbeat_unreadable"
 DEFAULT_HEARTBEAT_THRESHOLD_SECONDS = 120.0
 DEFAULT_PAIR_HEARTBEAT_THRESHOLD_SECONDS = 300.0
 DEFAULT_HYSTERESIS = 1
@@ -40,6 +42,7 @@ DEFAULT_TIMEOUT_SECONDS = 8.0
 # The API is restarted at the third failed check in a row (a check runs every 2 minutes), and never while it starts.
 API_FAILURES = 3
 API_START_SECONDS = 300.0
+HEARTBEAT_LOOKS = 3  # so many looks in a row at a heartbeat that cannot be read before the owner hears of it
 SAME_CHECK_SECONDS = 60.0  # watch-api.ps1 asks again within a minute after it restarted something: not a new failure
 IN_A_ROW_SECONDS = 600.0  # an older failure is not "in a row" any more: the PC was off or asleep in between
 
@@ -47,7 +50,7 @@ IN_A_ROW_SECONDS = 600.0  # an older failure is not "in a row" any more: the PC 
 def _probe_api(
     *,
     base_url: str,
-    store: SupervisorStore,
+    heartbeat: dict[str, Any] | None,
     client_kwargs: dict[str, Any],
     heartbeat_threshold_seconds: float,
     now: datetime,
@@ -77,10 +80,9 @@ def _probe_api(
             break
 
     if reason is None and os.environ.get("SCREENER_REFRESH_WORKER") != "0":
-        hb = store.get_heartbeat("freshness-supervisor")
-        if hb is not None and hb.get("last_tick_utc"):
+        if heartbeat is not None and heartbeat.get("last_tick_utc"):
             try:
-                age = (now - parse_utc(str(hb["last_tick_utc"]))).total_seconds()
+                age = (now - parse_utc(str(heartbeat["last_tick_utc"]))).total_seconds()
                 if age > heartbeat_threshold_seconds:
                     reason = "supervisor_heartbeat_expired"
             except Exception:
@@ -233,8 +235,12 @@ def probe_once(
     api_failures: int = API_FAILURES,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     now_utc: datetime | None = None,
+    read_heartbeat_of: Path | None = None,
 ) -> dict[str, Any]:
-    """Run one multi-service health check (API + optional Web + optional Pair Collector)."""
+    """Run one multi-service health check (API + optional Web + optional Pair Collector).
+
+    `read_heartbeat_of`: the site's database, when `store` is another one (the watcher of the server may only read the site's).
+    """
     now = now_utc or datetime.now(timezone.utc)
     if store is None:
         store = SupervisorStore() if default_store_path().parent.exists() or os.environ.get("SCREENER_DATA_ROOT") else SupervisorStore()
@@ -246,9 +252,17 @@ def probe_once(
     if transport is not None:
         client_kwargs["transport"] = transport
 
+    unreadable = False
+    if read_heartbeat_of is None:
+        heartbeat = store.get_heartbeat("freshness-supervisor")
+    else:
+        try:
+            heartbeat = read_heartbeat(read_heartbeat_of)
+        except sqlite3.Error:                             # so is every stopped API: its `-wal` and `-shm` are gone with it
+            heartbeat, unreadable = None, True
     api_reason = _probe_api(
         base_url=base_url,
-        store=store,
+        heartbeat=heartbeat,
         client_kwargs=client_kwargs,
         heartbeat_threshold_seconds=heartbeat_threshold_seconds,
         now=now,
@@ -266,6 +280,12 @@ def probe_once(
             immediate=True,
             now_utc=now,
         )
+
+    if read_heartbeat_of is not None:
+        if unreadable and api_reason is None:
+            notifier.record_fault(HEARTBEAT_ALERT_KEY, severity="warning", reason="heartbeat_unreadable", now_utc=now)
+        else:                                             # readable, or the API is down and says so itself
+            notifier.resolve_alert(HEARTBEAT_ALERT_KEY, now_utc=now)
 
     web_probed = web_url is not None and bool(str(web_url).strip())
     web_reason: str | None = None

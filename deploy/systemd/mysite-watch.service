@@ -1,0 +1,36 @@
+[Unit]
+Description=my_site watcher: looks at API, pages and collector, restarts what stopped
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+
+[Service]
+Type=oneshot
+User=mysite-watch
+UMask=0027
+Slice=prod-core.slice
+WorkingDirectory=/opt/my_site
+Environment=SCREENER_DATA_ROOT=/var/lib/my_site
+Environment=SCREENER_CACHE_ROOT=/var/lib/my_site/cache
+Environment=SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb
+Environment=PYTHONUNBUFFERED=1
+# The real address comes from a drop-in on the server, 10-host.conf
+Environment=MYSITE_TS_IP=100.x.y.z
+# Outside the repo, root:root 0600: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID. During the trial nothing fetches, so there is no heartbeat
+EnvironmentFile=-/etc/my_site/watch.env
+EnvironmentFile=-/etc/my_site/trial.env
+ExecStart=/opt/my_site/api/.venv/bin/python -m api.scripts.watch_server
+TimeoutStartSec=5min
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+InaccessiblePaths=-/var/lib/my_site_exec -/var/lib/my_site_exec_paper -/var/lib/my_site_backup
+ReadOnlyPaths=/var/lib/my_site
+SocketBindDeny=any
+ReadWritePaths=/var/lib/my_site/state/watch

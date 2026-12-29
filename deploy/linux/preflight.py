@@ -131,6 +131,9 @@ def tools() -> Iterable[str]:
     got = run("/usr/bin/node", "--version", check=False).stdout if Path("/usr/bin/node").exists() else ""
     if not got.startswith("v22."):
         yield f"/usr/bin/node is {got.strip() or 'missing'}, and must be version 22. See the guide, part 3"
+    for name in ("uv", "pnpm"):
+        if not Path("/usr/local/bin", name).exists():
+            yield f"/usr/local/bin/{name} is missing; the updates need it. See the guide, part 3"
     python = layout.CHECKOUT / "api/.venv/bin/python"
     if not python.exists():
         yield "the libraries of the site are not installed (api/.venv). See the guide, part 3"

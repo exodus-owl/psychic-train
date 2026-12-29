@@ -117,8 +117,12 @@ jobs:
 
       - uses: astral-sh/setup-uv@v3
 
-      - name: Install api/ dependencies
-        run: uv sync --project api --frozen
+      - name: Install api/ dependencies, with a Python outside every home folder as on the server
+        env:
+          UV_PYTHON_INSTALL_DIR: /opt/mysite-python
+        run: |
+          sudo install -d -o "$USER" /opt/mysite-python
+          uv sync --project api --frozen --python-preference only-managed
 
       - name: The checkout where the server has it, and a stand-in for Tailscale
         run: |
