@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { useUniverse } from "@/components/pair-trading/coins/UniverseProvider";
-import { CoMoveView } from "@/components/pair-trading/co-movement/CoMoveView";
+import { CoMoveView, notDrawn } from "@/components/pair-trading/co-movement/CoMoveView";
+import { useCoMove } from "@/components/pair-trading/co-movement/CoMoveProvider";
+import { statePhrase } from "@/lib/pair-trading/co-movement";
 import { Group, SegButton } from "@/components/pair-trading/screen/Segmented";
 import { ScreenChart } from "@/components/pair-trading/screen/ScreenChart";
 import { useScreen } from "@/components/pair-trading/screen/ScreenProvider";
@@ -10,8 +12,10 @@ import { ScreenScatter } from "@/components/pair-trading/screen/ScreenScatter";
 import { BlockFailed, BlockLoading, BlockRefused, serverWords } from "@/components/pair-trading/shared/BlockState";
 import { VALUE_STATE_PHRASE, formatWhen, valueReason } from "@/lib/pair-trading/format-value-state";
 import {
+  axisGeometry,
   captionFor,
   countsLine,
+  fmtAxisPct,
   fmtPct,
   fmtUtc,
   isDrawn,
@@ -171,22 +175,62 @@ function Lists({ data }: { data: ScreenResponse }) {
 }
 
 /** The view's facts below the chart (PT-UI-2b2 D-P2b2-5): one muted line (the resolved anchor and the counts) and a
- *  "Details" disclosure with the header, source, coverage and span lines and the per-coin lists. */
-function Below({ data, hidden }: { data: ScreenResponse; hidden: ReadonlySet<string> }) {
+ *  "Details" disclosure with the header, source, coverage and span lines, any clipped coins, and the per-coin lists.
+ *  Always rendered from first paint (placeholder while loading/failed) so the coin table below never moves. */
+function Below({ data, hidden, legs }: {
+  data: ScreenResponse | null; hidden: ReadonlySet<string>; legs: { long: string | null; short: string | null };
+}) {
+  const cm = useCoMove();
+  const cmNotDrawn = cm?.data ? notDrawn(cm.data) : [];
+  if (!data && cmNotDrawn.length === 0) {
+    return (
+      <>
+        <p className="pt-meta pt-screen-summary pt-screen-summary--pending" aria-hidden="true">&nbsp;</p>
+        <div className="pt-meta pt-screen-details pt-screen-details--pending" aria-hidden="true">Details</div>
+      </>
+    );
+  }
+  const clipped = data ? axisGeometry(data.lines, legs, hidden) : null;
   return (
     <>
-      <p className="pt-meta pt-screen-summary">
-        <span data-testid="pt-anchor-resolved">
-          = {fmtUtc(data.anchor_resolved.instant)}
-          {data.anchor_resolved.rounded && ` (${data.anchor_resolved.requested} rounded up to the next ${data.tf} bar)`}
-        </span>
-        {" · "}
-        <span data-testid="pt-counts">{countsLine(data, hidden)}</span>
+      <p className={`pt-meta pt-screen-summary${data ? "" : " pt-screen-summary--pending"}`} aria-hidden={data ? undefined : true}>
+        {data ? (
+          <>
+            <span data-testid="pt-anchor-resolved">
+              = {fmtUtc(data.anchor_resolved.instant)}
+              {data.anchor_resolved.rounded && ` (${data.anchor_resolved.requested} rounded up to the next ${data.tf} bar)`}
+            </span>
+            {" · "}
+            <span data-testid="pt-counts">{countsLine(data, hidden)}</span>
+          </>
+        ) : "\u00a0"}
       </p>
       <details className="pt-meta pt-screen-details" data-testid="pt-screen-details">
         <summary>Details</summary>
-        <Header data={data} />
-        <Lists data={data} />
+        {data && <Header data={data} />}
+        {clipped && clipped.top.length > 0 && (
+          <p className="pt-meta">
+            <strong>Clipped at top ({fmtAxisPct(clipped.hi)}):</strong>{" "}
+            {clipped.top.map((c) => `${c.symbol} peak ${fmtPct(c.extreme)} / end ${fmtPct(c.end)}`).join(" · ")}
+          </p>
+        )}
+        {clipped && clipped.bottom.length > 0 && (
+          <p className="pt-meta">
+            <strong>Clipped at bottom ({fmtAxisPct(clipped.lo)}):</strong>{" "}
+            {clipped.bottom.map((c) => `${c.symbol} low ${fmtPct(c.extreme)} / end ${fmtPct(c.end)}`).join(" · ")}
+          </p>
+        )}
+        {cmNotDrawn.length > 0 && (
+          <p aria-label="Not drawn (co-movement)" data-testid="pt-cm-not-drawn-details" className="pt-meta">
+            <strong>Co-movement not drawn ({cmNotDrawn.length}):</strong>{" "}
+            {cmNotDrawn.map((r, k) => (
+              <span key={r.symbol} data-testid={`pt-cm-not-drawn-${r.symbol}`}>
+                {k ? "; " : ""}{r.symbol}: {r.is_btc_reference ? "reference series (ratio volatility vs itself is 0)" : statePhrase(r.corr_btc.value === null ? r.corr_btc : r.ratio_vol_per_day)}
+              </span>
+            ))}
+          </p>
+        )}
+        {data && <Lists data={data} />}
       </details>
     </>
   );
@@ -228,36 +272,51 @@ export function ScreenView() {
         {deck}
         {panel}
         <CoMoveView />
-        {data && <Below data={data} hidden={hidden} />}
+        <Below data={data} hidden={hidden} legs={legs} />
       </section>
     );
   }
+  const errorBox = error && (serverWords(error) ? (
+    <BlockRefused words={serverWords(error)!} at={failedAt ?? Date.now()} shownLoadedAt={data?.generated_at ?? null}
+                  testId="pt-screen-error" />
+  ) : (
+    <BlockFailed block="The chart" error={error} at={failedAt ?? Date.now()} onRetry={reload}
+                 shownLoadedAt={data?.generated_at ?? null} testId="pt-screen-error" />
+  ));
   return (
     <section aria-label="Screen" data-testid="pt-screen" className="pt-screen-view">
       {deck}
       {panel}
-      {error && (serverWords(error) ? (
-        <BlockRefused words={serverWords(error)!} at={failedAt ?? Date.now()} shownLoadedAt={data?.generated_at ?? null}
-                      testId="pt-screen-error" />
-      ) : (
-        <BlockFailed block="The chart" error={error} at={failedAt ?? Date.now()} onRetry={reload}
-                     shownLoadedAt={data?.generated_at ?? null} testId="pt-screen-error" />
-      ))}
-      {!data && !error && (loading ? <BlockLoading block="The chart" testId="pt-screen-loading" /> : <p className="pt-meta">No chart.</p>)}
-      {data && (
-        <>
-          <div className="analytic-plot pt-plot" data-board-surface="comparison">
+      <div className="analytic-plot pt-plot" data-board-surface="comparison">
+        {data ? (
+          <>
+            {errorBox && <div className="pt-plot-inline-error">{errorBox}</div>}
             <ScreenChart data={data} series={toSeries(data, legs, hidden)} legs={legs} hidden={hidden} />
-            <p data-testid="pt-legend" className="pt-meta">
+          </>
+        ) : (
+          <div style={{ width: "100%" }}>
+            <div className="pt-chart-head">
+              <span className="pt-chart-head__title">Returns since anchor ({selection.tf ?? "1h"})</span>
+            </div>
+            <div className="pt-plot-stage pt-plot-stage--screen pt-plot-stage--empty" data-board-surface="comparison">
+              {errorBox ?? (loading ? <BlockLoading block="The chart" testId="pt-screen-loading" /> : <p className="pt-meta">No chart.</p>)}
+            </div>
+          </div>
+        )}
+        <p data-testid={data ? "pt-legend" : undefined} className="pt-meta pt-screen-legend">
+          {data ? (
+            <>
               BTC (reference): dashed, the darkest ink · long leg and short leg: leg colours, named at the line end · Other coins:
               faint, one line each ({visibleLines(data, hidden).filter((l) => !l.is_btc_reference &&
                 l.symbol !== legs.long && l.symbol !== legs.short).length}) · started after anchor: dotted
-            </p>
-            <p data-testid="pt-caption" className="pt-meta">{captionFor(data.mode, data.tf)}</p>
-          </div>
-          <Below data={data} hidden={hidden} />
-        </>
-      )}
+            </>
+          ) : "\u00a0"}
+        </p>
+        <p data-testid={data ? "pt-caption" : undefined} className="pt-meta pt-screen-caption">
+          {data ? captionFor(data.mode, data.tf) : "\u00a0"}
+        </p>
+      </div>
+      <Below data={data} hidden={hidden} legs={legs} />
     </section>
   );
 }

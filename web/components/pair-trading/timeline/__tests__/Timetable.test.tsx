@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { Timetable, keyTarget, timetableProbe } from "@/components/pair-trading/timeline/Timetable";
+import { Timetable, keyTarget, placeGaps, timetableProbe } from "@/components/pair-trading/timeline/Timetable";
 import { assembleLanes, buildEvents, decodeStubs } from "@/components/pair-trading/timeline/stubs";
-import { DAY_MS, toMs, type Win } from "@/components/pair-trading/timeline/layout";
+import { DAY_MS, textWidth, toMs, type Win } from "@/components/pair-trading/timeline/layout";
 import { SETTLE_MS } from "@/components/pair-trading/timeline/useGesturePipeline";
 import { LANES, type TimelineResponseV2 } from "@/lib/types/pair-trading/timeline";
 import { bigTimeline, timelineV2 } from "./fixtures-v2";
@@ -287,5 +287,35 @@ describe("the key map (frozen 9.2, TT-35)", () => {
     expect((onWindow.mock.calls.at(-1)![0] as Win).from).toBe(win.from + (win.to - win.from) / 4);
     fireEvent.keyDown(mark, { key: "Escape" });
     expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("gap labels on one row (placeGaps)", () => {
+  it("two overlapping gap pieces with different labels never overlap, and at most one is left out, never both", () => {
+    const x = (ms: number) => ms;
+    const check = (gaps: Parameters<typeof placeGaps>[0]) => {
+      const placed = placeGaps(gaps, x, 960, 20, []);
+      const shown = placed.filter((g) => g.labelLeft !== null);
+      expect(shown.length).toBeGreaterThanOrEqual(1);
+      expect(shown.length).toBeLessThanOrEqual(2);
+      if (shown.length === 2) {
+        const a0 = shown[0].labelLeft!;
+        const a1 = a0 + textWidth(shown[0].label);
+        const b0 = shown[1].labelLeft!;
+        const b1 = b0 + textWidth(shown[1].label);
+        expect(a1 <= b0 || b1 <= a0).toBe(true);
+      }
+      return shown.length;
+    };
+    // Case 1: overlapping segments wide enough for both labels side-by-side (pushed past the first label).
+    expect(check([
+      { from: 0, to: 500, tone: "gap", label: "collection gap 2026-09-28 to 2026-11-27" },
+      { from: 0, to: 450, tone: "uncovered", label: "not covered" },
+    ])).toBe(2);
+    // Case 2: second segment too narrow to fit after the first label: at most one is left out, never both.
+    expect(check([
+      { from: 0, to: 500, tone: "gap", label: "collection gap 2026-09-28 to 2026-11-27" },
+      { from: 0, to: 260, tone: "uncovered", label: "not covered" },
+    ])).toBe(1);
   });
 });
