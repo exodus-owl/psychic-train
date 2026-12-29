@@ -270,7 +270,9 @@ def test_replace_mode_pinned_to_trends_only(monkeypatch, isolated_cache):
     refresh_attention.main(["--sources", "wikipedia,trends", "--symbols", "BTC,AAVE"], client=c, today=fx.TODAY,
                            sleep=lambda s: None)
     assert ("wikipedia", "first") in calls and ("trends", "replace-series") in calls
-    assert {m for src, m in calls if src != "trends"} == {"first"}
+    # 29-12-26: our own stitched Trends history is replaced whole each day (trends_history)
+    assert {m for src, m in calls if src not in ("trends", "trends_history")} == {"first"}
+    assert {m for src, m in calls if src == "trends_history"} <= {"replace-history"}
     assert {m for src, m in calls if src == "trends"} == {"replace-series"}
 
 

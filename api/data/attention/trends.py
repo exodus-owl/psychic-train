@@ -204,6 +204,7 @@ def fetch_alone(symbol: str, term: str, client, *, today: date, timeframe: str |
         return SourceSeries(SOURCE, sym, [], "insufficient-history", f"{len(points)} days")
     if stats is not None:
         stats.update(series_stats([v for _, v in points]))
+        stats["points"] = list(points)   # every checked pull, whatever its verdict: trends_history keeps it
     values = [v for _, v in points]
     verdict = interest_verdict(values)
     if verdict != "ok":
