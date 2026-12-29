@@ -39,6 +39,12 @@ describe("NewCoinsPanel", () => {
     expect(screen.queryByTestId("onboarding-shadow")).toBeNull();
   });
 
+  it("says joined members ranked 101 to 120 are shown in extend", async () => {
+    render(<NewCoinsPanel fetchOnboarding={() => Promise.resolve({ ...fixture, mode: "extend" })} />);
+    await waitFor(() => expect(screen.getByTestId("onboarding-extend")).toBeTruthy());
+    expect(screen.queryByTestId("onboarding-shadow")).toBeNull();
+  });
+
   it.each(["no-ledger", "corrupt"] as const)("explains %s", async (status) => {
     render(<NewCoinsPanel fetchOnboarding={() => Promise.resolve({ ...fixture, status, coins: [] })} />);
     await waitFor(() => expect(screen.getByTestId("onboarding-unavailable")).toBeTruthy());

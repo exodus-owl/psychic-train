@@ -35,7 +35,7 @@ def test_fixture_rows_names_pending_missing_proposals_and_no_writes(isolated_cac
     ob.write_json("narrative_proposals.json", {"coins": {"ZZNEW": [{"narrative": "defi", "category": "cat"}]}})
     before = {p: p.read_bytes() for p in ob.root().rglob("*.json")}
     payload = onboarding.build().model_dump(by_alias=True)
-    assert payload["mode"] == "shadow" and payload["as_of"] == "2026-11-01"
+    assert payload["mode"] == "extend" and payload["as_of"] == "2026-11-01"
     row = payload["coins"][0]
     assert (row["symbol"], row["state"], row["days_in_top100"], row["class"]) == ("ZZNEW", "watching", 3, "unknown")
     assert row["sources"]["wikipedia"] == {"state": "name", "value": "New Coin", "reason": ""}

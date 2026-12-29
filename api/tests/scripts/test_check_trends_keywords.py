@@ -45,6 +45,17 @@ def _block(text: str) -> dict:
     return json.loads(text[start:end])
 
 
+@pytest.fixture(autouse=True)
+def _shadow_onboarding(tmp_path_factory, monkeypatch):
+    """The eligible set here is the fixture universe; the shipped mode (extend since 29-12-26) would add exit-band
+    members from the machine's real onboarding ledger."""
+    import json as _json
+    from api.data.attention import onboarding_settings
+    p = tmp_path_factory.mktemp("onboarding") / "coin_onboarding_shadow.json"
+    p.write_text(_json.dumps({**_json.loads(onboarding_settings.SETTINGS_PATH.read_text()), "mode": "shadow"}))
+    monkeypatch.setattr(onboarding_settings, "SETTINGS_PATH", p)
+
+
 def test_pass_single_crypto_candidate():
     client = FakeTrendReq({"Chainlink": [LINK_TOPIC, candidate("/m/0chain", "Chain link", "Topic")]})
     res, text = _run({"LINK": "Chainlink"}, client)

@@ -12,7 +12,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SETTINGS_PATH = Path(__file__).resolve().parents[1] / "coin_onboarding.json"
-MODES = ("shadow", "enforce")
+# extend (owner 29-12-26): the top 100 stay in as under shadow, and members in the exit band (rank 101..120) join
+# them; nothing is gated out by the ledger. enforce also gates watching / unclassified coins in the top 100.
+MODES = ("shadow", "extend", "enforce")
 DEFAULT_MODE = "shadow"
 CLASSES = ("normal", "stablecoin", "wrapped_staked", "commodity_backed", "tokenized_fund")
 SOURCES = ("wikipedia", "trends", "reddit_x")

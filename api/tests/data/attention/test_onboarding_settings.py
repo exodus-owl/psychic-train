@@ -12,9 +12,10 @@ def shipped() -> dict:
     return json.loads(os_.SETTINGS_PATH.read_text(encoding="utf-8"))
 
 
-def test_shipped_file_is_valid_and_shadow():
+def test_shipped_file_is_valid_and_extend():
     s = os_.load()
-    assert s.mode == "shadow" == os_.DEFAULT_MODE
+    # owner 29-12-26: joined members ranked 101..120 are shown; a missing or refused file still means shadow
+    assert s.mode == "extend" and os_.DEFAULT_MODE == "shadow"
     assert (s.probation_days, s.exit_band_rank, s.exit_days) == (14, 120, 7)
     assert (s.resolver_max_coins_per_run, s.classify_max_coins_per_run) == (5, 15)
     assert s.confirmed_classes == {} and s.blocked_sources == {}

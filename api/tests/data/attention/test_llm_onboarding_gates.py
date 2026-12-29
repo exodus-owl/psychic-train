@@ -121,7 +121,7 @@ def test_the_report_never_writes_or_changes_the_mode():
     before = onboarding_settings.SETTINGS_PATH.read_bytes()
     gates.evaluate(ledger={"rule_version": 2, "coins": {}}, today=TODAY, venues=_fresh_venues())
     assert onboarding_settings.SETTINGS_PATH.read_bytes() == before
-    assert onboarding_settings.load().mode == "shadow"
+    assert onboarding_settings.load().mode == json.loads(before)["mode"]
 
 
 def test_status_shows_the_gate_lines_before_the_trim():

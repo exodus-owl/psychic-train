@@ -28,6 +28,13 @@ MAIN_LISTS = {"USDT", "USDC", "DAI", "USDE", "FDUSD", "TUSD", "USDD", "PYUSD", "
               "WSTETH", "WEETH", "CBBTC", "WBETH", "BSC-USD", "WBNB", "LEO", "OKB", "CRO", "GT", "KCS", "BGB", "MX"}
 
 
+@pytest.fixture(autouse=True)
+def shadow_settings(tmp_path, monkeypatch):
+    """These tests describe the class and venue rules; the shipped mode (extend since 29-12-26) would also read the
+    machine's real ledger. Tests of a mode set it with _settings."""
+    _settings(tmp_path, monkeypatch, mode="shadow")
+
+
 @pytest.fixture
 def snap(isolated_cache, tmp_path, monkeypatch):
     """The fixture snapshot as the only universe snapshot; `reference` override empty; shipped config."""
@@ -645,3 +652,24 @@ def test_a_watching_coin_is_out_under_enforce_and_in_under_shadow():
 
 
 
+
+
+def test_extend_keeps_every_top_100_coin_and_adds_exit_band_members(isolated_cache, tmp_path, monkeypatch):
+    """Owner 29-12-26: joined members ranked 101..120 are shown, and no top-100 coin waits for its trial."""
+    from api.data.attention import onboarding_store, universe_store
+    rows = [{"id": f"c{i}", "symbol": f"C{i}", "market_cap": 1000 - i, "volume_24h": 5e7, "rank": i}
+            for i in range(1, 121)]
+    universe_store.write_snapshot("2026-10-15", rows)
+    u_path = tmp_path / "attention_universe.json"
+    u_path.write_text(universe_mod.UNIVERSE_PATH.read_text())
+    monkeypatch.setattr(universe_mod, "UNIVERSE_PATH", u_path)
+    led = {"c110": entry(symbol="C110"), "c111": entry("watching", symbol="C111"),
+           "c5": entry("watching", count=2, symbol="C5")}
+    onboarding_store.write_ledger({"last_advanced_date": "2026-10-15", "seeded_at": "2026-10-01", "coins": led})
+    top, _ = universe_mod.load_universe_rows()
+    shadow = disc.eligibility(disc.load_config(), top, venues())
+    _settings(tmp_path, monkeypatch, mode="extend")
+    u = disc.eligibility(disc.load_config(), top, venues())
+    assert set(shadow.eligible) <= set(u.eligible) and "C5" in u.eligible
+    assert set(u.eligible) - set(shadow.eligible) == {"C110"} and "C111" not in u.eligible
+    assert len(universe_mod.load_reference()) == 100 and "C110" not in universe_mod.load_reference()

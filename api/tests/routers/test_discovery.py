@@ -173,7 +173,7 @@ def test_onboarding_route_reads_fixture_without_network(isolated_cache, monkeypa
     response = TestClient(app).get("/api/narrative/onboarding")
     assert response.status_code == 200
     payload = response.json()
-    assert payload["mode"] == "shadow" and payload["status"] == "ok"
+    assert payload["mode"] == "extend" and payload["status"] == "ok"
     assert payload["coins"][0]["days_in_top100"] == 4
     assert payload["coins"][0]["class"] == "unknown"
     assert onboarding_store.ledger_path().read_bytes() == before
