@@ -9,6 +9,7 @@ import type { EvidenceResponse } from "@/lib/types/pair-trading/timeline";
 import { UniverseProvider } from "@/components/pair-trading/coins/UniverseProvider";
 import { ScreenProvider } from "@/components/pair-trading/screen/ScreenProvider";
 import { CoinTable } from "@/components/pair-trading/coins/CoinTable";
+import { SelectionBar } from "@/components/pair-trading/SelectionBar";
 import { universeResponse, identityResponse } from "@/components/pair-trading/__tests__/fixtures";
 import type { PairScanResponse } from "@/lib/types/pair-trading/pairs";
 import type { ScreenResponse } from "@/lib/types/pair-trading/screen";
@@ -116,9 +117,12 @@ describe("E-2 PR 5b repairs", () => {
       ],
     } as unknown as ScreenResponse;
 
+    const prevQuery = nav.query;
+    nav.query = `long=${firstSym}&short=ETH`;
     render(
       <UniverseProvider fetchData={() => Promise.resolve(uni)}>
         <Suspense fallback={null}>
+          <SelectionBar />
           <ScreenProvider fetchData={() => Promise.resolve(screenData)}>
             <CoinTable />
           </ScreenProvider>
@@ -126,14 +130,22 @@ describe("E-2 PR 5b repairs", () => {
       </UniverseProvider>,
     );
 
-    const note = await screen.findByTestId(`pt-no-price-${firstSym}`);
+    await screen.findAllByText("no market data source");
+    const spark = screen.getByTestId(`pt-spark-${firstSym}`);
     const longBtn = screen.getByTestId(`pt-choose-long-${firstSym}`);
     const shortBtn = screen.getByTestId(`pt-choose-short-${firstSym}`);
     expect(longBtn).toBeDisabled();
     expect(shortBtn).toBeDisabled();
     expect(longBtn).toHaveAttribute("aria-describedby", `pt-no-price-${firstSym}`);
-    expect(note.textContent).toContain("no market data source");
+    expect(spark).toHaveAttribute("id", `pt-no-price-${firstSym}`);
     expect(screen.getByTestId(`pt-detail-${firstSym}`)).not.toBeDisabled();
+
+    // Finding 4: a pre-selected leg without a price can still be cleared from SelectionBar.
+    const clearBtn = screen.getByTestId("pt-long-leg").querySelector("button");
+    expect(clearBtn).not.toBeNull();
+    fireEvent.click(clearBtn!);
+    expect(nav.replace).toHaveBeenCalled();
+    nav.query = prevQuery;
   });
 
   it("PT-17: Q4Slot defaults to today ± 45d and shows N later events link to full Timeline window", async () => {

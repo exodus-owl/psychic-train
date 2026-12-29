@@ -286,15 +286,18 @@ export function PairsTab({ fetchData = fetchPairScan }: PairsTabProps) {
           {!data && !failure && <BlockLoading block="The pair scan" testId="pt-scan-loading" />}
           {data && (
             <div className={`pt-scan-results${loading ? " pt-scan-results--stale" : ""}`} aria-busy={loading || undefined} data-testid="pt-scan-results">
-              {loading && (
-                <p className="pt-meta pt-scan-updating" role="status" data-testid="pt-scan-updating">
-                  Updating for {tf} bars, {zL} d z, {hedge === "unit" ? "β = 1" : "OLS β"}, {zFit === "same" ? "same window" : "prior window"}…
-                </p>
-              )}
               <p className="pt-meta" data-testid="pt-scan-meta">
-                {data.total} pair{data.total === 1 ? "" : "s"} of {data.symbols.length} coin{data.symbols.length === 1 ? "" : "s"} · {data.tf} bars to {data.newest_close.slice(0, 16).replace("T", " ")} UTC
-                {" "}· daily z to {data.newest_daily_close.slice(0, 10)} · anchor {data.anchor_resolved.instant.slice(0, 16).replace("T", " ")} UTC
-                {data.unknown.length > 0 && ` · not in the coin list: ${data.unknown.join(", ")}`}
+                {loading ? (
+                  <span className="pt-scan-updating" role="status" data-testid="pt-scan-updating">
+                    Updating for {tf} bars, {zL} d z, {hedge === "unit" ? "β = 1" : "OLS β"}, {zFit === "same" ? "same window" : "prior window"}…
+                  </span>
+                ) : (
+                  <>
+                    {data.total} pair{data.total === 1 ? "" : "s"} of {data.symbols.length} coin{data.symbols.length === 1 ? "" : "s"} · {data.tf} bars to {data.newest_close.slice(0, 16).replace("T", " ")} UTC
+                    {" "}· daily z to {data.newest_daily_close.slice(0, 10)} · anchor {data.anchor_resolved.instant.slice(0, 16).replace("T", " ")} UTC
+                    {data.unknown.length > 0 && ` · not in the coin list: ${data.unknown.join(", ")}`}
+                  </>
+                )}
               </p>
               <div className="pt-table-scroll">
                 <table className="pt-table pt-scan-table" data-testid="pt-scan-table">

@@ -2877,10 +2877,6 @@
   font-weight: 600;
   color: var(--ink-1);
 }
-.pt-leg-disabled-note {
-  font-size: var(--fs-xs);
-  margin-left: var(--sp-1);
-}
 .pt-tl-key-svg {
   display: inline-block;
   vertical-align: middle;
@@ -3085,12 +3081,30 @@
     -webkit-line-clamp: 2;
   }
   .pt-shell-meta {
-    min-height: 192px;
+    flex-direction: column;
+    align-items: stretch;
+    align-content: flex-start;
+    min-height: 112px;
   }
-  .pt-shell-meta .pt-status {
-    min-height: 132px;
+  .pt-shell-meta > .pt-status:not(:has(details[open])) {
+    width: 100%;
+    height: 68px;
+    min-height: 68px;
+    overflow: hidden;
   }
-  .pt-shell-meta .pt-count-line {
+  .pt-shell-meta [data-testid="pt-status-summary"] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    line-height: 18px;
+    max-height: 36px;
+    width: 100%;
+  }
+  .pt-shell-meta > .pt-count-line {
+    line-height: 18px;
+    min-height: 36px;
+    max-height: 36px;
     -webkit-line-clamp: 2;
   }
 }

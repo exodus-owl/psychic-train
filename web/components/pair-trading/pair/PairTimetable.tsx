@@ -51,9 +51,8 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-export function PairTimetable({ long, short, range, anchor, onAnchorChange,
-                                fetchTimeline = getTimeline, fetchContext = getTimelineContext,
-                                now = Date.now }: Q4SlotProps & PairTimetableFetchers) {
+export function PairTimetable({ long, short, range, anchor, onAnchorChange, fetchTimeline = getTimeline,
+                                fetchContext = getTimelineContext, now = Date.now }: Q4SlotProps & PairTimetableFetchers) {
   const params = useSearchParams();
   const { selection } = usePairSelection();
   const { dataVersion } = useLiveData();

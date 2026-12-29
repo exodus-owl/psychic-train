@@ -24,6 +24,10 @@ import type { UniverseCoin, UniverseResponse } from "@/lib/types/pair-trading/un
 const UNASSIGNED = "unassigned";
 /** Co-movement row states where the coin itself has no series (the value columns merge into one cell). */
 const NO_SERIES: ReadonlySet<string> = new Set(["no-market-data-source", "identity-unverified", "not-collected-yet"]);
+/** Screen line states where the coin has no price series and cannot be picked as a leg (PT-07). */
+const NO_PRICE_STATES: ReadonlySet<string> = new Set([
+  "no-market-data-source", "identity-unverified", "not-collected-yet", "source-not-approved",
+]);
 /** The chosen leg's button, filled in the leg identity the chart uses (palette tokens, lib/pair-trading/chart-ink.ts). */
 const LEG_ON = {
   long: { background: PT_INK.long, borderColor: PT_INK.long, color: PT_ON_INK, fontWeight: 600 },
@@ -138,10 +142,6 @@ export function CoinTable({ chart }: { chart?: ReactNode } = {}) {
   const screenBySymbol = useMemo(
     () => new Map((screenState?.data?.lines ?? []).map((l) => [l.symbol, l])),
     [screenState?.data],
-  );
-  const NO_PRICE_STATES = useMemo(
-    () => new Set(["no-market-data-source", "identity-unverified", "not-collected-yet", "source-not-approved"]),
-    [],
   );
 
   // `l` and `s` on a focused coin row set it as the long or the short leg, as its Long and Short buttons do.
@@ -357,11 +357,6 @@ export function CoinTable({ chart }: { chart?: ReactNode } = {}) {
                     >
                       Short
                     </button>
-                    {noPrice && line && (
-                      <span id={noPriceId} data-testid={noPriceId} className="pt-muted pt-leg-disabled-note">
-                        {VALUE_STATE_PHRASE[line.state]}
-                      </span>
-                    )}
                   </span>
                 </td>
                 {screenState && <SparkCell symbol={c.symbol} screen={screenState} domain={domain} />}

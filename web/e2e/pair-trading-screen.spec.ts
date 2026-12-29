@@ -716,6 +716,7 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
       await expect(page.getByTestId("pt-coin-table")).toBeVisible();
       await Promise.all([freshSeen, secSeen, cond.seen, scr.seen, cm.seen]);
       const initial = await tableTop(page);
+      const initialHeight = await page.getByTestId("pt-coin-table").evaluate((el) => el.getBoundingClientRect().height);
       const initialFresh = await page.getByTestId("freshness-strip").evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
       const initialCount = await page.getByTestId("pt-headline-count").evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
 
@@ -740,6 +741,8 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
         expect(Math.abs(nowFresh - initialFresh), `${width}px freshness after ${name}: ${initialFresh} -> ${nowFresh}`).toBeLessThanOrEqual(2);
         expect(Math.abs(nowCount - initialCount), `${width}px headline-count after ${name}: ${initialCount} -> ${nowCount}`).toBeLessThanOrEqual(2);
       }
+      const finalHeight = await page.getByTestId("pt-coin-table").evaluate((el) => el.getBoundingClientRect().height);
+      expect(Math.abs(finalHeight - initialHeight), `${width}px table height: ${initialHeight} -> ${finalHeight}`).toBeLessThanOrEqual(2);
 
       const overflow = await page.getByTestId("pt-chart-host").evaluate((el) => ({
         scrollHeight: el.scrollHeight,
@@ -750,4 +753,29 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
       expect(overflow.scrollHeight).toBeLessThanOrEqual(overflow.clientHeight);
     });
   }
+
+  test("PT-07: coin without price disables Long/Short with readable reason, keeps drawer enabled, and SelectionBar can still clear it", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.route(/\/api\/pair-trading\/screen(?:\?|$)/, async (route) => {
+      const resp = await route.fetch();
+      const body = await resp.json();
+      const lines = (body.lines ?? []).map((l: Record<string, unknown>) =>
+        l.symbol === "SHIB"
+          ? { ...l, state: "no-market-data-source", values: [], change: { value: null, state: "no-market-data-source", reason: "", prov: null, unavailable_since: null } }
+          : l,
+      );
+      await route.fulfill({ response: resp, json: { ...body, lines } });
+    });
+    await page.goto("/pair-trading?long=SHIB");
+    await expect(page.getByTestId("pt-chart")).toBeVisible();
+    const longBtn = page.getByTestId("pt-choose-long-SHIB");
+    const shortBtn = page.getByTestId("pt-choose-short-SHIB");
+    await expect(longBtn).toBeDisabled();
+    await expect(shortBtn).toBeDisabled();
+    await expect(longBtn).toHaveAttribute("aria-describedby", "pt-no-price-SHIB");
+    await expect(page.getByTestId("pt-spark-SHIB")).toContainText("no market data source");
+    await expect(page.getByTestId("pt-detail-SHIB")).toBeEnabled();
+    await page.getByTestId("pt-long-leg").getByRole("button", { name: "Clear" }).click();
+    await expect(page).not.toHaveURL(/long=SHIB/);
+  });
 });
