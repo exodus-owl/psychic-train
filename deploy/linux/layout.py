@@ -1,0 +1,112 @@
+"""The server as it must be: users, folders, keys, rights and the texts of the files outside the checkout (ops spec c4, d8, e1).
+
+`install.py` makes it, `preflight.py` checks it, and `test_linux_layout_guard.py` compares it with the units and with the
+folders in the code. Only Python's standard library: it runs before anything else is installed.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+CHECKOUT = Path("/opt/my_site")
+DATA = "/var/lib/my_site"
+KEYS = Path("/etc/my_site")
+UNITS = Path("/etc/systemd/system")
+POLKIT = Path("/etc/polkit-1/rules.d/50-mysite.rules")
+APT = Path("/etc/apt/apt.conf.d/52mysite")
+NFTABLES = Path("/etc/nftables.conf")
+TRIAL = KEYS / "trial.env"                     # as long as it is there, this machine fetches nothing
+SITE_PORT, API_PORT = 3000, 8000
+
+# user -> the extra groups it is in. Each user has a group of its own name; no home, no login.
+USERS: dict[str, tuple[str, ...]] = {
+    "mysite-research": (),
+    "mysite": ("mysite-research",),
+    "mysite-watch": ("mysite",),               # reads through the group, writes only its own folder
+    "mysite-deploy": (),
+}
+
+_PROD, _SHARED, _DEPLOY = ("mysite", "mysite", 0o2750), ("mysite", "mysite-research", 0o2770), ("mysite-deploy", "mysite-deploy", 0o755)
+# folder -> owner, group, mode. In this order: a folder comes after the one it lies in.
+FOLDERS: dict[str, tuple[str, str, int]] = {
+    "/etc/my_site": ("root", "root", 0o755),
+    "/opt/my_site": _DEPLOY,
+    "/opt/mysite-python": _DEPLOY,
+    "/opt/mysite-duckdb": _DEPLOY,
+    DATA: ("root", "root", 0o751),             # nobody can make, rename or remove a folder directly in it
+    **{f"{DATA}/{name}": _PROD for name in (
+        "attention", "backups", "cache", "direction", "htf", "htf-budget", "lists", "llm_onboarding", "logs", "perp",
+        "portfolio", "quarantine", "workspaces")},
+    f"{DATA}/archive": ("mysite", "mysite-research", 0o2750),            # the research worker reads it
+    # Written by programs that may write nowhere else: they cannot make these themselves
+    f"{DATA}/cache/_state": _PROD,
+    f"{DATA}/cache/attention": _PROD,
+    f"{DATA}/cache/attention/onboarding": _PROD,
+    f"{DATA}/cache/pair_trading": _PROD,
+    f"{DATA}/lake": ("mysite", "mysite-research", 0o2750),
+    f"{DATA}/lake/tmp": ("mysite", "mysite-research", 0o2750),
+    f"{DATA}/lake/tmp/research-worker": ("mysite-research", "mysite-research", 0o750),
+    f"{DATA}/research": _SHARED,
+    f"{DATA}/research/direction": _SHARED,
+    f"{DATA}/state": ("mysite", "mysite", 0o2751),
+    f"{DATA}/state/direction_computed": _PROD,
+    f"{DATA}/state/research": _SHARED,
+    f"{DATA}/state/sync": ("mysite-deploy", "mysite-deploy", 0o750),
+    f"{DATA}/state/watch": ("mysite-watch", "mysite-watch", 0o750),
+}
+# Made in advance, empty: the API and the worker both write it, and SQLite gives its helper files the same rights
+SHARED_FILES: dict[str, tuple[str, str, int]] = {f"{DATA}/state/research/experiments.sqlite3": ("mysite", "mysite-research", 0o660)}
+WEB_CACHE = ("mysite-deploy", "mysite", 0o2775)                          # web/.next/cache, once there is a build
+
+# Key file -> the names the owner fills in. `[]`: nothing secret, may stay empty.
+KEY_FILES: dict[str, list[str]] = {
+    "api.env": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "LSE_API_KEY", "FRED_API_KEY"],
+    "collector.env": [],
+    "narrative.env": ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_AI_TOKEN", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
+    "pair-trading.env": ["PAIR_TRADING_COINGECKO_DEMO_KEY"],
+    "research-worker.env": [],
+    "sync.env": ["GITHUB_READ_TOKEN"],
+    "watch.env": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
+    "web.env": [],
+}
+
+# What a user may do with which programs. Everybody else whose name begins with `mysite` may do nothing.
+MAY_CONTROL: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "mysite-deploy": (("start", "stop", "restart"), (
+        "mysite-api.service", "mysite-web.service", "mysite-pair-collector.service", "mysite-narrative-bot.service",
+        "mysite-collector.service", "mysite-research-worker.service")),
+    "mysite-watch": (("restart",), ("mysite-api.service", "mysite-web.service", "mysite-pair-collector.service")),
+}
+
+APT_TEXT = '''// Written by deploy/linux/install.py. The owner restarts the server himself.
+Unattended-Upgrade::Automatic-Reboot "false";
+'''
+NO_SLEEP = ("sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target")
+
+
+def polkit_text() -> str:
+    table = {user: {"verbs": verbs, "units": units} for user, (verbs, units) in MAY_CONTROL.items()}
+    return f"""// Written by deploy/linux/install.py from layout.py. Who may start and stop which program.
+var MAY = {json.dumps(table, indent=4)};
+polkit.addRule(function(action, subject) {{
+    if (subject.user.indexOf("mysite") !== 0) return polkit.Result.NOT_HANDLED;
+    var may = MAY[subject.user];
+    if (may && action.id == "org.freedesktop.systemd1.manage-units" &&
+        may.units.indexOf(action.lookup("unit")) >= 0 && may.verbs.indexOf(action.lookup("verb")) >= 0)
+        return polkit.Result.YES;
+    return polkit.Result.NO;
+}});
+"""
+
+
+def host_texts(address: str) -> dict[str, str]:
+    """Per program the part that differs per machine: its Tailscale address."""
+    head = "# Written by deploy/linux/install.py\n[Service]\n"
+    ip = f"Environment=MYSITE_TS_IP={address}\n"
+    return {"mysite-api.service": f"{head}{ip}Environment=SCREENER_CORS_ORIGINS=http://{address}:{SITE_PORT}\nEnvironmentFile=-{TRIAL.as_posix()}\n",
+            "mysite-web.service": f"{head}{ip}"}
+
+
+def key_file_text(name: str) -> str:
+    lines = [f"# {name}: one NAME=value per line, without quotes. Only root can read this file."]
+    return "\n".join(lines + [f"#{key}=" for key in KEY_FILES[name]]) + "\n"

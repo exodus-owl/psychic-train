@@ -1,0 +1,18 @@
+# my_site: what may come in. Written to /etc/nftables.conf by install.py --keep-firewall.
+# Only this one table. Never empty the whole list here: Tailscale keeps its own tables in it.
+table inet host_fw
+delete table inet host_fw
+table inet host_fw {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iifname "lo" accept
+		ct state established,related accept
+		ct state invalid drop
+		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept
+		udp sport 67 udp dport 68 accept
+		udp dport 41641 accept
+		iifname "tailscale0" tcp dport { 22, 3000, 8000 } accept
+		iifname "tailscale0" icmp type echo-request accept
+		iifname "tailscale0" icmpv6 type echo-request accept
+	}
+}
