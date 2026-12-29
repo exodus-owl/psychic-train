@@ -316,3 +316,19 @@ def test_sync_main_installs_locked_web_deps_before_building():
     block = text[install:build]
     assert "$webChanged = $false" in block, "a failed install must skip the build"
     assert "Register-WebFailure" in block and "web_build_failed" in block, "a failed install backs off and alerts"
+
+
+def test_sync_main_restarts_a_running_pair_collector_after_api_changes():
+    """Owner 29-12-26: 22-28 Dec the pair collector ran old code after a sync and lost 7 days of supply snapshots."""
+    text = SYNC.read_text(encoding="utf-8")
+    assert "-Pattern '^api/(?!tests/)'" in text
+    step = text.index("if ($pairChanged) {")
+    assert text.index("if ($apiDepsChanged) {") < step, "after the api deps step"
+    body = text[step:text.index("if ($webChanged -and $webDepsChanged) {")]
+    assert "if ($apiDepsChanged -and $failed)" in body, "no restart onto missing dependencies"
+    assert "$pairTask.State -ne 'Running'" in body, "a stopped collector stays stopped"
+    assert body.index("Start-MySiteTaskSafe -TaskName $PairCollectorTask") < body.index(
+        "Save-StepHead -Path $PairCollectorAppliedFile -Head $newHead\n                    Send-DeployAlert")
+    assert "-Key 'pair_collector_restart_failed'" in body
+    assert "'pair_collector_restart_failed'" in (DEPLOY / "_common.ps1").read_text(encoding="utf-8")
+    assert "$PairCollectorTask = 'mysite-pair-collector'" in text

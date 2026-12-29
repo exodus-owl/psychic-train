@@ -17,7 +17,7 @@ from api.data import logging_config
 from api.data.supervisor_store import SupervisorStore
 from api.data.telegram_notifier import TelegramNotifier
 
-KEYS = ("web_build_failed", "api_sync_failed", "attention_refresh_failed", "attention_social_keys_missing")
+KEYS = ("web_build_failed", "api_sync_failed", "attention_refresh_failed", "attention_social_keys_missing", "pair_collector_restart_failed")
 REPEAT_AFTER_SECONDS = 24 * 3600.0
 
 

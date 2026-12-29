@@ -10,6 +10,10 @@
 #     in web/ first; if it fails, nothing is built.
 #   - api/pyproject.toml or api/uv.lock changed: uv sync --project api --frozen --group xreader
 #     (keeps the owner's xreader group); only on success restart mysite-api.
+#   - anything under api/ except api/tests/ changed (code or shared settings such as
+#     api/data/discovery.json): restart mysite-pair-collector, if it is running, after the api step
+#     succeeded. Owner decision 29-12-26: 22-28 Dec the collector kept old code in memory, refused
+#     the new settings file and lost 7 days of supply snapshots. A stopped collector stays stopped.
 #
 # Exit codes: 0 ok or skipped (not on main, dirty tree, diverged); 1 real failure (not a git repo,
 # fetch or pull failed, or a post-pull build/sync step failed).
@@ -39,6 +43,8 @@ function Write-SyncLog {
 # its own, so a step that keeps failing never makes the other (successful) step run again.
 $WebAppliedFile = Join-Path $StateDir 'sync-applied-web.txt'
 $ApiAppliedFile = Join-Path $StateDir 'sync-applied-api.txt'
+$PairCollectorAppliedFile = Join-Path $StateDir 'sync-applied-pair-collector.txt'
+$PairCollectorTask = 'mysite-pair-collector'
 # Web build backoff: "<head> <failures> <next-try-epoch>". A failing web step for the same HEAD
 # is retried after 15 min, 1 h, 4 h, then daily; a new HEAD or a success resets it.
 $WebBackoffFile = Join-Path $StateDir 'sync-web-backoff.txt'
@@ -150,14 +156,17 @@ try {
         $webChanged = Test-StepPending -Base $webBase -NewHead $newHead -Pattern '^web/'
         $webDepsChanged = Test-StepPending -Base $webBase -NewHead $newHead -Pattern '^web/(package\.json|pnpm-lock\.yaml)$'
         $apiDepsChanged = Test-StepPending -Base $apiBase -NewHead $newHead -Pattern '^api/(pyproject\.toml|uv\.lock)$'
+        $pairBase = Get-StepBase -Path $PairCollectorAppliedFile -OldHead $oldHead -NewHead $newHead
+        $pairChanged = Test-StepPending -Base $pairBase -NewHead $newHead -Pattern '^api/(?!tests/)'
     } catch {
         Write-SyncLog "failed: cannot compute pending steps: $($_.Exception.Message); nothing built or restarted"
         exit 1
     }
-    Write-SyncLog "pending: web $($webBase.Substring(0, 7))..$($newHead.Substring(0, 7)) changed: $webChanged; api deps $($apiBase.Substring(0, 7))..$($newHead.Substring(0, 7)) changed: $apiDepsChanged"
+    Write-SyncLog "pending: web $($webBase.Substring(0, 7))..$($newHead.Substring(0, 7)) changed: $webChanged; api deps $($apiBase.Substring(0, 7))..$($newHead.Substring(0, 7)) changed: $apiDepsChanged; pair collector $($pairBase.Substring(0, 7))..$($newHead.Substring(0, 7)) changed: $pairChanged"
     # A step with nothing pending is up to date at the new HEAD.
     if (-not $webChanged -and $webBase -ne $newHead) { Save-StepHead -Path $WebAppliedFile -Head $newHead }
     if (-not $apiDepsChanged -and $apiBase -ne $newHead) { Save-StepHead -Path $ApiAppliedFile -Head $newHead }
+    if (-not $pairChanged -and $pairBase -ne $newHead) { Save-StepHead -Path $PairCollectorAppliedFile -Head $newHead }
     if ($webChanged -and (Test-WebBackoffActive -Head $newHead)) {
         Write-SyncLog "web step for $($newHead.Substring(0, 7)) failed before and is backing off; not rebuilding this run"
         $webChanged = $false
@@ -165,7 +174,7 @@ try {
     } else {
         $webDeferred = $false
     }
-    if (-not $webChanged -and -not $apiDepsChanged) {
+    if (-not $webChanged -and -not $apiDepsChanged -and -not $pairChanged) {
         if ($webDeferred) { exit 1 }
         Write-SyncLog 'nothing pending; no build or restart'
         return
@@ -213,6 +222,38 @@ try {
                 Write-SyncLog 'failed: mysite-api is not listening after the restart'
                 Send-DeployAlert -Config $config -Key 'api_sync_failed' -Reason 'api_restart_failed'
                 $failed = $true
+            }
+        }
+    }
+
+    if ($pairChanged) {
+        # After the api step: new dependencies must be installed before the collector starts again.
+        if ($apiDepsChanged -and $failed) {
+            Write-SyncLog "failed: api step failed; $PairCollectorTask NOT restarted (retried next run)"
+        } else {
+            $pairTask = Get-ScheduledTask -TaskName $PairCollectorTask -ErrorAction SilentlyContinue
+            if ($null -eq $pairTask) {
+                Write-SyncLog "step: $PairCollectorTask is not registered; nothing to restart"
+                Save-StepHead -Path $PairCollectorAppliedFile -Head $newHead
+            } elseif ($pairTask.State -ne 'Running') {
+                Write-SyncLog "step: $PairCollectorTask is $($pairTask.State), not running; left as it is (it loads the new code when it starts)"
+                Save-StepHead -Path $PairCollectorAppliedFile -Head $newHead
+            } else {
+                Write-SyncLog "step: api code or settings changed; restarting $PairCollectorTask"
+                Stop-ScheduledTask -TaskName $PairCollectorTask -ErrorAction SilentlyContinue
+                Start-Sleep -Seconds 5
+                $pairStarted = Start-MySiteTaskSafe -TaskName $PairCollectorTask
+                Start-Sleep -Seconds 10
+                $pairState = (Get-ScheduledTask -TaskName $PairCollectorTask -ErrorAction SilentlyContinue).State
+                if ($pairStarted -and $pairState -eq 'Running') {
+                    Write-SyncLog "step: $PairCollectorTask restarted and running"
+                    Save-StepHead -Path $PairCollectorAppliedFile -Head $newHead
+                    Send-DeployAlert -Config $config -Key 'pair_collector_restart_failed' -Resolve
+                } else {
+                    Write-SyncLog "failed: $PairCollectorTask is $pairState after the restart; retried next run"
+                    Send-DeployAlert -Config $config -Key 'pair_collector_restart_failed' -Reason 'not_running_after_restart'
+                    $failed = $true
+                }
             }
         }
     }
