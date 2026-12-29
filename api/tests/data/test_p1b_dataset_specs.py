@@ -103,4 +103,5 @@ def test_existing_dataset_rows_are_literally_unchanged():
         "lake_archive_ingest", "lake_hl_funding_backfill",  # Step 1 PR 5
         "lake_xv_binance_usdm",  # Step 1 PR 6
         "lake_xv_binance_hourly",  # Step V, V-0
+        "direction_state",  # Step V, V-1 PR 2
     }

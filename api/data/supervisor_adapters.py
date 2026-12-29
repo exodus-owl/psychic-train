@@ -847,6 +847,19 @@ def run_direction_workbench(ctx: JobContext) -> DatasetRunResult:
         return DatasetRunResult(status="unavailable", reason="direction_unavailable", skip_breaker=True)
 
 
+def run_direction_state(ctx: JobContext) -> DatasetRunResult:
+    from api.analytics import direction_computed
+
+    try:
+        done = direction_computed.run(ctx.now_utc)
+    except Exception as exc:  # noqa: BLE001 - class only: the message may hold private rules
+        logger.warning("direction_state failed: %s", type(exc).__name__)
+        return DatasetRunResult(status="unavailable", reason="direction_not_calculated", skip_breaker=True)
+    if done.status == "waiting":
+        return DatasetRunResult(status="warning", reason="waits_for_daily_bar", next_attempt_utc=done.next_utc, updated=False, skip_breaker=True)
+    return DatasetRunResult(status="current", reason=done.reason, last_bar_utc=done.about, expiry_utc=done.next_utc)
+
+
 def sync_route_feeder_heartbeat(store: SupervisorStore, now_mono: float | None = None) -> bool:
     """Sync `<cache>/attention/_reports/route_source.json` -> `supervisor_heartbeat` row `route-feeder`."""
     status_file = cache.cache_root() / "attention" / "_reports" / "route_source.json"
@@ -1827,6 +1840,7 @@ def build_default_handlers() -> dict[str, Callable[[JobContext], DatasetRunResul
         "onchain_bnb": run_onchain_bnb,
         "perp_positioning": run_perp_positioning,
         "direction_workbench": run_direction_workbench,
+        "direction_state": run_direction_state,
         "lake_hl_perp_bars": run_lake_hl_perp_bars,
         "lake_hl_funding_all": run_lake_hl_funding_all,
         "lake_hl_ctx_hourly": run_lake_hl_ctx_hourly,

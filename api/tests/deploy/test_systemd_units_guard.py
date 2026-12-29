@@ -169,6 +169,7 @@ def test_every_program_is_there():
     ("mysite-research-worker.service", "TemporaryFileSystem=/var/lib/my_site:ro\n", "", "the worker sees all data"),
     ("mysite-research-worker.service", "UMask=0007", "UMask=0027", "wrong umask"),
     ("mysite-research-worker.service", "BindReadOnlyPaths=", "BindReadOnlyPaths=/var/lib/my_site/state/supervisor.sqlite3 ", "the worker sees too much"),
+    ("mysite-research-worker.service", "BindReadOnlyPaths=", "BindReadOnlyPaths=/var/lib/my_site/state/direction_computed ", "the worker sees too much"),
     ("prod-core.slice", "MemoryLow=2G\n", "", "wrong limits"),
     ("research-batch.slice", "MemoryMax=3G\n", "", "wrong limits"),
     ("research-batch.slice", "CPUQuota=400%", "CPUQuota=600%", "wrong limits"),
