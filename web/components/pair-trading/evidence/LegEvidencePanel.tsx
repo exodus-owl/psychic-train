@@ -48,9 +48,6 @@ export interface Q4SlotProps {
   range: { start: string; end: string };
   anchor: string | null;
   onAnchorChange: (anchor: string | null) => void;
-  /** Number of deduped dated events strictly after `range.end` (up to `fullRangeEnd`, PT-17). */
-  laterCount?: number;
-  fullRangeEnd?: string;
 }
 /** The slot's reserved height (UI-33); its label column is 168 px (112 px compact, 96 px under 768 px). */
 export const Q4_MIN_HEIGHT = 260;
@@ -241,6 +238,15 @@ function Q4Slot({ data, slot: Slot }: { data: EvidenceResponse; slot?: Component
     }
     return seen.size;
   }, [data.legs, range.end, fullRangeEnd]);
+  const laterHref = useMemo(() => {
+    const q = new URLSearchParams(params.toString());
+    q.set("long", data.legs[0].symbol);
+    q.set("short", data.legs[1].symbol);
+    q.set("tl_from", range.start);
+    q.set("tl_to", fullRangeEnd > range.end ? fullRangeEnd : range.end);
+    if (anchor) q.set("tl_anchor", anchor);
+    return `/pair-trading/timeline?${q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":")}`;
+  }, [params, data.legs, range.start, range.end, fullRangeEnd, anchor]);
   const onAnchorChange = (next: string | null) => {
     const q = new URLSearchParams(params.toString());
     if (next) q.set("tl_anchor", next);
@@ -250,8 +256,19 @@ function Q4Slot({ data, slot: Slot }: { data: EvidenceResponse; slot?: Component
   };
   return (
     <div className="pt-q4-slot" data-testid="pt-q4-slot" style={{ minHeight: Q4_MIN_HEIGHT }}>
-      {Slot ? <Slot long={data.legs[0].symbol} short={data.legs[1].symbol} range={range} anchor={anchor}
-                    onAnchorChange={onAnchorChange} laterCount={laterCount} fullRangeEnd={fullRangeEnd} /> : <Strip data={data} />}
+      {Slot ? (
+        <>
+          <Slot long={data.legs[0].symbol} short={data.legs[1].symbol} range={range} anchor={anchor}
+                onAnchorChange={onAnchorChange} />
+          {laterCount > 0 && (
+            <p className="pt-meta">
+              <Link href={laterHref} data-testid="pt-pair-timetable-later">
+                {laterCount} later event{laterCount === 1 ? "" : "s"}
+              </Link>
+            </p>
+          )}
+        </>
+      ) : <Strip data={data} />}
     </div>
   );
 }

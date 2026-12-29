@@ -51,7 +51,7 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-export function PairTimetable({ long, short, range, anchor, onAnchorChange, laterCount = 0, fullRangeEnd,
+export function PairTimetable({ long, short, range, anchor, onAnchorChange,
                                 fetchTimeline = getTimeline, fetchContext = getTimelineContext,
                                 now = Date.now }: Q4SlotProps & PairTimetableFetchers) {
   const params = useSearchParams();
@@ -125,25 +125,10 @@ export function PairTimetable({ long, short, range, anchor, onAnchorChange, late
     return `/pair-trading/timeline?${q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":")}`;
   }, [params, long, short, range.start, range.end, anchor]);
 
-  const laterHref = useMemo(() => {
-    const q = new URLSearchParams(params.toString());
-    q.set("long", long);
-    q.set("short", short);
-    q.set("tl_from", range.start);
-    q.set("tl_to", fullRangeEnd && fullRangeEnd > range.end ? fullRangeEnd : range.end);
-    if (anchor) q.set("tl_anchor", anchor);
-    return `/pair-trading/timeline?${q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":")}`;
-  }, [params, long, short, range.start, range.end, fullRangeEnd, anchor]);
-
   return (
     <section className="pt-pair-timetable" data-testid="pt-pair-timetable" aria-label={`Timetable for ${long} and ${short}`}>
       <div className="pt-chart-head">
         <h3>Timetable, {long} and {short}, {range.start} to {range.end}</h3>
-        {laterCount > 0 && (
-          <Link href={laterHref} data-testid="pt-pair-timetable-later" className="pt-meta">
-            {laterCount} later event{laterCount === 1 ? "" : "s"}
-          </Link>
-        )}
         <Link href={timelineHref} data-testid="pt-pair-timetable-link">Open on the Timeline</Link>
       </div>
       {error && <BlockFailed block={error.what} error={error.error} at={error.at} onRetry={() => { setError(null); setAttempt((n) => n + 1); }}

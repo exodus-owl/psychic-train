@@ -3085,10 +3085,10 @@
     -webkit-line-clamp: 2;
   }
   .pt-shell-meta {
-    min-height: 136px;
+    min-height: 192px;
   }
   .pt-shell-meta .pt-status {
-    min-height: 76px;
+    min-height: 132px;
   }
   .pt-shell-meta .pt-count-line {
     -webkit-line-clamp: 2;

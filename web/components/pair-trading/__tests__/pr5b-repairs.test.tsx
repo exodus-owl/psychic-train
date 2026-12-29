@@ -3,7 +3,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Suspense } from "react";
 import { PairsTab } from "@/components/pair-trading/pairs/PairsTab";
 import { QuantModeToggle } from "@/components/pair-trading/shared/QuantModeToggle";
-import { PairTimetable } from "@/components/pair-trading/pair/PairTimetable";
+import { LegEvidencePanel } from "@/components/pair-trading/evidence/LegEvidencePanel";
+import { LISTING, UNLOCK_DAY, row } from "@/components/pair-trading/timeline/__tests__/fixtures";
+import type { EvidenceResponse } from "@/lib/types/pair-trading/timeline";
 import { UniverseProvider } from "@/components/pair-trading/coins/UniverseProvider";
 import { ScreenProvider } from "@/components/pair-trading/screen/ScreenProvider";
 import { CoinTable } from "@/components/pair-trading/coins/CoinTable";
@@ -25,6 +27,7 @@ vi.mock("@/lib/api/pair-trading/universe", () => ({
 }));
 vi.mock("@/components/screener/LiveProvider", () => ({
   useLiveData: () => ({ dataVersion: 0 }),
+  useLiveClock: () => Date.now(),
 }));
 
 function scanResponse(tf: "1d" | "4h"): PairScanResponse {
@@ -133,25 +136,48 @@ describe("E-2 PR 5b repairs", () => {
     expect(screen.getByTestId(`pt-detail-${firstSym}`)).not.toBeDisabled();
   });
 
-  it("PT-17: PairTimetable shows N later events link to full Timeline window", async () => {
+  it("PT-17: Q4Slot defaults to today ± 45d and shows N later events link to full Timeline window", async () => {
+    const lateEv = {
+      ...UNLOCK_DAY,
+      record: { ...UNLOCK_DAY.record, id: "late-1", start: "2027-02-20" },
+    };
+    const evidence = {
+      generated_at: "2026-12-28T12:00:00Z",
+      sources: [],
+      chart_health: { state: "current", reasons: [] },
+      legs: [
+        {
+          side: "long", coin_id: "bitcoin", symbol: "BTC",
+          unlocks: { items: [], state: "ok", reason: null, sources: [] },
+          headlines: { items: [], state: "ok", reason: null, period_start: "2026-12-21T00:00:00Z", period_end: "2026-12-28T00:00:00Z", sources: [] },
+          supply: { borrow: [], treasury: [], not_built: [], state: "ok", reason: null, sources: [] },
+          narrative: { items: [], state: "ok", reason: null, sources: [] },
+          dated_events: { row: row("bitcoin", "BTC", [LISTING, lateEv], "long"), window_start: "2026-11-01", window_end: "2027-06-28", state: "ok", reason: null, sources: [] },
+        },
+        {
+          side: "short", coin_id: "ethereum", symbol: "ETH",
+          unlocks: { items: [], state: "ok", reason: null, sources: [] },
+          headlines: { items: [], state: "ok", reason: null, period_start: "2026-12-21T00:00:00Z", period_end: "2026-12-28T00:00:00Z", sources: [] },
+          supply: { borrow: [], treasury: [], not_built: [], state: "ok", reason: null, sources: [] },
+          narrative: { items: [], state: "ok", reason: null, sources: [] },
+          dated_events: { row: row("ethereum", "ETH", [lateEv], "short"), window_start: "2026-11-01", window_end: "2027-06-28", state: "ok", reason: null, sources: [] },
+        },
+      ],
+    } as unknown as EvidenceResponse;
+
     render(
       <Suspense fallback={null}>
-        <PairTimetable
-          long="BTC"
-          short="ETH"
-          range={{ start: "2026-11-13", end: "2027-02-11" }}
-          anchor={null}
-          onAnchorChange={() => undefined}
-          laterCount={4}
-          fullRangeEnd="2027-06-28"
-          fetchTimeline={() => new Promise(() => undefined)}
-          fetchContext={() => new Promise(() => undefined)}
+        <LegEvidencePanel
+          fetchEvidence={() => Promise.resolve(evidence)}
+          slot={(p) => <div data-testid="pt-q4-range">{p.range.start}..{p.range.end}</div>}
         />
       </Suspense>,
     );
 
-    const later = await screen.findByTestId("pt-pair-timetable-later");
-    expect(later.textContent).toBe("4 later events");
+    const rangeEl = await screen.findByTestId("pt-q4-range");
+    expect(rangeEl.textContent).toBe("2026-11-13..2027-02-11");
+    const later = screen.getByTestId("pt-pair-timetable-later");
+    expect(later.textContent).toBe("1 later event");
     expect(later.getAttribute("href")).toContain("tl_to=2027-06-28");
   });
 
