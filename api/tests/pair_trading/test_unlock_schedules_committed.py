@@ -91,3 +91,10 @@ def test_rate_helper_source_labels_match_the_registry_rows():
     rows = _rows()
     for sid, label in (us.SUPPLY_SOURCE, us.CURATED_SOURCE):
         assert rows[sid]["label"] == label, sid
+
+
+def test_kucoin_is_not_in_unlock_page_watch_or_cited_urls():
+    """EU transaction ban (18 Dec 2026): www.kucoin.com must not be polled by the unlock page watch."""
+    hosts = set(_rows()["unlock-page-watch"]["hosts"])
+    assert "www.kucoin.com" not in hosts
+    assert all("kucoin.com" not in u.url.lower() for u in us.cited_urls(_real()))
