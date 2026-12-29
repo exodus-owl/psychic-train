@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from api.analytics.attention import discovery as disc, narratives as narr_mod, signal_snapshots as snaps
@@ -41,6 +41,18 @@ def test_snapshot_equals_live_result(isolated_cache, tmp_path, monkeypatch):
         assert r["sources"] == [{"source": s.source, "change": s.change, "as_of": s.as_of} for s in c.sources]
     assert next(r for r in rows if r["symbol"] == "A")["category_ids"] == ["ai", "defi"]
     assert next(r for r in rows if r["symbol"] == "B")["category_ids"] == ["ai"]
+
+
+def test_the_moment_of_writing_is_kept_and_an_old_record_has_none(isolated_cache, tmp_path, monkeypatch):
+    _world(tmp_path, monkeypatch)
+    snaps.take_snapshot(TODAY)
+    rows = snaps.read_snapshots(END, END, 7)
+    assert rows and all(datetime.fromisoformat(r["written_at"]).tzinfo for r in rows)
+    path = isolated_cache / "attention" / "signals" / f"{END.isoformat()}_w7.json"
+    rec = json.loads(path.read_text())
+    del rec["written_at"]
+    path.write_text(json.dumps(rec))
+    assert {r["written_at"] for r in snaps.read_snapshots(END, END, 7)} == {None}
 
 
 def test_three_windows_one_record_each(isolated_cache, tmp_path, monkeypatch):

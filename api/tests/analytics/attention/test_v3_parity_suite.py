@@ -72,7 +72,7 @@ def _sample_data(day: date) -> dict[tuple[str, str], types.SourceSeries]:
     return {(st, "BTC"): types.SourceSeries(st, "BTC", pts, "ok", "") for st in stores}
 
 
-def test_take_snapshot_without_profile_is_byte_equal_to_before_except_sources_newest(
+def test_take_snapshot_without_profile_is_byte_equal_to_before_except_two_new_keys(
     isolated_cache, monkeypatch
 ):
     cfg = v3_config()
@@ -130,7 +130,7 @@ def test_take_snapshot_without_profile_is_byte_equal_to_before_except_sources_ne
     # Compare top-level key set against a real committed pre-change frozen record
     committed_dir = Path(discovery.__file__).resolve().parents[2] / "data" / "cache" / "attention" / "signals"
     committed = json.loads(sorted(committed_dir.glob("*_w7.json"))[-1].read_text(encoding="utf-8"))
-    assert set(rec.keys()) - {"sources_newest"} == set(committed.keys())
+    assert set(rec.keys()) - {"sources_newest", "written_at"} == set(committed.keys())
     assert set(rec["rows"][0].keys()) == set(committed["rows"][0].keys())
     row = rec["rows"][0]
     assert row["score"] == oracle_res[0]

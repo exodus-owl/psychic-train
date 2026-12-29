@@ -1,0 +1,226 @@
+"""`install.py` and `preflight.py` for real, as root, on a throw-away machine of GitHub (CI job `linux-install`).
+
+The tests build on each other and run in this order. The checkout stands in /opt/my_site, and `tailscale` is a stand-in.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(os.environ.get("MYSITE_REAL_INSTALL") != "1", reason="changes the whole machine; CI job linux-install only")
+
+LINUX = Path("/opt/my_site/deploy/linux")
+DATA = Path("/var/lib/my_site")
+PLANTED = "planted-value-7f3a"
+# What a machine of GitHub cannot have. Everything else must be OK there.
+NOT_ON_GITHUB = {"machine", "tools", "listeners", "updates", "clock", "disk"}
+
+
+def sh(*command: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, capture_output=True, text=True, timeout=180, env={**os.environ, "GITHUB_ACTIONS": "true", **env})
+
+
+def install(*args: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return sh("/usr/bin/python3", str(LINUX / "install.py"), "--ci-machine", *args, **env)
+
+
+def look() -> dict:
+    return json.loads(sh("/usr/bin/python3", str(LINUX / "preflight.py"), "--json").stdout)
+
+
+def table() -> bool:
+    return sh("nft", "list", "table", "inet", "host_fw").returncode == 0
+
+
+def kept() -> bool:
+    return "my_site" in Path("/etc/nftables.conf").read_text() if Path("/etc/nftables.conf").exists() else False
+
+
+def as_user(user: str, *command: str) -> subprocess.CompletedProcess[str]:
+    return sh("runuser", "-u", user, "--", *command)
+
+
+def test_a_it_refuses_a_machine_that_is_not_ours():
+    for got in (sh("/usr/bin/python3", str(LINUX / "install.py"), "--apply"),
+                sh("/usr/bin/python3", str(LINUX / "install.py"), "--apply", "--ci-machine", GITHUB_ACTIONS=""),
+                sh("/usr/bin/python3", str(LINUX / "install.py"), "--apply", "--rollback-seconds", "5")):
+        assert got.returncode == 1 and got.stderr.startswith("STOP: ") and got.stdout == "", got
+    assert not DATA.exists() and not Path("/etc/my_site").exists()
+
+
+def test_b_without_apply_it_only_shows():
+    got = install()
+    assert got.returncode == 0 and "would: user mysite" in got.stdout and "Nothing was changed" in got.stdout, got
+    assert not DATA.exists() and sh("id", "mysite").returncode != 0 and not table()
+
+
+def test_c_no_firewall_without_a_way_back(tmp_path):
+    broken = tmp_path / "systemd-run"
+    broken.write_text("#!/bin/sh\necho no >&2\nexit 1\n")
+    broken.chmod(0o755)
+    got = install("--apply", PATH=f"{tmp_path}:{os.environ['PATH']}")
+    assert got.returncode == 1 and "systemd-run" in got.stderr, got
+    assert not table() and not kept()
+
+
+def test_d_the_firewall_is_taken_back_by_itself_when_nobody_says_yes():
+    got = install("--apply", "--rollback-seconds", "8")                 # the command has ended: the way back is not its child
+    assert got.returncode == 0 and "--keep-firewall" in got.stdout, got
+    assert table() and not kept()
+    deadline = time.monotonic() + 40
+    while table() and time.monotonic() < deadline:
+        time.sleep(1)
+    assert not table() and not kept()
+    late = install("--keep-firewall")
+    assert late.returncode == 1 and "over" in late.stderr
+
+
+def test_e_kept_and_a_second_run_changes_nothing():
+    assert install("--apply").returncode == 0
+    got = install("--keep-firewall")
+    assert got.returncode == 0 and table() and kept(), got
+    assert sh("systemctl", "is-active", "mysite-fw-rollback.timer").stdout.strip() != "active"
+    assert "flush" not in Path("/etc/nftables.conf").read_text()
+    again = install("--apply")
+    assert again.returncode == 0 and again.stdout.strip() == "Nothing to change.", again
+
+
+def test_f_the_check_is_green_but_for_what_github_cannot_have():
+    found = look()
+    bad = {name: faults for name, faults in found["checks"].items() if faults}
+    assert set(bad) <= NOT_ON_GITHUB, bad
+    assert "machine" in bad and found["ok"] is False and found["trial"] is True
+    assert not [f for faults in found["checks"].values() for f in faults if "could not be checked" in f], bad
+    assert found["keys_not_filled_in"]["watch.env"] == ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
+
+
+@pytest.mark.parametrize("check, spoil", [
+    ("keys", "chmod 0644 /etc/my_site/api.env"),
+    ("folders", "chown root:root /var/lib/my_site/cache/pair_trading"),
+    ("folders", "chmod 0777 /var/lib/my_site/state/research"),
+    ("folders", "rmdir /var/lib/my_site/portfolio"),
+    ("programs", "sed -i s/User=mysite/User=root/ /etc/systemd/system/mysite-web.service"),
+    ("programs", "rm /etc/systemd/system/prod-core.slice"),
+    ("address", "sed -i s/100.101.102.103/100.101.102.104/ /etc/systemd/system/mysite-api.service.d/10-host.conf"),
+    ("control", "sed -i s/mysite-web/ssh/ /etc/polkit-1/rules.d/50-mysite.rules"),
+    ("updates", "sed -i s/false/true/ /etc/apt/apt.conf.d/52mysite"),
+    ("sleep", "systemctl unmask suspend.target"),
+    ("firewall", "nft delete table inet host_fw"),
+])
+def test_g_a_planted_mistake_is_found_and_repaired(check, spoil):
+    before = look()["checks"][check]
+    assert sh("sh", "-c", spoil).returncode == 0
+    during = look()["checks"][check]
+    assert len(during) > len(before), during
+    assert install("--apply").returncode == 0
+    assert look()["checks"][check] == before
+
+
+@pytest.mark.parametrize("check, spoil, undo", [
+    ("programs", "printf '[Service]\\nUser=root\\n' > /etc/systemd/system/mysite-api.service.d/99-x.conf", "rm /etc/systemd/system/mysite-api.service.d/99-x.conf"),
+    ("programs", "touch /etc/systemd/system/mysite-other.service", "rm /etc/systemd/system/mysite-other.service"),
+    ("firewall", "nft flush chain inet host_fw input", "nft -f /etc/nftables.conf"),
+    ("firewall", "systemctl disable nftables.service", "systemctl enable nftables.service"),
+    ("firewall", "echo 'flush ruleset' > /etc/nftables.conf", f"cp {LINUX}/host-fw.nft /etc/nftables.conf"),
+    ("listeners", "systemd-run --unit=planted-listener /usr/bin/python3 -m http.server 8000 --bind 0.0.0.0 && sleep 2", "systemctl stop planted-listener"),
+    ("reachable", "touch /tmp/tailscale-serves", "rm /tmp/tailscale-serves"),
+])
+def test_h_what_somebody_else_did_is_named_and_not_repaired_silently(check, spoil, undo):
+    before = look()["checks"][check]
+    assert sh("sh", "-c", spoil).returncode == 0
+    assert len(look()["checks"][check]) > len(before)
+    assert sh("sh", "-c", undo).returncode == 0
+    assert look()["checks"][check] == before
+
+
+def test_i_no_key_is_ever_shown():
+    path = Path("/etc/my_site/api.env")
+    path.write_text(f"TELEGRAM_BOT_TOKEN={PLANTED}\n")
+    path.chmod(0o644)
+    outputs = [look()]
+    outputs += [sh("/usr/bin/python3", str(LINUX / "preflight.py")), install(), install("--apply"), look()]
+    assert PLANTED not in repr(outputs) and PLANTED in path.read_text()                  # and it is still there
+    assert outputs[-1]["checks"]["keys"] == [] and "TELEGRAM_BOT_TOKEN" not in outputs[-1]["keys_not_filled_in"]["api.env"]
+
+
+def test_j_after_the_move_the_trial_does_not_come_back():
+    shown = sh("systemctl", "show", "mysite-api.service", "-p", "EnvironmentFiles").stdout
+    assert "/etc/my_site/trial.env" in shown
+    Path("/etc/my_site/trial.env").unlink()
+    assert install("--apply").stdout.strip() == "Nothing to change."
+    assert not Path("/etc/my_site/trial.env").exists() and look()["trial"] is False
+
+
+def test_k_every_user_reaches_only_its_own_folders():
+    def may(user: str, command: str) -> bool:
+        return as_user(user, "sh", "-c", f"umask 027; {command}").returncode == 0
+    assert may("mysite", f"echo 1 > {DATA}/state/x.sqlite3 && echo 1 > {DATA}/cache/pair_trading/x")
+    assert not may("mysite", f"mkdir {DATA}/new") and not may("mysite", f"mv {DATA}/cache {DATA}/away")
+    assert may("mysite-watch", f"cat {DATA}/state/x.sqlite3 && touch {DATA}/state/watch/x")
+    assert not may("mysite-watch", f"touch {DATA}/state/y") and not may("mysite-watch", f"echo 2 > {DATA}/state/x.sqlite3")
+    assert may("mysite-research", f"echo 1 >> {DATA}/state/research/experiments.sqlite3 && ls {DATA}/archive {DATA}/lake")
+    assert not may("mysite-research", f"cat {DATA}/state/x.sqlite3") and not may("mysite-research", f"ls {DATA}/cache")
+    assert may("mysite-deploy", f"touch {DATA}/state/sync/x /opt/my_site/x") and not may("mysite-deploy", f"ls {DATA}/cache")
+    assert not may("mysite", "touch /opt/my_site/y") and not may("mysite", "cat /etc/my_site/api.env")
+
+
+def test_l_only_two_users_control_programs():
+    def refused(user: str, verb: str, unit: str) -> bool:
+        got = as_user(user, "systemctl", "--no-ask-password", verb, unit)
+        return "denied" in got.stderr.lower() or "authentication" in got.stderr.lower()
+    assert not refused("mysite-deploy", "stop", "mysite-web.service") and not refused("mysite-watch", "restart", "mysite-pair-collector.service")
+    sh("systemctl", "stop", "mysite-pair-collector.service")
+    sh("systemctl", "reset-failed")
+    for user, verb, unit in [("mysite-deploy", "stop", "mysite-pair-archive.service"), ("mysite-deploy", "restart", "cron.service"),
+                             ("mysite-deploy", "restart", "mysite-exec.service"), ("mysite-watch", "stop", "mysite-api.service"),
+                             ("mysite-watch", "restart", "mysite-narrative-bot.service"), ("mysite", "restart", "mysite-web.service"),
+                             ("mysite-research", "restart", "mysite-research-worker.service")]:
+        assert refused(user, verb, unit), (user, verb, unit)
+    for user in ("mysite", "mysite-deploy", "mysite-watch"):
+        got = as_user(user, "busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "CanPowerOff")
+        assert got.stdout.strip() == 's "no"', (user, got)
+
+
+def test_m_the_home_network_reaches_nothing_and_tailscale_reaches_the_site():
+    """Two network namespaces: `srv` is the server, with one cable called home0 and one called tailscale0."""
+    def ns(name: str, *command: str) -> subprocess.CompletedProcess[str]:
+        return sh("ip", "netns", "exec", name, *command)
+    for command in ("ip netns add srv", "ip netns add out", "ip link add home0 netns srv type veth peer name h1 netns out",
+                    "ip link add tailscale0 netns srv type veth peer name t1 netns out",
+                    "ip -n srv addr add 10.9.1.1/24 dev home0", "ip -n out addr add 10.9.1.2/24 dev h1",
+                    "ip -n srv addr add 10.9.2.1/24 dev tailscale0", "ip -n out addr add 10.9.2.2/24 dev t1",
+                    *(f"ip -n {n} link set {d} up" for n, d in (("srv", "lo"), ("srv", "home0"), ("srv", "tailscale0"), ("out", "lo"), ("out", "h1"), ("out", "t1")))):
+        assert sh(*command.split()).returncode == 0, command
+    talk = ("import socket,sys\ns=socket.create_connection((sys.argv[1],int(sys.argv[2])),2)\ns.settimeout(3)\nassert s.recv(9)==b'hello'\n")
+    serve = ("import socketserver,sys\nclass H(socketserver.BaseRequestHandler):\n def handle(self):\n  self.request.sendall(b'hello')\n"
+             "  while (d:=self.request.recv(99)): self.request.sendall(d)\n"
+             "socketserver.ThreadingTCPServer.allow_reuse_address=True\nsocketserver.ThreadingTCPServer(('0.0.0.0',int(sys.argv[1])),H).serve_forever()\n")
+    stay = ("import socket,sys\ns=socket.create_connection(('10.9.1.1',22),3)\ns.settimeout(5)\nassert s.recv(9)==b'hello'\nprint('open',flush=True)\n"
+            "input()\ns.sendall(b'still')\nassert s.recv(9)==b'still'\nprint('works',flush=True)\n")
+    running = [subprocess.Popen(["ip", "netns", "exec", n, "python3", "-c", serve, str(p)]) for n, p in (("srv", 22), ("srv", 3000), ("srv", 8000), ("srv", 9000), ("out", 443))]
+    try:
+        time.sleep(2)
+        reach = lambda n, host, port: ns(n, "python3", "-c", talk, host, str(port)).returncode == 0  # noqa: E731
+        assert reach("out", "10.9.1.1", 22) and reach("out", "10.9.2.1", 9000)                         # before: everything
+        assert ns("srv", "nft", "add table ip before; add chain ip before c { type filter hook input priority 0; }; add rule ip before c ct state new accept").returncode == 0
+        old = subprocess.Popen(["ip", "netns", "exec", "out", "python3", "-c", stay], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        running.append(old)
+        assert old.stdout.readline() == "open\n"
+        got = ns("srv", "nft", "-f", str(LINUX / "host-fw.nft"))
+        assert got.returncode == 0, got
+        assert {p: reach("out", "10.9.1.1", p) for p in (22, 3000, 8000, 9000)} == dict.fromkeys((22, 3000, 8000, 9000), False)
+        assert {p: reach("out", "10.9.2.1", p) for p in (22, 3000, 8000, 9000)} == {22: True, 3000: True, 8000: True, 9000: False}
+        assert reach("srv", "127.0.0.1", 9000) and reach("srv", "10.9.1.2", 443)                      # itself, and going out
+        out, _ = old.communicate("\n", timeout=20)
+        assert out == "works\n"                                                                       # the open connection lives on
+        assert ns("srv", "nft", "list", "table", "ip", "before").returncode == 0                      # another table is left alone
+    finally:
+        for process in running:
+            process.kill()
+        for name in ("srv", "out"):
+            sh("ip", "netns", "del", name)

@@ -1353,7 +1353,18 @@ The Windows PC stays the real site until the move. Updates, watch, backup, firew
 | `mysite-research-worker` | Heavy calculations; no network, no key | yes; it takes no job until its switch is on |
 | `mysite-collector` | X and Reddit | **no**, paused by the owner |
 
-Rules the install step (piece S4) must keep, each proven by a real run on 28-12-26:
+Three commands, all with `sudo /usr/bin/python3` (piece S4). They need nothing that must be installed first:
+
+| Command | What |
+|---|---|
+| `/opt/my_site/deploy/linux/install.py` | Shows what it would do: users, folders, units, rights, firewall. With `--apply` it does it. A second run changes nothing |
+| `... install.py --keep-firewall` | In a **new** connection, within five minutes. Without it the firewall is taken back by itself |
+| `/opt/my_site/deploy/linux/preflight.py` | Looks at the whole machine, changes nothing, says per fault how to repair it. `--json` for a program |
+
+Users, folders, rights and key files stand in one table, `deploy/linux/layout.py`. As long as `/etc/my_site/trial.env` exists, the server fetches nothing.
+Remove it at the move and restart `mysite-api`. The CI job `linux-install` runs all of this for real, with planted mistakes.
+
+Rules for the build of the libraries and the pages, each proven by a real run on 28-12-26:
 
 - **Python outside a home folder:** `UV_PYTHON_INSTALL_DIR=/opt/mysite-python` before every `uv sync`. The units cannot see `/home` or `/root`.
 - **DuckDB's extensions too:** `SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb` before `python -m api.scripts.install_duckdb_extensions`, readable by all.

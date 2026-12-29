@@ -1189,6 +1189,17 @@ def _snapshot_signals(run, symbols, client, today, sleep) -> None:
                   f"({r['stored_hash']} -> {r['current_hash']}); stored record kept", file=sys.stderr)
 
 
+def _snapshot_mindshare(today) -> None:
+    """One `mindshare:` line, right after the signals. Like there, a failure is printed and changes no exit code."""
+    try:
+        from api.analytics.attention import mindshare_snapshots
+        res = mindshare_snapshots.take_snapshot(today)
+    except Exception as exc:
+        print(f"mindshare: error {describe_exc(exc)}", file=sys.stderr)
+        return
+    print(f"mindshare: {res['date']} {res['status']}" + (f" {res['reason']}" if res.get("reason") else ""))
+
+
 def _snapshot_shadow_signals(run, symbols, client, today, sleep) -> None:
     """Freeze all four shadow profiles (D3-4); non-fatal, never alters live records or exit code."""
     try:
@@ -1241,7 +1252,7 @@ def main(argv: list[str] | None = None, *, client: httpx.Client | None = None,
                 print(f"{name}: dry run, nothing fetched or written")
                 continue
             if name == "signals":
-                print("signals: dry run, would snapshot windows 7,30,90 (no network call, nothing written)")
+                print("signals: dry run, would snapshot windows 7,30,90 and mindshare (no network call, nothing written)")
                 continue
             if name == "shadow_signals":
                 print("shadow_signals: dry run, would snapshot shadow profiles v4_live,v4_challenger_bayes,v4_equal_weight,v4_early_only (no network call, nothing written)")
@@ -1273,6 +1284,7 @@ def main(argv: list[str] | None = None, *, client: httpx.Client | None = None,
                 continue
             if name == "signals":
                 _snapshot_signals(RUNNERS[name], symbols, client, today, sleep)
+                _snapshot_mindshare(today)
                 continue
             if name == "shadow_signals":
                 _snapshot_shadow_signals(RUNNERS[name], symbols, client, today, sleep)

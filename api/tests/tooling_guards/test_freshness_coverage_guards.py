@@ -131,7 +131,6 @@ LEGACY_CACHE_ROOT_ALLOWLIST: frozenset[str] = frozenset({
     "api/data/attention/x_raw.py",
     "api/data/attention/xsearch.py",
     "api/analytics/attention/daily_report.py",
-    "api/analytics/attention/signal_snapshots.py",
     "api/analytics/attention/sources.py",
     "api/analytics/cointegration/pairs_response.py",
 })

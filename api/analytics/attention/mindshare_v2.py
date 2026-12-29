@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from statistics import mean, median
@@ -250,6 +251,76 @@ def compute_mindshare_v2(
     )
 
 
+@dataclass(frozen=True)
+class DayValues:
+    """What the shares are made of. `reason` says why there is nothing: no universe."""
+    sources: tuple[str, ...]
+    coins: dict[str, set[str]]                              # narrative id -> its eligible coins, hidden ones too
+    names: dict[str, str]
+    values: dict[str, dict[date, dict[str, float]]]         # source -> day -> coin -> value; only what counts as ok
+    switched_off: frozenset[str]
+    reason: str = ""
+
+
+def gather_day_values(
+    today: date,
+    day_list: list[date],
+    *,
+    window: int,
+    cfg: dict,
+    universe_path: Path | None = None,
+    probe_path: Path | None = None,
+) -> DayValues:
+    """The ok values of `day_list`. `window` is apart from it, because it decides how much history a coin needs."""
+    srcs = mindshare_sources(cfg)
+    urows, reason = load_universe_rows(universe_path)
+    doc = narratives.load_narratives()
+    if not urows:
+        return DayValues(srcs, {}, {}, {}, frozenset(), reason or "no-universe-snapshot")
+
+    u = discovery.eligibility(cfg, urows, today=today)
+    nm = narratives.memberships(u.eligible, discovery.min_narrative_coins(cfg), doc, auto=True)
+    # Include all 11 narratives from doc (visible + hidden) over eligible coins
+    nar_coins: dict[str, set[str]] = {}
+    nar_names: dict[str, str] = {}
+    for nid, syms in nm.visible.items():
+        nar_coins[nid] = set(syms)
+        nar_names[nid] = nm.names[nid]
+    for h in nm.hidden:
+        nar_coins[h["id"]] = set(h["coins"])
+        nar_names[h["id"]] = h["name"]
+
+    from api.scripts import social_gate
+
+    def _is_enabled(src_id: str) -> bool:
+        sys_id = _SOURCE_GATE_SYSTEM.get(src_id)
+        if not sys_id:
+            return True
+        ok, _ = social_gate.source_enabled(sys_id)
+        return ok
+
+    all_syms = sorted({s for cs in nar_coins.values() for s in cs})
+    values: dict[str, dict[date, dict[str, float]]] = {}
+    for src in srcs:
+        day_map: dict[date, dict[str, float]] = {}
+        for sym in all_syms:
+            ok_days = discovery.ok_values_by_day(
+                src,
+                sym,
+                cfg,
+                day_list,
+                today=today,
+                window=window,
+                probe_path=probe_path,
+                switch_enabled=_is_enabled,
+            )
+            for d, val in ok_days.items():
+                day_map.setdefault(d, {})[sym] = val
+        if day_map:
+            values[src] = day_map
+    return DayValues(srcs, nar_coins, nar_names, values, frozenset(s for s in srcs if not _is_enabled(s)))
+
+
 def build_mindshare_v2(
     today: date,
     *,
@@ -264,75 +335,31 @@ def build_mindshare_v2(
     day_list = [end - timedelta(days=i) for i in range(days - 1, -1, -1)]
     as_of = end.isoformat()
 
-    urows, reason = load_universe_rows(universe_path)
-    doc = narratives.load_narratives()
-    if not urows:
+    got = gather_day_values(today, day_list, window=days, cfg=v4_cfg, universe_path=universe_path,
+                            probe_path=probe_path)
+    if got.reason:
         return MindshareV2Response(
             as_of=as_of,
             days_requested=days,
             status="no-data",
-            reason=reason or "no-universe-snapshot",
-            sources_used=list(mindshare_sources(v4_cfg)),
+            reason=got.reason,
+            sources_used=list(got.sources),
             narratives=[],
             series=[],
             chart_health=chart_health_for_status(
                 "no-data",
                 source="attention_discovery_mindshare",
                 as_of=as_of,
-                reason=reason or "no-universe-snapshot",
+                reason=got.reason,
                 dataset_id="attention_discovery",
             ),
         )
 
-    u = discovery.eligibility(v4_cfg, urows, today=today)
-    eligible = u.eligible
-    nm = narratives.memberships(eligible, discovery.min_narrative_coins(v4_cfg), doc, auto=True)
-    # Include all 11 narratives from doc (visible + hidden) over eligible coins
-    nar_coins: dict[str, set[str]] = {}
-    nar_names: dict[str, str] = {}
-    for nid, syms in nm.visible.items():
-        nar_coins[nid] = set(syms)
-        nar_names[nid] = nm.names[nid]
-    for h in nm.hidden:
-        nar_coins[h["id"]] = set(h["coins"])
-        nar_names[h["id"]] = h["name"]
-
-    srcs = mindshare_sources(v4_cfg)
-    all_syms = sorted({s for cs in nar_coins.values() for s in cs})
-
-    from api.scripts import social_gate
-
-    def _is_enabled(src_id: str) -> bool:
-        sys_id = _SOURCE_GATE_SYSTEM.get(src_id)
-        if not sys_id:
-            return True
-        ok, _ = social_gate.source_enabled(sys_id)
-        return ok
-
-    source_day_values: dict[str, dict[date, dict[str, float]]] = {}
-    for src in srcs:
-        day_map: dict[date, dict[str, float]] = {}
-        for sym in all_syms:
-            ok_days = discovery.ok_values_by_day(
-                src,
-                sym,
-                v4_cfg,
-                day_list,
-                today=today,
-                window=days,
-                probe_path=probe_path,
-                switch_enabled=_is_enabled,
-            )
-            for d, val in ok_days.items():
-                day_map.setdefault(d, {})[sym] = val
-        if day_map:
-            source_day_values[src] = day_map
-
     return compute_mindshare_v2(
-        nar_coins,
-        nar_names,
-        source_day_values,
+        got.coins,
+        got.names,
+        got.values,
         day_list,
         as_of=as_of,
-        sources_used=list(srcs),
+        sources_used=list(got.sources),
     )
