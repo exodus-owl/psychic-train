@@ -107,8 +107,8 @@ PR 1 needs S4 (#416). PR 2 and 3 follow each other. All of it can be built befor
 
 ## Questions for the owner
 
-1. May the server show the new CoinGecko key once on its own screen, so that you keep a copy in your password manager? (advice: yes)
-2. May the PC fetch the backup every day at 12:30 when there is a new one? It must be on for some minutes a week. (advice: yes)
+1. May the server show the new CoinGecko key once on its own screen, so that you keep a copy in your password manager? **Yes (owner, 29-12-26).**
+2. May the PC fetch the backup every day at 12:30 when there is a new one? It must be on for some minutes a week. **Yes (owner, 29-12-26).**
 
 ## Validate Contract
 
