@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DirectionWorkbench } from "@/components/direction/DirectionWorkbench";
 
-const api = vi.hoisted(() => ({ fetchDirection: vi.fn(), fetchDirectionComputed: vi.fn(), fetchDirectionStartModel: vi.fn() }));
+const api = vi.hoisted(() => ({ fetchDirection: vi.fn(), fetchDirectionComputed: vi.fn(), fetchDirectionStartModel: vi.fn(), fetchFastSettings: vi.fn() }));
 vi.mock("@/lib/api/direction", () => api);
 vi.mock("@/lib/api/perp", () => ({ fetchPerpHandover: () => Promise.resolve({ status: "no confirmed perp reading", entries: [] }) }));
 vi.mock("@/components/screener/LiveProvider", () => ({ useLiveData: () => ({ dataVersion: 0 }) }));
@@ -35,7 +35,11 @@ async function lines() {
 }
 
 describe("DirectionWorkbench, calculated readings", () => {
-  beforeEach(() => api.fetchDirection.mockResolvedValue(snapshot));
+  beforeEach(() => {
+    api.fetchDirection.mockResolvedValue(snapshot);
+    api.fetchFastSettings.mockReturnValue(new Promise(() => {}));
+    api.fetchDirectionStartModel.mockReturnValue(new Promise(() => {}));
+  });
 
   it("shows them beside the confirmed ones, with their word and time", async () => {
     api.fetchDirectionComputed.mockResolvedValue(computed());

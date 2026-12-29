@@ -13,7 +13,9 @@ export interface DirectionConfig {
   cycle_influence: Record<"htf" | "mtf" | "ltf", number>;
 }
 /** A draft for the editor; nothing is saved until the owner saves it. */
-export interface DirectionStartModel { config: DirectionConfig; reasons: Record<string, string> }
+export interface DirectionStartModel { config: DirectionConfig; fast: FastSettings; reasons: Record<string, string> }
+export interface FastSettings { inputs: Omit<DirectionInputConfig, "lane">[]; boundary: number }
+export interface FastSettingsAnswer { version: string; settings: FastSettings | null }
 export interface DirectionSource {
   id: string; label: string; period: string; period_label: string; lanes: DirectionLane[];
   unit: string; transform: string; value: number | null; data_day: string | null;
@@ -46,8 +48,8 @@ export interface DirectionSnapshot {
 export interface ComputedDirectionLane { reading: DirectionReading | null; word: string; blocked_by: string[]; data_day: string | null }
 /** What the saved rules say if nobody touches anything. Apart from the confirmed readings, and possibly switched off. */
 export interface DirectionComputed {
-  enabled: boolean; evaluated_for_utc: string | null; config_version: string | null;
-  lanes: Partial<Record<DirectionLane, ComputedDirectionLane>>;
+  enabled: boolean; evaluated_for_utc: string | null; config_version: string | null; fast_version: string | null;
+  lanes: Partial<Record<DirectionLane | "fast", ComputedDirectionLane>>;
 }
 export interface DirectionHistoryEntry {
   sequence: number; recorded_at_utc: string; event: string; revision: string;
