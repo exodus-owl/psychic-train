@@ -16,7 +16,7 @@ pytestmark = pytest.mark.skipif(os.environ.get("MYSITE_REAL_INSTALL") != "1", re
 
 LINUX = Path("/opt/my_site/deploy/linux")
 DATA = Path("/var/lib/my_site")
-SECRET = "planted-value-7f3a"
+PLANTED = "planted-value-7f3a"
 # What a machine of GitHub cannot have. Everything else must be OK there.
 NOT_ON_GITHUB = {"machine", "tools", "listeners", "updates", "clock", "disk"}
 
@@ -140,11 +140,11 @@ def test_h_what_somebody_else_did_is_named_and_not_repaired_silently(check, spoi
 
 def test_i_no_key_is_ever_shown():
     path = Path("/etc/my_site/api.env")
-    path.write_text(f"TELEGRAM_BOT_TOKEN={SECRET}\n")
+    path.write_text(f"TELEGRAM_BOT_TOKEN={PLANTED}\n")
     path.chmod(0o644)
     outputs = [look()]
     outputs += [sh("/usr/bin/python3", str(LINUX / "preflight.py")), install(), install("--apply"), look()]
-    assert SECRET not in repr(outputs) and SECRET in path.read_text()                  # and it is still there
+    assert PLANTED not in repr(outputs) and PLANTED in path.read_text()                  # and it is still there
     assert outputs[-1]["checks"]["keys"] == [] and "TELEGRAM_BOT_TOKEN" not in outputs[-1]["keys_not_filled_in"]["api.env"]
 
 
