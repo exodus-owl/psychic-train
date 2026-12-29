@@ -74,3 +74,14 @@ def test_wikipedia_tries_scored_members_before_candidates(monkeypatch):
     monkeypatch.setattr(universe_store, "read_latest", lambda: {})
     assert ra._resolver_context("wikipedia", first_state="member")[3] == ["m-old", "m-new", "w-old"]
     assert ra._resolver_context("trends")[3][0] == "w-old"  # other sources keep candidates first
+
+
+def test_a_trends_none_is_asked_again_only_after_a_week():
+    """29-12-26: PIEVERSE was asked 39 times and JAAA 47 times with the same answer."""
+    from datetime import date
+    today = date(2026, 12, 29)
+    entry = lambda state, at: {"resolver": {"trends": {"state": state, "at": at}}}
+    assert ra._trends_none_recent(entry("none", "2026-12-23"), today)
+    assert not ra._trends_none_recent(entry("none", "2026-12-22"), today)
+    assert not ra._trends_none_recent(entry("pending", "2026-12-28"), today)
+    assert not ra._trends_none_recent({}, today) and not ra._trends_none_recent(entry("none", None), today)

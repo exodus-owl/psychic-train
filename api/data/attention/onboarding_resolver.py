@@ -136,6 +136,10 @@ def merge_wiki(owner: dict, overlay, approved=None) -> tuple[dict, list[tuple[st
 
 # --- Google Trends ---
 
+GENERIC_TYPES = frozenset({"topic"})
+GENERIC_CORR_FACTOR = 2.0
+
+
 def trends_pick(symbol: str, name: str | None, candidates: list[dict] | None, *, taken_topics: set[str],
                 name_from_id: bool = False) -> Verdict:
     """First half of the strict rule, from the suggestions alone: `candidate` with the topic, or pending / none."""
@@ -151,6 +155,17 @@ def trends_pick(symbol: str, name: str | None, candidates: list[dict] | None, *,
     if len(exact) > 1:
         return Verdict("pending", reason="several equally likely entities", evidence=ev)
     if not exact:
+        # 29-12-26: Google labels most coins plain "Topic" (Provenance Blockchain, Pieverse, Bitcoin SV), so the
+        # crypto-label rule linked no new coin. One exact-name generic entity goes on as a candidate; the identity
+        # check then needs GENERIC_CORR_FACTOR times the usual correlation (a word like "Flare" fails it).
+        generic = [c for c in candidates if src._norm(c["type"]) in GENERIC_TYPES and src._exact_match(c["title"], name)]
+        if len(generic) > 1:
+            return Verdict("pending", reason="several equally likely entities", evidence=ev)
+        if generic:
+            if generic[0]["mid"] in taken_topics:
+                return Verdict("pending", reason="topic already used by another symbol", evidence=ev)
+            return Verdict("candidate", {"topic": generic[0]["mid"], "label": generic[0]["title"]},
+                           evidence={**ev, "generic_type": True})
         for c in crypto:
             for rule, hit in (("ticker-title", src._ticker_match(c["title"], symbol)),
                               ("bracket", src._bracket_match(c["title"], name)),
@@ -173,7 +188,8 @@ def trends_confirm(pick: Verdict, *, series_state: str, corr: float | None, over
     if overlap_days < settings.identity_min_days:
         return Verdict("pending", reason=f"volume history {overlap_days} of {settings.identity_min_days + src.trends_groups.SMOOTH_DAYS - 1} days",
                        evidence=ev)
-    if corr is None or not math.isfinite(corr) or corr <= settings.identity_min_corr:
+    min_corr = settings.identity_min_corr * (GENERIC_CORR_FACTOR if pick.evidence.get("generic_type") else 1.0)
+    if corr is None or not math.isfinite(corr) or corr <= min_corr:
         return Verdict("pending", reason="does not track this coin's volume", evidence=ev)
     return Verdict("applied", dict(pick.value), evidence=ev)
 

@@ -809,6 +809,21 @@ def _run_resolve_wiki(symbols, client, today, sleep) -> str:
             + (", stopped on HTTP 429" if stopped else ", time budget reached" if budget_stop else ""))
 
 
+# 29-12-26: PIEVERSE was asked 39 times and JAAA 47 times with the same "none"; Google's answer for a name changes
+# slowly, so a "none" is asked again after this many days and the requests go to coins not yet asked.
+TRENDS_NONE_RECHECK_DAYS = 7
+
+
+def _trends_none_recent(entry: dict, today) -> bool:
+    r = (entry.get("resolver") or {}).get("trends") or {}
+    if r.get("state") != "none":
+        return False
+    try:
+        return (today - date.fromisoformat(str(r.get("at")))).days < TRENDS_NONE_RECHECK_DAYS
+    except ValueError:
+        return False
+
+
 def _run_resolve_trends(symbols, client, today, sleep) -> str:
     """T223 O4: Google Trends topic for unnamed ledger coins under the strict rule only (suggestions, the topic's own
     series, and the identity check against the stored CoinGecko volume), at most resolver_max_coins_per_run, one
@@ -837,7 +852,8 @@ def _run_resolve_trends(symbols, client, today, sleep) -> str:
         {km.anchor["topic"]} if "topic" in km.anchor else set())
     counts = {"applied": 0, "pending": 0, "none": 0}
     stopped, sent = False, False
-    todo = [cid for cid in todo if led["coins"][cid]["symbol"] not in set(km.entries) | held]
+    todo = [cid for cid in todo if led["coins"][cid]["symbol"] not in set(km.entries) | held
+            and not _trends_none_recent(led["coins"][cid], today)]
     deadline = _clock() + ONBOARDING_TIME_BUDGET_S
     budget_stop = False
     for cid in todo[:settings.resolver_max_coins_per_run]:

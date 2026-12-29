@@ -135,3 +135,30 @@ def test_reddit_x_is_cashtag_only_and_bad_names_wait():
     for bad in ("Fōō", "x" * 41, "Foo\u202e", "$FOO"):
         assert res.reddit_x_verdict("FOO", bad).action == "pending"
     assert res.reddit_x_verdict("FOO", None).action == "none"
+
+
+# 29-12-26: Google labels most coins "Topic"; the crypto-label rule linked no new coin.
+def test_one_exact_name_topic_is_a_candidate_that_needs_twice_the_correlation():
+    cands = [cand("/g/hash", "Provenance Blockchain", "Topic"),
+             cand("/g/inc", "Provenance Blockchain Foundation, Inc.", "Chain")]
+    pick = res.trends_pick("HASH", "Provenance Blockchain", cands, taken_topics=set())
+    assert pick.action == "candidate" and pick.value == {"topic": "/g/hash", "label": "Provenance Blockchain"}
+    assert pick.evidence["generic_type"] is True
+    low = res.trends_confirm(pick, series_state="ok", corr=S.identity_min_corr * 1.5, overlap_days=90, settings=S)
+    assert (low.action, low.reason) == ("pending", "does not track this coin's volume")
+    high = res.trends_confirm(pick, series_state="ok", corr=S.identity_min_corr * 2.5, overlap_days=90, settings=S)
+    assert high.action == "applied" and high.value["topic"] == "/g/hash"
+
+
+def test_topics_that_are_not_one_exact_name_are_never_candidates():
+    two = [cand("/g/a", "Bitcoin SV", "Topic"), cand("/g/b", "Bitcoin SV", "Topic")]
+    assert res.trends_pick("BSV", "Bitcoin SV", two, taken_topics=set()).reason == "several equally likely entities"
+    software = [cand("/m/a", "BitTorrent", "Software"), cand("/m/b", "BitTorrent", "Internet protocol")]
+    assert res.trends_pick("BTT", "BitTorrent", software, taken_topics=set()).action == "none"
+    other = [cand("/g/a", "Starknet Foundation", "Company"), cand("/g/b", "Starknet - One-Bedroom Apartment", "Topic")]
+    assert res.trends_pick("STRK", "Starknet", other, taken_topics=set()).action == "none"
+    assert res.trends_pick("PIE", "Pieverse", [cand("/g/p", "pieverse", "Topic")], taken_topics={"/g/p"}).reason == (
+        "topic already used by another symbol")
+    # a crypto-labelled exact match still wins over a topic
+    both = [cand("/g/t", "Foo", "Topic"), cand("/g/c", "Foo")]
+    assert res.trends_pick("FOO", "Foo", both, taken_topics=set()).value["topic"] == "/g/c"
