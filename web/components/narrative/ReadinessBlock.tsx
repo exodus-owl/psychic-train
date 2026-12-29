@@ -25,6 +25,7 @@ function fmtNum(val: number | null | undefined): string {
 
 const CELL_MARK: Record<ReadinessCoverageCell["state"], string> = {
   ok: "\u2713",
+  behind: "!",
   filling: "",
   waiting: "\u00b7",
   "no-market": "n/a",
@@ -39,6 +40,8 @@ function cellTitle(c: ReadinessCoverageCell): string {
   switch (c.state) {
     case "ok":
       return `${c.source}: scoring (${c.days} days)`;
+    case "behind":
+      return `${c.source}: not used today, newest day ${c.last_day ?? "unknown"} (too old or days missing)`;
     case "filling":
       return `${c.source}: filling, ${c.days} days stored${c.counts_from ? `, counts from ${c.counts_from}` : ""}`;
     case "waiting":
@@ -62,7 +65,7 @@ function CoverageTable({ data }: { data: DiscoveryReadinessResponse }) {
         {`Data coverage: ${full} of ${rows.length} coins have every source that can exist`}
       </h3>
       <p className="basket-note">
-        {"\u2713 scoring; Nd filling (days stored so far); \u00b7 nothing stored yet; n/a cannot exist (no perp market); \u2014 source ended"}
+        {"\u2713 scoring; ! has history but not used today (newest day too old or days missing); Nd filling (days stored so far); \u00b7 nothing stored yet; n/a cannot exist (no perp market); \u2014 source ended"}
       </p>
       <div className="table-scroll" role="region" aria-label="Data coverage per coin and source" tabIndex={0}>
         <table className="discovery-coins" data-testid="coverage-table">

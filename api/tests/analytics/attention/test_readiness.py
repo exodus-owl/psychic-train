@@ -123,3 +123,26 @@ def test_readiness_route_carries_coverage_columns(isolated_cache, monkeypatch):
     assert "coverage" in body and "coverage_sources" in body
     for row in body["coverage"]:
         assert [c["source"] for c in row["cells"]] == [s["source"] for s in body["coverage_sources"]]
+
+
+def test_a_source_the_page_cannot_use_is_behind_not_ok(monkeypatch):
+    """29-12-26: fees with enough history but an old newest day counted in the table and not on the page."""
+    from datetime import timedelta
+    from api.analytics.attention import discovery
+    from api.data.attention import registry
+    from api.data.attention.types import SourceSeries
+
+    today = date(2026, 12, 29)
+    end = today - timedelta(days=1)
+    fresh = [(end - timedelta(days=i), 5.0) for i in range(40)]
+    stale = [(end - timedelta(days=10 + i), 5.0) for i in range(40)]
+    series = {("fresh", "AAA"): SourceSeries("fresh", "AAA", fresh, "ok"),
+              ("stale", "AAA"): SourceSeries("stale", "AAA", stale, "ok")}
+    monkeypatch.setattr(registry, "read_series",
+                        lambda name, sym, today, probe_path, *, min_days=None, known_at_time=False:
+                        series.get((name, sym), SourceSeries(name, sym, [], "unavailable")))
+    usable = lambda name, sr: discovery._series_source("x", {(name, "AAA"): sr}, name, "AAA", end, 7, 30, 3) is not None
+    c = readiness._coverage_cell("x", "AAA", ("stale",), today, None, 30, usable=usable)
+    assert (c.state, c.days, c.last_day) == ("behind", 40, (end - timedelta(days=10)).isoformat())
+    assert readiness._coverage_cell("x", "AAA", ("stale", "fresh"), today, None, 30, usable=usable).state == "ok"
+    assert readiness._coverage_cell("x", "AAA", ("stale",), today, None, 30).state == "ok"  # no page test given

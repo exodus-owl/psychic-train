@@ -166,6 +166,7 @@ def build_readiness(
             sym_narratives.setdefault(s, set()).add(nid)
 
     day_settings = discovery.settings_for_day(cfg, end)
+    recent, max_lag = int(cfg["recent_days"]), int(cfg["max_source_lag_days"])
     impls = discovery.source_impls(cfg)
     weighted = [src for src, w in cfg["source_weights"].items() if w > 0]
 
@@ -186,7 +187,10 @@ def build_readiness(
                 stores = (*discovery.EXCHANGE_SERIES.values(), discovery.FALLBACK_SERIES)
             else:
                 stores = impls[src]
-            cell = _coverage_cell(src, sym, stores, today, probe_path, min_days)
+            k = s_cfg.smoothing_k if src != discovery.SLOT else 0.0
+            cell = _coverage_cell(src, sym, stores, today, probe_path, min_days,
+                                  usable=lambda name, sr, k=k: discovery._series_source(
+                                      src, {(name, sym): sr}, name, sym, end, recent, window, max_lag, k=k) is not None)
             states[src] = "ok" if cell.state == "ok" else "unavailable"
             row.append(cell)
         coin_states[sym] = states
@@ -211,16 +215,28 @@ def build_readiness(
 
 
 def _coverage_cell(src: str, sym: str, stores, today: date, probe_path: Path | None,
-                   min_days: int) -> ReadinessCoverageCell:
-    """Best state over a source's stores: ok, else filling (most days), else waiting or no-market."""
+                   min_days: int, usable=None) -> ReadinessCoverageCell:
+    """Best state over a source's stores: ok, else behind, else filling (most days), else waiting or no-market.
+
+    29-12-26: `usable(store, series)` is the page's own test (newest day within max_source_lag_days, every recent day there,
+    a base above 0). A store with enough history that fails it is `behind`: the page leaves it out, so the coverage
+    table no longer counts it (it did for APT, STX and FIL fees)."""
     best: ReadinessCoverageCell | None = None
+    behind: ReadinessCoverageCell | None = None
     for st_name in stores:
         sr = registry.read_series(st_name, sym, today, probe_path, min_days=min_days)
         if sr.state == "ok":
-            return ReadinessCoverageCell(source=src, state="ok", days=len(sr.points))
+            if usable is None or usable(st_name, sr):
+                return ReadinessCoverageCell(source=src, state="ok", days=len(sr.points))
+            if behind is None:
+                last = max(d for d, _ in sr.points).isoformat() if sr.points else None
+                behind = ReadinessCoverageCell(source=src, state="behind", days=len(sr.points), last_day=last)
+            continue
         if sr.points and (best is None or len(sr.points) > best.days):
             cf = sr.counts_from.isoformat() if sr.counts_from else None
             best = ReadinessCoverageCell(source=src, state="filling", days=len(sr.points), counts_from=cf)
+    if behind is not None:
+        return behind
     if best is not None:
         return best
     if src == "perp_oi" and perp_symbols.not_applicable(sym, today) is True:
