@@ -43,6 +43,12 @@ export interface DirectionSnapshot {
   prior_readings: Partial<Record<DirectionLane, { recorded_at_utc: string; config_version: string; result: DirectionLaneResult }>>;
   chart_health?: ChartHealth | null;
 }
+export interface ComputedDirectionLane { reading: DirectionReading | null; word: string; blocked_by: string[]; data_day: string | null }
+/** What the saved rules say if nobody touches anything. Apart from the confirmed readings, and possibly switched off. */
+export interface DirectionComputed {
+  enabled: boolean; evaluated_for_utc: string | null; config_version: string | null;
+  lanes: Partial<Record<DirectionLane, ComputedDirectionLane>>;
+}
 export interface DirectionHistoryEntry {
   sequence: number; recorded_at_utc: string; event: string; revision: string;
   config: DirectionConfig | null; config_version: string | null;

@@ -3,10 +3,10 @@ from contextlib import contextmanager
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from api.analytics import direction
+from api.analytics import direction, direction_computed
 from api.analytics.direction_state.start_model import START_MODEL, StartModel
 from api.data.direction_store import HistoryError, RevisionConflict
-from api.models.direction import ConfigureRequest, InputDecision, RevisionRequest
+from api.models.direction import ConfigureRequest, DirectionComputed, InputDecision, RevisionRequest
 from api.routers.freshness import attach_freshness_headers
 
 router = APIRouter(prefix='/api/direction', tags=['direction'])
@@ -56,10 +56,18 @@ def get_start_model(request: Request) -> StartModel:
     return START_MODEL
 
 
+@router.get('/computed')
+def get_computed(request: Request) -> DirectionComputed:
+    """What the saved rules said at the last evaluation. Apart from the confirmed readings of `GET /api/direction`."""
+    _query(request)
+    return direction_computed.computed()
+
+
 @router.post('/config', dependencies=[Depends(_json)])
 def configure(body: ConfigureRequest, response: Response):
     with _errors():
         out = direction.mutate('configure', body)
+    attach_freshness_headers(response, dataset_id="direction_state", reason="direction_configure")
     attach_freshness_headers(response, dataset_id="direction_workbench", reason="direction_configure")
     return out
 

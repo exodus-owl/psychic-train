@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from api.models.screener import ChartHealth
+
 Lane = Literal['cycle', 'htf', 'mtf', 'ltf']
 Reading = Literal[-1, 0, 1]
 
@@ -83,6 +85,49 @@ class FastSettings(StrictModel):
         if len({i.id for i in self.inputs}) != len(self.inputs) or len({i.source_id for i in self.inputs}) != len(self.inputs):
             raise ValueError('Every input and every source of the fast lane must be distinct')
         return self
+
+
+class ComputedLane(BaseModel):
+    reading: Reading | None
+    baseline: float | None
+    balance: float | None
+    boundary: float
+    code: int
+    word: str
+    blocked_by: list[str]
+    waits_for_cycle: bool
+    data_day: str | None
+
+
+class ComputedInput(BaseModel):
+    id: str
+    lane: Lane
+    label: str
+    value: float | None
+    unit: str
+    lower: float | None
+    upper: float | None
+    reading: Reading | None
+    weight_share: float | None
+    contribution: float | None
+    position: float | None
+    data_to: str | None
+    age_days: int | None
+    late_after_days: int
+
+
+class DirectionComputed(BaseModel):
+    """The calculated readings. Never a state, a name of a state or a count: those stay on the research page."""
+    model_config = ConfigDict(extra='forbid')
+    enabled: bool
+    evaluated_for_utc: str | None = None
+    known_at_utc: str | None = None
+    next_evaluation_utc: str | None = None
+    config_version: str | None = None
+    fast_version: str | None = None
+    lanes: dict[Lane, ComputedLane] = Field(default_factory=dict)
+    inputs: list[ComputedInput] = Field(default_factory=list)
+    chart_health: ChartHealth
 
 
 class RevisionRequest(StrictModel):
