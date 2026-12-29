@@ -100,8 +100,9 @@ export function RatioChart({
           testId={`${testId}-status`}
         />
       </div>
+      {/* `.analytic-plot` has a 1 px border top and bottom with border-box sizing; reserve `height + 2` so mounting the island (`.pt-ratio__plot` at `height`) never shifts blocks below by 2 px each. */}
       <div ref={ref} className="analytic-plot pt-plot-stage" data-board-surface="comparison" data-testid={`${testId}-host`}
-           style={{ width: "100%", minHeight: height }} />
+           style={{ width: "100%", minHeight: height + 2 }} />
     </div>
   );
 }
@@ -145,7 +146,7 @@ export function LegsChart({ data, title }: { data: PairResponse; title?: string 
         />
       </div>
       <div ref={ref} className="analytic-plot pt-plot-stage" data-board-surface="comparison" data-testid="pt-legs-chart"
-           style={{ width: "100%", minHeight: 240 }} />
+           style={{ width: "100%", minHeight: 242 }} />
     </div>
   );
 }
