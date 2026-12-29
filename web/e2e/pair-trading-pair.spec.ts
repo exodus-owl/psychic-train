@@ -481,12 +481,50 @@ test.describe("/pair-trading/pair compact timetable (Timetable v2 Slice 5)", () 
       const chart = page.getByTestId("pt-ratio-chart-host");
       const slot = page.getByTestId("pt-q4-slot");
       await expect(chart).toBeVisible();
+      await expect(page.getByTestId("pt-ratio-chart")).toBeVisible();
+      await expect(page.getByTestId("pt-ratio-inset")).toBeVisible();
+      await expect(page.getByTestId("pt-section-status")).toBeVisible();
       await expect(slot).toBeAttached();
+      await expect(page.getByTestId("pt-pair-timetable").getByTestId("pt-tl-l1-paths")).toBeAttached();
       await seen;
       const beforeChart = await chart.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
       const beforeSlot = await slot.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
       release();
       await expect(page.getByTestId("pt-context-bar")).toBeVisible();
+      const afterChart = await chart.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      const afterSlot = await slot.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      expect(Math.abs(afterChart - beforeChart), `${width}px chart: ${beforeChart} -> ${afterChart}`).toBeLessThanOrEqual(2);
+      expect(Math.abs(afterSlot - beforeSlot), `${width}px q4-slot: ${beforeSlot} -> ${afterSlot}`).toBeLessThanOrEqual(2);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
+  });
+
+  test("late /timeline/context moves pt-ratio-chart-host and pt-q4-slot by <= 2 px at 1440 and 375 px", async ({ page }) => {
+    for (const width of [1440, 375] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      let release!: () => void;
+      let markSeen!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      const seen = new Promise<void>((r) => { markSeen = r; });
+      await page.route(/\/api\/pair-trading\/timeline\/context(?:\?|$)/, async (route) => {
+        markSeen();
+        await held;
+        await route.continue();
+      });
+      await page.goto(url(facts().pairs.two_quote));
+      const chart = page.getByTestId("pt-ratio-chart-host");
+      const slot = page.getByTestId("pt-q4-slot");
+      await expect(chart).toBeVisible();
+      await expect(page.getByTestId("pt-ratio-chart")).toBeVisible();
+      await expect(page.getByTestId("pt-ratio-inset")).toBeVisible();
+      await expect(page.getByTestId("pt-section-status")).toBeVisible();
+      await expect(page.getByTestId("pt-context-bar")).toBeVisible();
+      await expect(slot).toBeAttached();
+      await seen;
+      const beforeChart = await chart.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      const beforeSlot = await slot.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      release();
+      await expect(page.getByTestId("pt-pair-timetable").getByTestId("pt-tl-l1-paths")).toBeAttached();
       const afterChart = await chart.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
       const afterSlot = await slot.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
       expect(Math.abs(afterChart - beforeChart), `${width}px chart: ${beforeChart} -> ${afterChart}`).toBeLessThanOrEqual(2);
@@ -519,7 +557,11 @@ test.describe("/pair-trading/pair failed /conditions stability (E-2 PR 5a)", () 
       const chart = page.getByTestId("pt-ratio-chart-host");
       const slot = page.getByTestId("pt-q4-slot");
       await expect(chart).toBeVisible();
+      await expect(page.getByTestId("pt-ratio-chart")).toBeVisible();
+      await expect(page.getByTestId("pt-ratio-inset")).toBeVisible();
+      await expect(page.getByTestId("pt-section-status")).toBeVisible();
       await expect(slot).toBeAttached();
+      await expect(page.getByTestId("pt-pair-timetable").getByTestId("pt-tl-l1-paths")).toBeAttached();
       await seen;
       const beforeChart = await chart.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
       const beforeSlot = await slot.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
