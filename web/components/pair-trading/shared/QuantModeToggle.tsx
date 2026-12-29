@@ -39,7 +39,13 @@ function FoldedCount({ section, quant }: { section: HTMLElement | null; quant: b
     if (open) section.dataset.qmStrip = "open";
     else delete section.dataset.qmStrip;
   }, [open, section]);
-  if (!count) return null;
+  if (!count) {
+    return (
+      <span className="pt-qm-fold pt-qm-fold--pending" aria-hidden="true">
+        Freshness lines (2)
+      </span>
+    );
+  }
   return (
     <button type="button" className="pt-qm-fold" aria-expanded={open} data-testid="pt-qm-fold"
             onClick={() => setOpen((v) => !v)}>

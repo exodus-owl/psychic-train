@@ -197,6 +197,7 @@ export function PairsTab({ fetchData = fetchPairScan }: PairsTabProps) {
   const [dir, setDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<PairScanResponse | null>(null);
+  const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<{ error: Error; at: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
@@ -215,13 +216,18 @@ export function PairsTab({ fetchData = fetchPairScan }: PairsTabProps) {
   useEffect(() => {
     if (set.length < 2) return;
     const ctl = new AbortController();
+    setLoading(true);
     fetchData({ set, tf, zL, hedge, zFit, anchor: selection.anchor, sort, dir, page, asof: view.asof }, ctl.signal)
       .then((d) => {
         setData(d);
         setFailure(null);
+        setLoading(false);
       })
       .catch((err: unknown) => {
-        if (!ctl.signal.aborted) setFailure({ error: toError(err), at: new Date().toISOString() });
+        if (!ctl.signal.aborted) {
+          setFailure({ error: toError(err), at: new Date().toISOString() });
+          setLoading(false);
+        }
       });
     return () => ctl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key string carries the set
@@ -279,11 +285,19 @@ export function PairsTab({ fetchData = fetchPairScan }: PairsTabProps) {
           {failure && serverWords(failure.error) && <p className="pt-meta">{serverWords(failure.error)}</p>}
           {!data && !failure && <BlockLoading block="The pair scan" testId="pt-scan-loading" />}
           {data && (
-            <>
+            <div className={`pt-scan-results${loading ? " pt-scan-results--stale" : ""}`} aria-busy={loading || undefined} data-testid="pt-scan-results">
               <p className="pt-meta" data-testid="pt-scan-meta">
-                {data.total} pair{data.total === 1 ? "" : "s"} of {data.symbols.length} coin{data.symbols.length === 1 ? "" : "s"} · {data.tf} bars to {data.newest_close.slice(0, 16).replace("T", " ")} UTC
-                {" "}· daily z to {data.newest_daily_close.slice(0, 10)} · anchor {data.anchor_resolved.instant.slice(0, 16).replace("T", " ")} UTC
-                {data.unknown.length > 0 && ` · not in the coin list: ${data.unknown.join(", ")}`}
+                {loading ? (
+                  <span className="pt-scan-updating" role="status" data-testid="pt-scan-updating">
+                    Updating for {tf} bars, {zL} d z, {hedge === "unit" ? "β = 1" : "OLS β"}, {zFit === "same" ? "same window" : "prior window"}…
+                  </span>
+                ) : (
+                  <>
+                    {data.total} pair{data.total === 1 ? "" : "s"} of {data.symbols.length} coin{data.symbols.length === 1 ? "" : "s"} · {data.tf} bars to {data.newest_close.slice(0, 16).replace("T", " ")} UTC
+                    {" "}· daily z to {data.newest_daily_close.slice(0, 10)} · anchor {data.anchor_resolved.instant.slice(0, 16).replace("T", " ")} UTC
+                    {data.unknown.length > 0 && ` · not in the coin list: ${data.unknown.join(", ")}`}
+                  </>
+                )}
               </p>
               <div className="pt-table-scroll">
                 <table className="pt-table pt-scan-table" data-testid="pt-scan-table">
@@ -329,7 +343,7 @@ export function PairsTab({ fetchData = fetchPairScan }: PairsTabProps) {
                   <button type="button" disabled={data.page >= data.pages} onClick={() => setPage((p) => p + 1)}>Next</button>
                 </nav>
               )}
-            </>
+            </div>
           )}
         </>
       )}

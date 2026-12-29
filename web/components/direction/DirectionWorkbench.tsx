@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLiveData } from "@/components/screener/LiveProvider";
 import * as api from "@/lib/api/direction";
 import { fetchPerpHandover } from "@/lib/api/perp";
-import type { DirectionConfig, DirectionHistory, DirectionInput, DirectionLane, DirectionLaneResult, DirectionReading, DirectionSnapshot } from "@/lib/types/direction";
+import type { DirectionComputed, DirectionConfig, DirectionHistory, DirectionInput, DirectionLane, DirectionLaneResult, DirectionReading, DirectionSnapshot } from "@/lib/types/direction";
 import type { PerpHandoverResponse } from "@/lib/types/perp";
 import { DirectionDial } from "./DirectionDial";
 import { DirectionConfigEditor } from "./DirectionConfigEditor";
@@ -20,6 +20,15 @@ function statusText(status?: string) { return (status ?? "loading").replaceAll("
 function time(value: string | null | undefined) { return value ? `${value.replace("T", " ").replace("Z", "")} UTC` : "No recorded time"; }
 function observationValue(source: { id: string; value: number | null }) {
   return source.value === null ? "Unavailable" : source.id === "justowling_htf_bottom_evidence" ? source.value.toFixed(1) : String(source.value);
+}
+
+/** Always one line, so that nothing moves when it arrives late, fails or is switched off. */
+function calculatedText(computed: DirectionComputed | null, version: string | null | undefined, lane: DirectionLane, loading: boolean) {
+  const found = computed?.lanes[lane];
+  if (!computed) return loading ? "Calculated: …" : "Calculated: not available";
+  if (!computed.enabled) return "Calculated: off";
+  if (!found || !computed.evaluated_for_utc || computed.config_version !== version) return "Calculated: not yet for these rules";
+  return `Calculated: ${found.word === "calculated" ? label(found.reading, lane) : found.word} · ${computed.evaluated_for_utc.slice(5, 16).replace("T", " ")} UTC`;
 }
 
 function RuleBreakdown({ result }: { result: DirectionLaneResult }) {
@@ -51,6 +60,7 @@ function InputReview({ input, busy, onDecide }: { input: DirectionInput; busy: b
 
 export function DirectionWorkbench() {
   const [data, setData] = useState<DirectionSnapshot | null>(null);
+  const [computed, setComputed] = useState<DirectionComputed | null>(null);
   const [error, setError] = useState("");
   const [perp, setPerp] = useState<PerpHandoverResponse | null>(null);
   const [perpError, setPerpError] = useState("");
@@ -70,9 +80,10 @@ export function DirectionWorkbench() {
   async function load() {
     const token = ++generation.current;
     setLoading(true); setError(""); setPerpError("");
-    const results = await Promise.allSettled([api.fetchDirection(), fetchPerpHandover()] as const);
+    const results = await Promise.allSettled([api.fetchDirection(), fetchPerpHandover(), api.fetchDirectionComputed()] as const);
     if (token !== generation.current) return;
-    const [direction, handover] = results;
+    const [direction, handover, calculated] = results;
+    setComputed(calculated.status === "fulfilled" ? calculated.value : null);
     if (direction.status === "fulfilled") setData(direction.value);
     else { setData(null); setError(errorText(direction.reason)); }
     if (handover.status === "fulfilled") {
@@ -122,8 +133,8 @@ export function DirectionWorkbench() {
       <DirectionDial lanes={data?.lanes ?? null} selected={selected} />
       <div className="direction-ledger">
         <p className="direction-order"><span>01 Cycle</span><span>02 Horizons</span><span>03 Perp</span></p>
-        <button className="direction-lane direction-lane--cycle" aria-pressed={selected === "cycle"} onClick={() => setSelected("cycle")}><span><small>CYCLE</small><span>{PERIOD_LABELS.cycle}</span></span><span><strong>{label(data?.lanes.cycle.reading, "cycle")}</strong><small>{statusText(data?.lanes.cycle.status)}</small></span></button>
-        <div className="direction-horizons">{LANES.slice(1).map(lane => <button key={lane} className="direction-lane" aria-pressed={selected === lane} onClick={() => setSelected(lane)}><span><small>{lane === "htf" ? "△" : lane === "mtf" ? "□" : "○"} {lane.toUpperCase()}</small><span>{PERIOD_LABELS[lane]}</span></span><span><strong>{label(data?.lanes[lane].reading, lane)}</strong><small>{statusText(data?.lanes[lane].status)}{data?.lanes[lane].data_day ? ` · ${data.lanes[lane].data_day}` : ""}</small></span></button>)}</div>
+        <button className="direction-lane direction-lane--cycle" aria-pressed={selected === "cycle"} onClick={() => setSelected("cycle")}><span><small>CYCLE</small><span>{PERIOD_LABELS.cycle}</span></span><span><strong>{label(data?.lanes.cycle.reading, "cycle")}</strong><small>{statusText(data?.lanes.cycle.status)}</small><small className="direction-calculated">{calculatedText(computed, data?.config_version, "cycle", loading)}</small></span></button>
+        <div className="direction-horizons">{LANES.slice(1).map(lane => <button key={lane} className="direction-lane" aria-pressed={selected === lane} onClick={() => setSelected(lane)}><span><small>{lane === "htf" ? "△" : lane === "mtf" ? "□" : "○"} {lane.toUpperCase()}</small><span>{PERIOD_LABELS[lane]}</span></span><span><strong>{label(data?.lanes[lane].reading, lane)}</strong><small>{statusText(data?.lanes[lane].status)}{data?.lanes[lane].data_day ? ` · ${data.lanes[lane].data_day}` : ""}</small><small className="direction-calculated">{calculatedText(computed, data?.config_version, lane, loading)}</small></span></button>)}</div>
         <button className="direction-lane direction-lane--perp" aria-pressed={selected === "perp"} onClick={() => setSelected("perp")}><span><small>PERP</small><span>Shortest trigger · BTC</span></span><span><strong>{perpError ? "Feed unavailable" : perp?.status === "history unreadable" ? "History unreadable" : perp?.status === "confirmed" ? `${perp.entries.length} confirmed ${perp.entries.length === 1 ? "reading" : "readings"}` : perp ? "No confirmed reading" : "Loading hand-over"}</strong><small>Confirmed and approved sources only</small></span></button>
         <p className="direction-ledger-note">Hand size denotes temporal scope, never strength or confidence. Perp never rewrites the upper readings.</p>
       </div>

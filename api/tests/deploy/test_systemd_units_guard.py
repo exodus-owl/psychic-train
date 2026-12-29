@@ -191,6 +191,7 @@ def test_every_program_is_there():
     ("mysite-watch.service", "User=mysite-watch", "User=mysite", "wrong user"),
     ("mysite-watch.service", "ReadWritePaths=/var/lib/my_site/state/watch", "ReadWritePaths=/var/lib/my_site/state", "wrong write paths"),
     ("mysite-watch.service", "MYSITE_TS_IP=100.x.y.z", "MYSITE_TS_IP=100.101.102.103", "address is not the placeholder"),
+    ("mysite-research-worker.service", "BindReadOnlyPaths=", "BindReadOnlyPaths=/var/lib/my_site/state/direction_computed ", "the worker sees too much"),
     ("prod-core.slice", "MemoryLow=2G\n", "", "wrong limits"),
     ("research-batch.slice", "MemoryMax=3G\n", "", "wrong limits"),
     ("research-batch.slice", "CPUQuota=400%", "CPUQuota=600%", "wrong limits"),

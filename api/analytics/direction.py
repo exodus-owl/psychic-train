@@ -121,6 +121,12 @@ def evaluate(state, catalogue, now=None):
     return {'inputs': inputs, 'lanes': lanes}
 
 
+def saved_rules():
+    """The owner's saved rules and their version, without reading any source: `(None, None)` before the first save."""
+    state = _state(store.read_events())
+    return state['config'], state['config_version']
+
+
 def snapshot():
     events = store.read_events()
     state = _state(events)
