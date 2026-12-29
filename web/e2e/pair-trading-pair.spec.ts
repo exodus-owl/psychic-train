@@ -558,15 +558,21 @@ test.describe("/pair-trading/pair E-2 PR 5b repairs (QD-8, PT-20)", () => {
   });
 
   test("PT-20: clicking an evidence tab link switches to that tab and scrolls #pt-evidence into view", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(url(facts().pairs.two_quote));
-    const link = page.locator('[data-testid^="pt-leg-evidence-"][data-testid$="-link"]').first();
+    await page.setViewportSize({ width: 1280, height: 600 });
+    const tl = timelineFacts();
+    await page.goto(url({ long: tl.long, short: tl.short }));
+    const link = page.getByTestId("pt-leg-evidence-long-supply-link");
     await expect(link).toBeVisible();
+    await link.scrollIntoViewIfNeeded();
+    const beforeOutOfView = await page.locator("#pt-evidence").evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top >= window.innerHeight || r.bottom <= 0;
+    });
+    expect(beforeOutOfView).toBe(true);
     await link.click();
-    const inView = await page.locator("#pt-evidence").evaluate((el) => {
+    await expect.poll(() => page.locator("#pt-evidence").evaluate((el) => {
       const r = el.getBoundingClientRect();
       return r.top >= -2 && r.top < window.innerHeight;
-    });
-    expect(inView).toBe(true);
+    })).toBe(true);
   });
 });

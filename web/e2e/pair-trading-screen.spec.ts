@@ -779,3 +779,41 @@ test.describe("/pair-trading loading stability (E-2 PR 5a)", () => {
     await expect(page).not.toHaveURL(/long=SHIB/);
   });
 });
+
+test.describe("/pair-trading 375 px section error visibility (E-2 PR 5b)", () => {
+  test.use({
+    allowExpectedErrors: {
+      http: [{ url: /\/api\/pair-trading\/section(?:\?|$)/, status: 500 }],
+      console: [/Failed to load resource:.*500/],
+      reason: "E-2 PR 5b verifies 375 px section error and Retry button are not clipped",
+    },
+  });
+
+  test("at 375 px a failed /section shows its full error and clickable Retry button without clipping", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 900 });
+    let failedOnce = false;
+    await page.route(/\/api\/pair-trading\/section(?:\?|$)/, async (route) => {
+      if (!failedOnce) {
+        failedOnce = true;
+        await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "simulated" }) });
+        return;
+      }
+      await route.continue();
+    });
+    await page.goto("/pair-trading");
+    const err = page.getByTestId("pt-section-error");
+    await expect(err).toBeVisible();
+    const retry = err.getByRole("button", { name: "Retry" });
+    await expect(retry).toBeVisible();
+    const fit = await page.evaluate(() => {
+      const status = document.querySelector(".pt-shell-meta > .pt-status")!.getBoundingClientRect();
+      const btn = document.querySelector('[data-testid="pt-section-error"] button')!.getBoundingClientRect();
+      return { btnH: btn.height, topOk: btn.top >= status.top - 1, bottomOk: btn.bottom <= status.bottom + 1 };
+    });
+    expect(fit.btnH).toBeGreaterThan(0);
+    expect(fit.topOk).toBe(true);
+    expect(fit.bottomOk).toBe(true);
+    await retry.click();
+    await expect(page.getByTestId("pt-section-status")).toBeVisible();
+  });
+});

@@ -3086,7 +3086,7 @@
     align-content: flex-start;
     min-height: 112px;
   }
-  .pt-shell-meta > .pt-status:not(:has(details[open])) {
+  .pt-shell-meta > .pt-status:not(:has(details[open])):not(:has([data-testid="pt-section-error"])) {
     width: 100%;
     height: 68px;
     min-height: 68px;
