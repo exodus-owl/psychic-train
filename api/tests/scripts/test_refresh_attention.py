@@ -525,6 +525,23 @@ class TestLedgerStep:
         assert len(syms) == 120 and "BANDM" in syms
         assert len(ra._universe_rows()) == 120
 
+    def test_collected_coins_stay_collected_down_to_rank_200_and_untracked_ones_are_not(self, isolated_cache):
+        """Owner 29-12-26: a coin we started collecting stays collected until it leaves the top 200."""
+        led_write(TODAY - timedelta(days=1), {"bandm": 50, "gone": 60})
+        led_run(["--sources", "ledger"], TODAY - timedelta(days=1))      # seeds both as members
+        led_write(TODAY, {"bandm": 180, "gone": 230}, n=250)
+        led_run(["--sources", "ledger"])
+        syms = ra._symbols(None)
+        assert "BANDM" in syms and "GONE" in syms       # 230: still in its 7-day grace
+        assert len([r for r in ra._universe_rows() if r["rank"] > 120]) == 2   # ranks 121-250 untracked: out
+        led, _ = ob.read_ledger()
+        led["coins"]["gone"]["state"] = "inactive"
+        ob.write_ledger(led)
+        assert "GONE" not in ra._symbols(None)          # inactive and outside 200: not collected
+        counts = ra._universe_counts()
+        assert counts["BANDM"] == 1 and "GONE" not in counts and "FILL_200" not in counts   # untracked: not counted
+        assert sum(counts.values()) == 120 + 1          # rank 1-120 (101-120 entered as candidates) and BANDM
+
     def test_runner_symbols_without_a_ledger_are_the_top_100(self, isolated_cache):
         led_write(TODAY)
         assert len(ra._symbols(None)) == 100

@@ -33,7 +33,9 @@ PACER = Pacer(MIN_INTERVAL_SECONDS)
 LAST_FAILURE = ""
 CATEGORY_PAUSE_SECONDS = 2.0
 # T223: the markets snapshot holds the exit band too (rank 101-120); scoring still takes the first 100.
-MARKETS_ROWS = 120
+# Owner 29-12-26: collected coins stay collected down to rank 200 (collect_until_rank) and through their exit_days
+# grace beyond it, so the snapshot holds CoinGecko's full first page (250, still one request).
+MARKETS_ROWS = 250
 # Snapshot identities use the same symbol alphabet as the owner files.
 SNAPSHOT_SYMBOL_RE = re.compile(r"[A-Z0-9_]{1,24}")
 SNAPSHOT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,99}$")

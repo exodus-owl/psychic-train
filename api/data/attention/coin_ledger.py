@@ -13,9 +13,11 @@ it can join (owner 21-12-26: "from that first day on the system should ... start
 over its last `probation_days` (14) snapshots it becomes a `member` when at least `probation_hits` (11) are at
 rank <= `probation_rank` (105), none is above `exit_band_rank` (120) or null, the snapshots span at least
 `probation_span_days` (12) calendar days inclusive, and today's rank is <= `probation_rank`.
-A `member` outside the exit band for `exit_days` consecutive snapshots becomes `inactive` with `inactive_since`
-stamped; a return to the band cancels that count. A `watching` coin outside the band for `exit_days` snapshots
-is deleted and emits `dropped`. An `inactive` coin back in the top 100 becomes `watching` again, clears `recent`
+A `member` outside `collect_until_rank` (200; owner 29-12-26, was the exit band) for `exit_days` consecutive
+snapshots becomes `inactive` with `inactive_since` stamped; a return inside it cancels that count. A `watching`
+coin outside `collect_until_rank` for `exit_days` snapshots is deleted and emits `dropped`; inside it a watching coin
+stays watching (and collected) but can only join after a probation window with no rank above the exit band. The
+counter keeps its historic name `consecutive_outside120`. An `inactive` coin back in the top 100 becomes `watching` again, clears `recent`
 and `inactive_since` before recording today as hit 1, and keeps its class.
 """
 from __future__ import annotations
@@ -191,13 +193,14 @@ def advance(ledger: dict, snapshot, settings, *, stamp: str | None = None) -> Re
         r = rows.get(cid)
         rank = r["rank"] if r else None
         in100, in_band = rank is not None and rank <= TOP, rank is not None and rank <= band
+        in_keep = rank is not None and rank <= getattr(settings, "collect_until_rank", band)
         if r:
             e["symbol"] = str(r.get("symbol", e["symbol"])).upper()
         if in100:
             e["last_in_top100"] = day
         if in_band:
             e["last_in_top120"] = day
-        e["consecutive_outside120"] = 0 if in_band else e["consecutive_outside120"] + 1
+        e["consecutive_outside120"] = 0 if in_keep else e["consecutive_outside120"] + 1
         e["updated"] = day
         if e["state"] == "watching":
             _step_watching(cid, e, day, rank, settings, coins, events, dropped)

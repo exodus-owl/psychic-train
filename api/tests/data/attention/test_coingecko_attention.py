@@ -64,7 +64,8 @@ def test_top100_markets_failure_returns_none():
                                    sleep=lambda x: None) is None
 
 
-def test_markets_fetch_asks_for_120_rows_and_keeps_rank_and_name():
+def test_markets_fetch_asks_for_250_rows_and_keeps_rank_and_name():
+    """Owner 29-12-26: collected coins stay collected down to rank 200 (plus their grace): one 250-row page."""
     seen = []
     body = [{"id": f"coin-{i}", "symbol": f"c{i}", "name": f"Coin {i}", "market_cap": 1000 - i,
              "total_volume": i} for i in range(120)]
@@ -73,7 +74,7 @@ def test_markets_fetch_asks_for_120_rows_and_keeps_rank_and_name():
         seen.append(r.url.params.get("per_page"))
         return httpx.Response(200, json=body)
     rows = cg.fetch_top100_markets(client=client_for(h))
-    assert seen == ["120"] == [str(cg.MARKETS_ROWS)]
+    assert seen == ["250"] == [str(cg.MARKETS_ROWS)]
     assert [r["rank"] for r in rows] == list(range(1, 121))
     assert rows[0]["name"] == "Coin 0" and rows[119]["symbol"] == "C119"
 

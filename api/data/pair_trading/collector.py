@@ -176,7 +176,9 @@ def _parse_iso_utc(raw: str | None) -> datetime | None:
 
 
 def _inactive_over_grace(now: datetime) -> set[str]:
-    """CoinGecko ids inactive for >= 24 hours; fail open on unreadable/missing ledger (logged once per job run)."""
+    """CoinGecko ids inactive for >= 24 hours; fail open on unreadable/missing ledger (logged once per job run).
+    Owner 29-12-26: an inactive coin back inside the top 200 (its outside count reset by the ledger) is collected
+    again."""
     global _LEDGER_FAIL_LOGGED
     try:
         from api.data.attention import onboarding_store
@@ -196,6 +198,8 @@ def _inactive_over_grace(now: datetime) -> set[str]:
     skip: set[str] = set()
     for cid, entry in (doc.get("coins") or {}).items():
         if not isinstance(entry, dict) or entry.get("state") != "inactive":
+            continue
+        if entry.get("consecutive_outside120") == 0:
             continue
         since = _parse_iso_utc(entry.get("inactive_since"))
         if since is not None and now >= since + INACTIVE_GRACE:
