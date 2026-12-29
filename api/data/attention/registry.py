@@ -212,6 +212,8 @@ def read_series(source: str, symbol: str, today: date | None = None,
             return SourceSeries(source, symbol, [], "no-evidence", err)
     elif known_at_time:
         pts = _known_at_time(source, symbol, pts)
+    if source == "trends":
+        pts = trends.drop_faded_zeros(pts)
     if not pts:
         return SourceSeries(source, symbol, [], "unavailable", "no stored data")
     gate = MIN_HISTORY_DAYS if min_days is None else int(min_days)
