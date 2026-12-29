@@ -135,13 +135,15 @@ def snapshot():
             break
     evaluated = evaluate(state, catalogue)
     generated = store.utc_now()
-    cat_dates = [s['data_day'] for s in catalogue if s.get('data_day')]
+    used = {i['source_id'] for i in state['config']['inputs']} if state['config'] else set()
+    counted = [s for s in catalogue if s['id'] not in direction_sources.LISTED or s['id'] in used]
+    cat_dates = [s['data_day'] for s in counted if s.get('data_day')]
     as_of_day = max(cat_dates) if cat_dates else None
     if state['config'] is None:
-        ok_cnt = sum(1 for s in catalogue if s.get('status') == 'ok')
+        ok_cnt = sum(1 for s in counted if s.get('status') == 'ok')
         if ok_cnt == 0:
             agg_status, agg_reason = 'unavailable', 'no-direction-sources'
-        elif ok_cnt < len(catalogue):
+        elif ok_cnt < len(counted):
             agg_status, agg_reason = 'warning', 'partial-direction-sources'
         else:
             agg_status, agg_reason = 'ok', None

@@ -65,6 +65,26 @@ class DirectionConfig(StrictModel):
         return self
 
 
+class FastInput(StrictModel):
+    id: str = Field(pattern=r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$')
+    source_id: str = Field(pattern=r'^fast\.[a-z0-9_]{1,40}$')
+    contribute: bool
+    weight: float = Field(gt=0, le=1000, allow_inf_nan=False)
+    suggestion: SuggestionRule | None
+
+
+class FastSettings(StrictModel):
+    """The fast lane (closed 4-hour bars). Apart from `DirectionConfig`: it has no confirmation and no Cycle influence."""
+    inputs: list[FastInput] = Field(max_length=6)
+    boundary: float = Field(gt=0, le=1, allow_inf_nan=False)
+
+    @model_validator(mode='after')
+    def distinct(self):
+        if len({i.id for i in self.inputs}) != len(self.inputs) or len({i.source_id for i in self.inputs}) != len(self.inputs):
+            raise ValueError('Every input and every source of the fast lane must be distinct')
+        return self
+
+
 class RevisionRequest(StrictModel):
     expected_revision: str = Field(pattern=r'^(?:empty|[0-9a-f]{64})$')
 

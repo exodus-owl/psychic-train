@@ -1,5 +1,5 @@
 import { notifyMutation } from "@/lib/api/freshness";
-import type { DirectionConfig, DirectionHistory, DirectionReading, DirectionSnapshot } from "@/lib/types/direction";
+import type { DirectionConfig, DirectionHistory, DirectionReading, DirectionSnapshot, DirectionStartModel } from "@/lib/types/direction";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
 async function request<T>(path: string, body?: unknown): Promise<T> {
@@ -21,6 +21,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
 }
 export function fetchDirection() { return request<DirectionSnapshot>(""); }
 export function fetchDirectionHistory(before?: number) { return request<DirectionHistory>(`/history${before ? `?before=${before}` : ""}`); }
+export function fetchDirectionStartModel() { return request<DirectionStartModel>("/start-model"); }
 export function configureDirection(revision: string, config: DirectionConfig) { return request("/config", { expected_revision: revision, config }); }
 export function recordDirectionRefresh(revision: string) { return request("/refresh", { expected_revision: revision }); }
 export function decideDirectionInput(revision: string, inputId: string, token: string, action: "confirm" | "reject" | "revoke", reading: DirectionReading | null) {

@@ -1,10 +1,17 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import { fetchDirectionStartModel } from "@/lib/api/direction";
 import type { DirectionConfig, DirectionInputConfig, DirectionLane, DirectionSnapshot } from "@/lib/types/direction";
 
 const LANES: DirectionLane[] = ["cycle", "htf", "mtf", "ltf"];
 interface DraftInput { id: string; lane: DirectionLane; source_id: string; contribute: boolean; weight: string; suggestions: boolean; lower: string; upper: string; higher_is_positive: boolean }
+
+const draftRows = (inputs: DirectionInputConfig[]): DraftInput[] => inputs.map(i => ({
+  id: i.id, lane: i.lane, source_id: i.source_id, contribute: i.contribute, weight: String(i.weight),
+  suggestions: i.suggestion !== null, lower: i.suggestion ? String(i.suggestion.lower) : "",
+  upper: i.suggestion ? String(i.suggestion.upper) : "", higher_is_positive: i.suggestion?.higher_is_positive ?? true,
+}));
 
 export function DirectionConfigEditor({ snapshot, busy, onSave, onCancel }: {
   snapshot: DirectionSnapshot; busy: boolean;
@@ -13,14 +20,20 @@ export function DirectionConfigEditor({ snapshot, busy, onSave, onCancel }: {
   const [baseRevision] = useState(snapshot.revision);
   const nextInput = useRef(0);
   const [name, setName] = useState(snapshot.config?.name ?? "");
-  const [rows, setRows] = useState<DraftInput[]>(() => (snapshot.config?.inputs ?? []).map(i => ({
-    id: i.id, lane: i.lane, source_id: i.source_id, contribute: i.contribute, weight: String(i.weight),
-    suggestions: i.suggestion !== null, lower: i.suggestion ? String(i.suggestion.lower) : "",
-    upper: i.suggestion ? String(i.suggestion.upper) : "", higher_is_positive: i.suggestion?.higher_is_positive ?? true,
-  })));
+  const [rows, setRows] = useState<DraftInput[]>(() => draftRows(snapshot.config?.inputs ?? []));
   const [boundaries, setBoundaries] = useState<Record<DirectionLane, string>>(() => Object.fromEntries(LANES.map(l => [l, snapshot.config ? String(snapshot.config.boundaries[l]) : ""])) as Record<DirectionLane, string>);
   const [influence, setInfluence] = useState<Record<string, string>>(() => Object.fromEntries(LANES.slice(1).map(l => [l, snapshot.config ? String(snapshot.config.cycle_influence[l as "htf" | "mtf" | "ltf"]) : ""])));
   const [validation, setValidation] = useState("");
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  async function fillStartModel() {
+    setValidation("");
+    try {
+      const start = await fetchDirectionStartModel();
+      setName(start.config.name); setRows(draftRows(start.config.inputs)); setReasons(start.reasons);
+      setBoundaries(Object.fromEntries(LANES.map(l => [l, String(start.config.boundaries[l])])) as Record<DirectionLane, string>);
+      setInfluence(Object.fromEntries(Object.entries(start.config.cycle_influence).map(([l, value]) => [l, String(value)])));
+    } catch (error) { setValidation(`The starting model could not be read: ${error instanceof Error ? error.message : "unknown error"}`); }
+  }
   function change(id: string, patch: Partial<DraftInput>) { setRows(current => current.map(r => r.id === id ? { ...r, ...patch } : r)); }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setValidation("");
@@ -38,10 +51,12 @@ export function DirectionConfigEditor({ snapshot, busy, onSave, onCancel }: {
     <p>No preset market model is installed. These are your explicit rules, not predicted returns. Saving a configuration does not accept any input reading.</p>
     {snapshot.revision !== baseRevision && <p role="alert">The saved model changed while this editor was open. Your draft is preserved, but cannot overwrite it. Close and reopen to review the current configuration.</p>}
     <fieldset disabled={busy}>
+      <p><button type="button" onClick={() => void fillStartModel()}>Fill in the starting model</button> Price only, one input per lane. It replaces this draft and saves nothing: look at the numbers, change what you want, then save.</p>
       <label>Model name<input value={name} onChange={e => setName(e.target.value)} required maxLength={100} /></label>
       <div className="direction-input-editor">
         {rows.map((row, index) => <fieldset className="direction-input-rule" key={row.id}>
           <legend>Input {index + 1}</legend>
+          {reasons[row.id] && <p>{reasons[row.id]}</p>}
           <div className="direction-form-grid">
             <label>Temporal lane<select value={row.lane} onChange={e => change(row.id, { lane: e.target.value as DirectionLane, source_id: "" })}>{LANES.map(l => <option key={l} value={l}>{l.toUpperCase()}</option>)}</select></label>
             <label>Real source<select required value={row.source_id} onChange={e => change(row.id, { source_id: e.target.value })}><option value="">Choose a cached observation</option>{snapshot.catalogue.filter(s => s.lanes.includes(row.lane)).map(s => <option key={s.id} value={s.id}>{s.label} · {s.period_label} · {s.status}</option>)}</select></label>

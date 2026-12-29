@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from api.analytics import direction
+from api.analytics.direction_state.start_model import START_MODEL, StartModel
 from api.data.direction_store import HistoryError, RevisionConflict
 from api.models.direction import ConfigureRequest, InputDecision, RevisionRequest
 from api.routers.freshness import attach_freshness_headers
@@ -46,6 +47,13 @@ def get_history(request: Request, before: int | None = Query(None, ge=1), limit:
     _query(request, frozenset({'before', 'limit'}))
     with _errors():
         return direction.history(before, limit)
+
+
+@router.get('/start-model')
+def get_start_model(request: Request) -> StartModel:
+    """A draft for the editor. Saving it goes through `/config`, like every other model."""
+    _query(request)
+    return START_MODEL
 
 
 @router.post('/config', dependencies=[Depends(_json)])
