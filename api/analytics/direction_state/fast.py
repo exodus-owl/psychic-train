@@ -12,8 +12,6 @@ import numpy as np
 import pandas as pd
 
 from api.analytics.direction_state.accept import accept
-from api.analytics.transforms.base import to_grid
-from api.analytics.transforms.causal import robust_z
 
 HOUR, BAR = pd.Timedelta(hours=1), pd.Timedelta(hours=4)
 DAY_BARS, VOL_BARS, VOL_NEED, FUNDING_BARS = 6, 180, 150, 540
@@ -52,6 +50,10 @@ def _value(name: str, hours: Mapping[str, pd.Series], at: pd.Timestamp) -> float
         return float((2 * bought - volume).sum() / total) if total > 0 else np.nan
     if name == 'fast.funding_24h_rel':                                             # a payment stands at the hour it is made
         paid = pd.Series(_hours(hours.get('funding'), at, 4 * FUNDING_BARS + 24)).rolling(24).sum().to_numpy()[::-1][::4][::-1][-FUNDING_BARS:]
+        if not np.isfinite(paid[-1]):
+            return np.nan
+        from api.analytics.transforms.base import to_grid          # not at the start of the site: it loads polars
+        from api.analytics.transforms.causal import robust_z
         frame = to_grid(np.arange(FUNDING_BARS) * 14_400_000, {'value': paid}, 14_400_000)
         return float(robust_z.run({'x': frame}, robust_z.RobustZ(w=FUNDING_BARS)).fields['z'][-1])
     if name == 'fast.oi_coin_24h':                                                 # the value of the end of the hour
