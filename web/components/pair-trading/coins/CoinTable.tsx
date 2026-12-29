@@ -24,6 +24,10 @@ import type { UniverseCoin, UniverseResponse } from "@/lib/types/pair-trading/un
 const UNASSIGNED = "unassigned";
 /** Co-movement row states where the coin itself has no series (the value columns merge into one cell). */
 const NO_SERIES: ReadonlySet<string> = new Set(["no-market-data-source", "identity-unverified", "not-collected-yet"]);
+/** Screen line states where the coin has no price series and cannot be picked as a leg (PT-07). */
+const NO_PRICE_STATES: ReadonlySet<string> = new Set([
+  "no-market-data-source", "identity-unverified", "not-collected-yet", "source-not-approved",
+]);
 /** The chosen leg's button, filled in the leg identity the chart uses (palette tokens, lib/pair-trading/chart-ink.ts). */
 const LEG_ON = {
   long: { background: PT_INK.long, borderColor: PT_INK.long, color: PT_ON_INK, fontWeight: 600 },
@@ -135,11 +139,18 @@ export function CoinTable({ chart }: { chart?: ReactNode } = {}) {
     [data, filter.active],
   );
 
+  const screenBySymbol = useMemo(
+    () => new Map((screenState?.data?.lines ?? []).map((l) => [l.symbol, l])),
+    [screenState?.data],
+  );
+
   // `l` and `s` on a focused coin row set it as the long or the short leg, as its Long and Short buttons do.
   const chooseFromRow = (leg: "long" | "short") => (e: KeyboardEvent) => {
     const row = e.target instanceof Element ? e.target.closest<HTMLElement>("tr[data-pt-symbol]") : null;
     const symbol = row?.dataset.ptSymbol;
     if (!symbol) return false;
+    const line = screenBySymbol.get(symbol);
+    if (line && NO_PRICE_STATES.has(line.state)) return false;
     const other = leg === "long" ? "short" : "long";
     update({ [leg]: symbol, [other]: selection[other] === symbol ? null : selection[other] });
   };
@@ -299,6 +310,9 @@ export function CoinTable({ chart }: { chart?: ReactNode } = {}) {
         <tbody>
           {rows.map((c) => {
             const leg = selection.long === c.symbol ? "long" : selection.short === c.symbol ? "short" : null;
+            const line = screenBySymbol.get(c.symbol);
+            const noPrice = Boolean(line && NO_PRICE_STATES.has(line.state));
+            const noPriceId = noPrice ? `pt-no-price-${c.symbol}` : undefined;
             return (
               <tr key={c.symbol} data-testid={`pt-coin-row-${c.symbol}`} data-pt-symbol={c.symbol}
                   data-hover={hover === c.symbol ? "true" : undefined}
@@ -319,6 +333,8 @@ export function CoinTable({ chart }: { chart?: ReactNode } = {}) {
                   <span className="pt-leg-buttons">
                     <button
                       type="button"
+                      disabled={noPrice}
+                      aria-describedby={noPriceId}
                       aria-pressed={selection.long === c.symbol}
                       data-testid={`pt-choose-long-${c.symbol}`}
                       className={`pt-leg-button ${selection.long === c.symbol ? legEdgeClass("long") : ""}`}
@@ -330,6 +346,8 @@ export function CoinTable({ chart }: { chart?: ReactNode } = {}) {
                     </button>
                     <button
                       type="button"
+                      disabled={noPrice}
+                      aria-describedby={noPriceId}
                       aria-pressed={selection.short === c.symbol}
                       data-testid={`pt-choose-short-${c.symbol}`}
                       className={`pt-leg-button ${selection.short === c.symbol ? legEdgeClass("short") : ""}`}

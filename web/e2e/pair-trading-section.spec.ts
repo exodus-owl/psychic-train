@@ -622,4 +622,30 @@ test.describe("PT-UI-3 Pairs and Co-movement tabs", () => {
     await expect(page.getByTestId("pt-matrix-legend")).toContainText("|Δr|");
     await noForbiddenWords(page, "co-movement");
   });
+
+  test("QD-7: Pairs tab marks old results busy within 300 ms on a 5 s delayed scan without shifting the table", async ({ page }) => {
+    await openView(page, "/pair-trading?pt_tab=pairs&pt_set=MNT");
+    const table = page.getByTestId("pt-scan-table");
+    await expect(table).toBeVisible({ timeout: 60_000 });
+    const beforeTop = await table.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    await page.route(/\/api\/pair-trading\/screen\/pairs(?:\?|$)/, async (route) => {
+      await Promise.race([held, new Promise((r) => setTimeout(r, 5_000))]);
+      await route.continue();
+    });
+
+    const t0 = Date.now();
+    await page.getByTestId("pt-scan-tf-4h").click();
+    await expect(page.getByTestId("pt-scan-results")).toHaveAttribute("aria-busy", "true", { timeout: 300 });
+    await expect(page.getByTestId("pt-scan-updating")).toBeVisible({ timeout: 300 });
+    expect(Date.now() - t0).toBeLessThanOrEqual(500);
+    const duringTop = await table.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+    expect(Math.abs(duringTop - beforeTop)).toBeLessThanOrEqual(2);
+
+    release();
+    await expect(page.getByTestId("pt-scan-updating")).toHaveCount(0);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
 });

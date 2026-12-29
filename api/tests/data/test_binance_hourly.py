@@ -39,6 +39,8 @@ class Venue:
         self.now, self.t, self.calls, self.fail = GO, GO.timestamp(), [], {}
         self.unfiled: set[str] = set()                                     # days whose metrics file is not there
         self.no_moment: set[pd.Timestamp] = set()
+        self.lost: list[pd.Timestamp] = []                                 # hours that the monthly files lack
+        self.gone: list[pd.Timestamp] = []                                 # hours that `fapi` lacks
         self.day_lines = lambda symbol, day, rows: rows                    # spoils a metrics file
         self.bar = lambda kind, symbol, t, filed: None                     # another row for an hour
         self.late = pd.Timedelta(0)                                        # `openInterestHist` runs behind
@@ -73,7 +75,7 @@ class Venue:
         kind = "premium" if parts[4] == "premiumIndexKlines" else "bars"
         for month in sorted({f"{d:%Y-%m}" for d in pd.date_range(BEGIN, self.now, freq="D")} - {f"{self.now:%Y-%m}"}):
             first, end = job._month(month)
-            hours = pd.date_range(max(first, BEGIN), end - H, freq="h")
+            hours = pd.date_range(max(first, BEGIN), end - H, freq="h").difference(self.lost)
             name = f"{symbol}-1h-{month}"
             yield f"{prefix}{name}.zip", lambda name=name, hours=hours: self.file(name, [self.row(kind, symbol, t, True) for t in hours], "open_time,open")
 
@@ -100,7 +102,7 @@ class Venue:
             return httpx.Response(200, json=[{"symbol": q["symbol"], "sumOpenInterest": str(n(t)), "timestamp": ms(t)} for t in times])
         kind = "premium" if url.path.endswith("premiumIndexKlines") else "bars"
         times = pd.date_range(max(lo.ceil("h"), BEGIN), min(hi, self.now), freq="h")[:int(q["limit"])]
-        return httpx.Response(200, json=[self.row(kind, q["symbol"], t, False) for t in times])
+        return httpx.Response(200, json=[self.row(kind, q["symbol"], t, False) for t in times if t not in self.gone])
 
 
 @pytest.fixture
@@ -322,3 +324,67 @@ def test_an_hour_without_a_trade_is_no_bar_but_has_a_premium(world):
     world.venue.bar = lambda kind, symbol, t, filed: [ms(t), "1", "1", "1", "1", "0", 0, "0", 0, "0", "0", "0"] if kind == "bars" and t == quiet else None
     world.run()
     assert quiet not in set(table(CLOSE)["event_ts_utc"]) and quiet in set(table(PREMIUM)["event_ts_utc"])
+
+
+# --- hours that the files lack --------------------------------------------------------------------------------------------
+
+LOST = hours("2026-10-30T18:00:00Z", "2026-10-30T19:00:00Z") + hours("2026-10-31T02:00:00Z", "2026-10-31T06:00:00Z")
+
+
+def gap_calls(world):
+    return [c for c in world.venue.calls if any(f"startTime={ms(t)}" in c for t in LOST)]
+
+
+def test_hours_that_the_files_lack_are_asked_once_and_become_their_own_values(world):
+    world.venue.lost = LOST
+    s = world.run()
+    everything = hours(BEGIN, "2026-12-28T12:00:00Z")
+    bars, premium = table(CLOSE), table(PREMIUM)
+    assert s.status == "current" and bars["event_ts_utc"].tolist() == premium["event_ts_utc"].tolist() == everything
+    assert bars["value"].tolist() == [n(t) for t in everything]
+    assert set(bars.loc[bars["event_ts_utc"].isin(LOST), "quality_flag"]) == {"backfill"}
+    assert len(table("ohlcv:%")) == len(everything) * len(job.FIELDS)
+    assert len(gap_calls(world)) == 4                                        # two gaps, bars and premium
+
+
+def test_an_hour_that_nobody_has_stays_empty_and_is_not_asked_every_day(world):
+    world.venue.lost, world.venue.gone = LOST, LOST[1:3]
+    world.run()
+    assert set(hours(BEGIN, "2026-12-28T12:00:00Z")) - set(table(CLOSE)["event_ts_utc"]) == set(LOST[1:3])
+    for day in ("2026-12-29T00:05:30Z", "2026-12-30T00:05:30Z"):
+        world.venue.calls.clear()
+        world.run(day)
+        assert not gap_calls(world)
+
+
+def test_a_lake_that_was_complete_before_this_step_existed_is_repaired_without_reading_a_file_again(world, monkeypatch):
+    world.venue.lost = LOST
+    with monkeypatch.context() as m:
+        m.setattr(job, "_gaps", lambda part: [])
+        world.run()
+    assert len(table(CLOSE)) == len(hours(BEGIN, "2026-12-28T12:00:00Z")) - len(LOST)
+    doc = job._read_progress()
+    del doc["gaps"], doc["asked"]                                            # as the file stood on 29-12-26
+    job._save_progress(doc)
+    world.venue.calls.clear()
+    world.run("2026-12-28T16:05:30Z")
+    assert table(CLOSE)["event_ts_utc"].drop_duplicates().tolist() == hours(BEGIN, "2026-12-28T16:00:00Z")
+    assert not [c for c in world.venue.calls if c.endswith(".zip")]
+
+
+def test_a_failing_answer_is_told_and_asked_again_the_next_day(world, monkeypatch):
+    world.venue.lost = LOST
+    real = job.Source.asked
+
+    def refuse(self, first, until):
+        if self.part.kind == "bars" and first in LOST:
+            raise job.Failed("HTTP 500")
+        return real(self, first, until)
+
+    with monkeypatch.context() as m:
+        m.setattr(job.Source, "asked", refuse)
+        s = world.run()
+    assert (s.status, s.reason) == ("warning", "history_failed") and "bars/BTCUSDT" in s.action_required
+    assert len(table(PREMIUM)) == len(hours(BEGIN, "2026-12-28T12:00:00Z"))   # the other part went on
+    assert world.run("2026-12-29T00:05:30Z").status == "current"
+    assert table(CLOSE)["event_ts_utc"].tolist() == hours(BEGIN, "2026-12-29T00:00:00Z")

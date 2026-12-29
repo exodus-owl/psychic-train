@@ -5,6 +5,7 @@ A row belongs to the hour that begins at `event_ts_utc`; its open interest and p
 - **Check.** Before anything of a kind of data is stored, its files and `fapi` must say the same over at least 20 days.
 - **Forward**, every 4 hours at :05 UTC: what is new, as live rows, and the last hours again for a late correction.
 - **History**, some months at a time: first the days after the newest whole month, then the files, oldest first.
+- **Gaps**, once a day when no month is left: hours of bars and premium that no file holds are asked of `fapi`, each gap once.
 
 What the files of open interest (`metrics`) do not say, measured on 28-12-26 (plan F5 to F7): since 2024 their lines are not in
 order; the early ones hold every line twice; and a zero stands where there was no value.
@@ -218,14 +219,16 @@ def _progress_path() -> Path:
 
 def _read_progress() -> dict[str, Any]:
     """`slot`: the last forward run. `complete`: the last day on which no month was left. `checked`: parts whose sources agree. `done`: part -> finished months, and `recent`.
-    `trouble`: part -> (what went wrong, the day it did)."""
+    `trouble`: part -> (what went wrong, the day it did). `gaps`: the last day on which gaps were looked for. `asked`: part -> gaps already
+    asked of `fapi`, by their first hour."""
     try:
         doc = json.loads(_progress_path().read_text(encoding="utf-8"))
         return {"slot": str(doc["slot"]), "complete": str(doc["complete"]), "checked": [str(k) for k in doc["checked"]],
                 "done": {str(k): [str(m) for m in v] for k, v in doc["done"].items()},
-                "trouble": {str(k): (str(v[0]), str(v[1])) for k, v in doc["trouble"].items()}}
+                "trouble": {str(k): (str(v[0]), str(v[1])) for k, v in doc["trouble"].items()},
+                "gaps": str(doc.get("gaps", "")), "asked": {str(k): [str(t) for t in v] for k, v in doc.get("asked", {}).items()}}
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
-        return {"slot": "", "complete": "", "checked": [], "done": {}, "trouble": {}}
+        return {"slot": "", "complete": "", "checked": [], "done": {}, "trouble": {}, "gaps": "", "asked": {}}
 
 
 def _save_progress(doc: dict[str, Any]) -> None:
@@ -289,6 +292,8 @@ def _run(ctx: JobContext, client: Client, mono: Callable[[], float]) -> DatasetR
             if not left and not failed:
                 progress["complete"] = today
                 _save_progress(progress)
+        if progress["complete"] == today and progress["gaps"] != today:
+            left = _fill_gaps(ctx, sources, [p for p in ready if p.key not in trouble], progress, today, lambda: mono() >= deadline, runs)
     except Paused as e:
         wait = e.until or client.clock() + budget.BACKOFF_S[429]
     finally:
@@ -382,6 +387,44 @@ def _history(ctx: JobContext, sources: dict[Part, Source], ready: list[Part], no
         return False
     finally:
         flush()
+
+
+def _gaps(part: Part) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """`[first, until)` of every run of hours that is not stored, between the first and the newest stored hour."""
+    with cs.reader() as con:
+        df = con.execute("SELECT t, next FROM (SELECT event_ts_utc AS t, lead(event_ts_utc) OVER (ORDER BY event_ts_utc) AS next "
+                         "FROM lake.obs_raw_exchange WHERE series_id = ?) WHERE next - t > INTERVAL 1 HOUR ORDER BY t", [part.lead]).df()
+    return [(t.tz_convert("UTC") + HOUR, until.tz_convert("UTC")) for t, until in zip(df["t"], df["next"])]
+
+
+def _fill_gaps(ctx: JobContext, sources: dict[Part, Source], ready: list[Part], progress: dict[str, Any], today: str,
+               time_is_up: Callable[[], bool], runs: list[cs.RunResult]) -> bool:
+    """Ask `fapi` for the hours that the files lack. Open interest is left alone: `fapi` keeps 30 days of it. True when gaps are left."""
+    held: list[pd.DataFrame] = []
+    asked: list[tuple[str, str]] = []
+    try:
+        for part in (p for p in ready if p.kind != "open_interest_coin"):
+            for first, until in _gaps(part):
+                if first.isoformat() in progress["asked"].get(part.key, []):
+                    continue
+                if time_is_up() or hl_archive.supervisor_stopping():
+                    return True
+                got: list[pd.DataFrame] = []
+                why = _attempt(lambda: got.append(sources[part].asked(first, until)))
+                if why:                                           # this part again tomorrow
+                    progress["trouble"][part.key] = (why, today)
+                    break
+                asked.append((part.key, first.isoformat()))
+                if len(got[0]):
+                    held.append(_rows(part, got[0], "backfill"))
+        progress["gaps"] = today
+        return False
+    finally:
+        if held:
+            runs.append(_commit(ctx, held, part="gaps", gaps=[f"{k} {t}" for k, t in asked]))
+        for key, first_hour in asked:
+            progress["asked"].setdefault(key, []).append(first_hour)
+        _save_progress(progress)
 
 
 def _recent(source: Source, until: pd.Timestamp, now: pd.Timestamp) -> pd.DataFrame:

@@ -315,4 +315,26 @@ test.describe("/pair-trading/timeline ledger (Timetable v2 Slice 5)", () => {
     await expect.poll(async () => (await page.getByTestId(/^pt-tl-ledger-row-/).evaluateAll(
       (els) => els.map((e) => (e as HTMLElement).dataset.id))).sort().join()).toBe([...before].sort().join());
   });
+
+  test("PT-24: every sign in the Timeline key has a non-zero SVG box and points to an in-page symbol", async ({ page }) => {
+    await open(page);
+    const key = page.getByTestId("pt-tl-legend");
+    await expect(key).toBeVisible();
+    const check = await key.evaluate((el) => {
+      const svgs = [...el.querySelectorAll("svg")];
+      return svgs.map((svg) => {
+        const r = svg.getBoundingClientRect();
+        const use = svg.querySelector("use");
+        const href = use?.getAttribute("href") ?? use?.getAttribute("xlink:href") ?? "";
+        const targetExists = href.startsWith("#") ? Boolean(document.getElementById(href.slice(1))) : false;
+        return { w: r.width, h: r.height, href, targetExists };
+      });
+    });
+    expect(check.length).toBeGreaterThan(0);
+    for (const item of check) {
+      expect(item.w, item.href).toBeGreaterThan(0);
+      expect(item.h, item.href).toBeGreaterThan(0);
+      expect(item.targetExists, item.href).toBe(true);
+    }
+  });
 });

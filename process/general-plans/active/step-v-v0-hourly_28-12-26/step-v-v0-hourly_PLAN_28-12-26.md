@@ -98,6 +98,7 @@ Rehearsal in a scratch data root with real answers: BTC, three kinds, the files 
 | B6 | No new month begins 5 minutes after the start of a run, the checks included; when nothing is left, the lists of files are read once a day | At most 10 minutes in the heavy-job lock |
 | B7 | Off for more than 29 days: open interest between the last stored hour and 29 days ago stays a gap | `openInterestHist` holds 30 days |
 | B8 | The daily Telegram overview puts switched-off systems with the same reason on one line | One more dataset made it longer than Telegram allows, and what fell off was the warnings at its end |
+| B9 | Hours of bars and premium that the monthly files lack are asked of `fapi`, once per gap, once a day after the history is complete (owner, 29-12-26) | Checked on 29-12-26 on the loaded history: BTC and ETH lack 1 hour, SOL 121, the premium 193 each. `fapi` had every one that was tried. Open interest stays as it is: `fapi` keeps 30 days |
 
 ## Proof
 
