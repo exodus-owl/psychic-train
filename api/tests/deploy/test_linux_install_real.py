@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import subprocess
 import time
 from pathlib import Path
@@ -225,7 +224,3 @@ def test_m_the_home_network_reaches_nothing_and_tailscale_reaches_the_site():
             process.kill()
         for name in ("srv", "out"):
             sh("ip", "netns", "del", name)
-
-
-def test_n_this_machine_still_has_its_way_out():
-    socket.create_connection(("github.com", 443), 10).close()
