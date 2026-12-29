@@ -32,6 +32,11 @@ REQUIRED_JOBS: dict[str, list[str]] = {
         "pnpm --filter web exec tsc --noEmit",
         "pnpm build:islands",
     ],
+    "linux-install": [
+        "uv sync --project api --frozen",
+        "MYSITE_REAL_INSTALL=1",
+        "pytest api/tests/deploy/test_linux_install_real.py",
+    ],
     "e2e-build": [
         "astral-sh/setup-uv",
         "uv sync --project api --frozen",

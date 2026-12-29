@@ -304,6 +304,29 @@ def _atomic_write_bytes(data: bytes, path: Path) -> None:
         raise
 
 
+def write_json_new(obj: dict, path: Path) -> bool:
+    """Create a JSON record that is never rewritten: False when it exists already (first write wins). A reader never
+    sees half a file, and two writers at once give one winner. Refused with split roots: the numbers would come from
+    the checkout and the record would stand among the real ones for good."""
+    if split_roots():
+        raise RuntimeError(SPLIT_ROOT_ERROR)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=".part")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(obj, fh, sort_keys=True)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, 0o644)
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            return False
+        return True
+    finally:
+        os.unlink(tmp)
+
+
 def _atomic_write_json(obj: dict, path: Path) -> None:
     """Compact JSON through `_atomic_write_bytes`."""
     _atomic_write_bytes(json.dumps(obj, separators=(",", ":")).encode("utf-8"), path)
