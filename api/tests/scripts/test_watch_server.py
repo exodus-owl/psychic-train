@@ -113,7 +113,7 @@ def test_a_heartbeat_that_cannot_be_read_is_told_at_the_third_look_and_restarts_
         raise sqlite3.OperationalError("unable to open database file")
 
     with monkeypatch.context() as m:
-        m.setattr(probe_api_health, "_read_heartbeat", closed)
+        m.setattr(probe_api_health, "read_heartbeat", closed)
         assert [(server.look(), len(server.mail)) for _ in range(4)] == [(0, 0), (0, 0), (0, 1), (0, 1)]
         assert "heartbeat_unreadable" in server.mail[0] and server.restarted == []
     server.look()

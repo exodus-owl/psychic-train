@@ -214,6 +214,19 @@ def default_store_path() -> Path:
     return cache.data_root() / "state" / "supervisor.sqlite3"
 
 
+def read_heartbeat(db_path: Path, worker_name: str = "freshness-supervisor") -> dict[str, Any] | None:
+    """The last tick, for a user who may only read this database (the watcher of the server). sqlite3.Error when it cannot.
+
+    Never `immutable=1`: that skips the newest rows, which stand in the `-wal` file.
+    """
+    con = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=5.0)
+    try:
+        row = con.execute("SELECT last_tick_utc FROM supervisor_heartbeat WHERE worker_name = ?", (worker_name,)).fetchone()
+    finally:
+        con.close()
+    return None if row is None else {"last_tick_utc": row[0]}
+
+
 @dataclass(frozen=True)
 class BudgetReservation:
     allowed: bool

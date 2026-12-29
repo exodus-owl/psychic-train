@@ -26,7 +26,7 @@ import httpx
 
 from api.data import cache, logging_config
 from api.data.pair_trading.budget import _pid_alive
-from api.data.supervisor_store import SupervisorStore, default_store_path, iso_z, parse_utc
+from api.data.supervisor_store import SupervisorStore, default_store_path, iso_z, parse_utc, read_heartbeat
 from api.data.telegram_notifier import TelegramNotifier
 
 logger = logging.getLogger(__name__)
@@ -45,19 +45,6 @@ API_START_SECONDS = 300.0
 HEARTBEAT_LOOKS = 3  # so many looks in a row at a heartbeat that cannot be read before the owner hears of it
 SAME_CHECK_SECONDS = 60.0  # watch-api.ps1 asks again within a minute after it restarted something: not a new failure
 IN_A_ROW_SECONDS = 600.0  # an older failure is not "in a row" any more: the PC was off or asleep in between
-
-
-def _read_heartbeat(path: Path) -> dict[str, Any] | None:
-    """The heartbeat from a database this user may only read. sqlite3.Error when it cannot be read.
-
-    Never `immutable=1`: that skips the newest rows, which stand in the `-wal` file.
-    """
-    con = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5.0)
-    try:
-        row = con.execute("SELECT last_tick_utc FROM supervisor_heartbeat WHERE worker_name = 'freshness-supervisor'").fetchone()
-    finally:
-        con.close()
-    return None if row is None else {"last_tick_utc": row[0]}
 
 
 def _probe_api(
@@ -270,7 +257,7 @@ def probe_once(
         heartbeat = store.get_heartbeat("freshness-supervisor")
     else:
         try:
-            heartbeat = _read_heartbeat(read_heartbeat_of)
+            heartbeat = read_heartbeat(read_heartbeat_of)
         except sqlite3.Error:                             # so is every stopped API: its `-wal` and `-shm` are gone with it
             heartbeat, unreadable = None, True
     api_reason = _probe_api(
