@@ -2,7 +2,7 @@
 name: plan:server-s3-s5-data
 description: "Home server, pieces S5 and S3: copy all data of the PC to the server without a mistake and as often as wanted, make the encrypted CoinGecko files readable there, and a weekly backup that the PC fetches and that is proven by putting it back."
 date: 29-12-26
-status: waits for the check by agy; building waits for the owner's go
+status: waits for the second check by agy; building waits for the owner's go
 metadata:
   node_type: memory
   type: plan
@@ -32,6 +32,22 @@ One tool makes a **set**: a complete copy of the data folder with a list of ever
 | F7 | `cryptography` 50.0.1 is in `uv.lock` through another package | Direct dependency, same version |
 | F8 | Windows has `ssh`, `scp` and `Get-FileHash`; no `rsync`. The server has Python before anything of ours is installed | The copy runs over `ssh` from the PC with Python on both sides, and sends only what the other side does not have |
 
+| F9 | What grows, measured 21 to 29 December: `archive/lake_hl_perp_bars` 58 MB in 9 days, so about 2.4 GB a year, and more now that BTC, ETH and SOL also come per quarter. All other archives together about 0.4 GB a year. These files never change once written | The backup shares them between the sets, so they count once, not once per week |
+| F10 | The PC's C: disk has 8 GB free, D: 905 GB | The PC keeps the backups on D: |
+| F11 | `runs/*.json` of the supply archive hold the SHA-256 of each member. Written by `pair_trading_archive_supply.py`; searched on main `9bdf33fb`: no code reads that field or compares it with a file | e4's first point is settled: the converted files do not break a reader. The list of old and new hashes stays, for a person who looks later |
+| F12 | `backups/lake/` is made by the daily maintenance of the lake, which is off today. The catalog is SQLite in WAL mode, and that maintenance makes its copy with the same `backup()` | P3 copies the live catalog itself. **Departure from g2,** which takes the copy of `backups/lake/`: that copy may be a day older than the data files beside it, and today it does not exist |
+
+**Everything that works on Windows only (e4), searched on main `9bdf33fb` for `win32`, `os.name`, `msvcrt`, `windll`, `WinDLL`:**
+
+| Where | On Linux |
+|---|---|
+| `cache.py`, `catalog_store.py`, `hl_archive.py`, `pair_trading/budget.py`, `pair_trading/collector_heartbeat.py`, `perp/securefs.py`, `attention/daily_facts.py`, `attention/collector_heartbeat.py`, `attention_collector.py`, `accept_retry.py` | Has its own branch, which CI runs on Linux |
+| `pair_trading/coingecko_store.py` | **None: it refuses. P9 repairs that** |
+| `attention/browser_*.py`, `attention/x_proxy_*.py`, `scripts/collector_doctor.py` | Belong to the paused X and Reddit collector, which does not move |
+| `attention/twscrape_reader.py` | Chooses a package per system; the same collector |
+| `scripts/pair_trading_seed/*` | Test data only; skips the encrypted files off Windows. After P9 it can make them there too |
+| `scripts/pair_trading_headline_sample.py`, `scripts/pair_trading_timeline_step_zero.py` | Run by hand for a measurement; own branch |
+
 ## Design
 
 ### PR 1: the set (`api/scripts/data_set.py`, standard library only)
@@ -39,7 +55,7 @@ One tool makes a **set**: a complete copy of the data folder with a list of ever
 | # | What |
 |---|---|
 | P1 | `make <folder>`: copies the data folder into a new set. Databases with the backup API, then `PRAGMA integrity_check` must say `ok`. A file that changes while it is read is read again, three times at most; then the set fails and names it. Files that never change once written (`lake/data/`, `archive/`, `htf/objects/`) are taken as they are |
-| P2 | **All, minus one short list,** as g2: `cache/attention/_pc_state/` (browser sessions), `lake/tmp/`, `state/research/job_blobs/`, `state/llm/`, `state/operator/`, `state/sync/`, `state/watch/`, `quarantine/`, `logs/`, `research/julia/`, lock files and temporary files. One constant, with the reason per line. A new folder is taken along by itself. An unreadable file that is not on the list fails the set |
+| P2 | **All, minus one short list,** as g2: `cache/attention/_pc_state/` (browser sessions), `lake/tmp/`, `state/research/job_blobs/`, `state/llm/`, `state/operator/`, `state/sync/`, `state/watch/`, `quarantine/`, `logs/`, `research/julia/`, lock files and temporary files. One constant, with the reason per line. A new folder is taken along by itself. An unreadable file that is not on the list fails the set. **Departure from r3 (g2), which leaves out prices that can be fetched again:** the backup takes them too. With shared files (P13) that costs about 0.6 GB once and 0.6 GB per changed week for `cache/pair_trading/bars`; after a year two sets are about 6 GB of the 50 GB, and eight sets on D: about 10 GB. In return a dead disk is one evening of work instead of days of downloads, and coins that an exchange has removed are not lost |
 | P3 | The lake: the catalog is copied first, then the data files it names. A file that the copy of the catalog names and that is not there fails the set |
 | P4 | `manifest.json`: per file its path with `/`, size, SHA-256, and per database the number of rows per table; the version, the commit, start and end, and whether the site was running. Written last. **Without a manifest the folder is not a set** |
 | P5 | `check <set>`: every file, every hash, every database `ok`, nothing extra |
@@ -61,10 +77,10 @@ P11 is the one exception to "install.py never shows a key". Without a copy at th
 
 | # | What |
 |---|---|
-| P12 | `mysite-backup.service` and `.timer`, Sunday 03:30 Brussels, user `mysite-backup` (reads through the groups, writes only `/var/lib/my_site_backup/`), no network, `Nice=10`. It joins the table of `layout.py` and the guard of the units |
+| P12 | `mysite-backup.service` and `.timer`, Sunday 03:30 Brussels, user `mysite-backup` (reads through the groups `mysite` and `mysite-research`, writes only `/var/lib/my_site_backup/`), no network, `Nice=10`. It joins the table of `layout.py` and the guard of the units |
 | P13 | A set per week. What never changes is kept once and shared between the sets as a hard link; the newest two sets stay. Something shared goes only when no kept set names it |
-| P14 | Before it starts: at least 10 GB free, else no backup and a message. After it: `check`, and `state/watch/backup.json` with the time and the size |
-| P15 | `deploy/pc/fetch-backup.ps1`, a task on the PC every day at 12:30: fetches the newest set when there is a new one, checks it, keeps 8, and then writes one small file on the server: "fetched, checked". It uses a login that may only read that folder |
+| P14 | Before it starts: at least 10 GB free, else no backup and a message. After it: `check`, and `/var/lib/my_site_backup/made.json` with the time, the name and the size. Nothing is written in the data folder. `mysite-watch` joins the group `mysite-backup`, and its unit sees that folder read-only |
+| P15 | `deploy/pc/fetch-backup.ps1`, a task on the PC every day at 12:30: fetches the newest set when there is a new one, checks it, keeps 8 on D:, and then says "fetched, checked". It logs in as `mysite-fetch`, a user of its own whose login program is `deploy/linux/backup_door.py` and not a shell. That door knows three words: `list`, `get <set> <file>`, and `fetched <set> <hash of its manifest>`. It reads the sets through the group and can write one thing: `/var/lib/my_site_backup/ack/fetched.json`, in a folder of its own, and only when the hash is that of the real manifest. The sets belong to `mysite-backup` with mode 0640 and 0750, so this user can neither change nor delete them |
 | P16 | The daily Telegram message says how old the last **fetched and checked** set is. Older than 14 days: a warning. A backup that nobody fetched does not count |
 | P17 | `data_set.py drill <set>`: puts it in an empty folder and reads with the site's own code: the chain of the direction history and of the Perp confirmations, one table of the research store, one Bitcoin Context reading, one CoinGecko file, one archive day of Hyperliquid, the count of the job queue. Once before the move, then every three months, on the PC |
 
@@ -89,6 +105,9 @@ P11 is the one exception to "install.py never shows a key". Without a copy at th
 11. The message counts the last fetched set, not the last made one.
 12. Drill on the PC with a real set: time, size and every reader (once, by hand, before the move).
 
+13. **The door, as the real user on Linux (CI job `linux-install`):** `mysite-fetch` cannot change, add or delete anything in a set, gets no shell, no other file (`..`, a link, an absolute path), and cannot write `ack/` with a wrong hash or another name. `mysite-backup` cannot write in the data folder.
+14. `mysite-watch` reads `made.json` and `ack/fetched.json`; without them it says that there is no backup, and does not stop.
+
 ## Out
 
 The move itself (its own checklist, with S7 first), an encrypted USB disk, the cloud (hard stop), the order program's own backup (Step 11), the paused X and Reddit collector.
@@ -112,4 +131,6 @@ PR 1 needs S4 (#416). PR 2 and 3 follow each other. All of it can be built befor
 
 ## Validate Contract
 
-Gate: PENDING (agy)
+Round 1 (agy, 29-12-26, `62e20145`): CHANGES NEEDED, four findings, all right and all worked in: where the status stands (P14); how a login that only reads can still say "fetched" (P15, test 13); the prices in the backup, now a stated departure with numbers (P2, F9); the two checks of e4 and the copy of the catalog (F11, F12, the table).
+
+Gate: PENDING (agy, round 2)
