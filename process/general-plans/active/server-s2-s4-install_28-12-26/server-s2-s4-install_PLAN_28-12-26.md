@@ -2,7 +2,7 @@
 name: plan:server-s2-s4-install
 description: "Home server, pieces S4 and S2: one install command for users, folders, rights and firewall, one read-only check of the whole machine, automatic updates from main, and the watcher that restarts what stopped."
 date: 28-12-26
-status: round 2 of the check by agy; the owner answered the question with yes on 29-12-26
+status: Gate PASS 29-12-26; the owner gave his go for the build the same night
 metadata:
   node_type: memory
   type: plan
@@ -74,4 +74,4 @@ Out: S3 backup, S5 copy of the data and the encryption, S6 alert from outside, S
 
 Round 1 (agy, 29-12-26, `6664bfc7`): CONDITIONAL, four findings, all worked in: the way back of the firewall (P5, test 4); reading the database without write right (P11, test 7); the exception for CI (test 2, risks); the trial file (P4). Also the place of the token (P10).
 
-Gate: PENDING (agy, round 2)
+Gate: PASS (agy, round 2, 29-12-26, on `a6e5981d`)

@@ -9,6 +9,7 @@ name: CI
 #                    with `retries: 0` and cached Chromium
 #   * e2e-isolated — D18_E2E (`daily-data-gap.spec.ts`) and B2_E2E (`collector-status.spec.ts`)
 #                    sequentially against the same production build on API port 8003
+#   * linux-install — runs the installation of the home server for real, as root, and its check
 #
 # Deliberately NOT here:
 #   * A linter / formatter — D-50 / D-51 allow selected checks (Ruff F401/F841 + bug rules,
@@ -104,6 +105,31 @@ jobs:
       - name: build islands
         working-directory: web
         run: pnpm build:islands
+
+  linux-install:
+    # Installs the home server for real (deploy/linux), as root on this throw-away machine: users, folders, units, firewall,
+    # and the check of the whole machine. `tailscale` is a stand-in; nothing is fetched and no key exists here.
+    name: server — install and check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v3
+
+      - name: Install api/ dependencies
+        run: uv sync --project api --frozen
+
+      - name: The checkout where the server has it, and a stand-in for Tailscale
+        run: |
+          sudo apt-get install -y -q nftables chrony polkitd
+          sudo cp -r "$GITHUB_WORKSPACE" /opt/my_site
+          sudo install -m 755 deploy/linux/tests/tailscale-stand-in /usr/local/bin/tailscale
+
+      - name: Install and check
+        run: >
+          sudo env MYSITE_REAL_INSTALL=1 PYTHONDONTWRITEBYTECODE=1 PATH="$PATH"
+          "$GITHUB_WORKSPACE/api/.venv/bin/python" -m pytest api/tests/deploy/test_linux_install_real.py -v -n 0 -p no:cacheprovider
 
   e2e-build:
     name: e2e — build web & seed fixture

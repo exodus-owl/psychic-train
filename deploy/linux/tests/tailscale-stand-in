@@ -1,0 +1,8 @@
+#!/bin/sh
+# For the CI job linux-install only: answers like Tailscale on a server that is logged in and passes nothing on.
+case "$*" in
+"ip -4") echo 100.101.102.103 ;;
+"serve status --json") if [ -e /tmp/tailscale-serves ]; then echo '{"TCP": {"443": {"HTTPS": true}}}'; else echo '{}'; fi ;;
+"debug prefs") echo '{"AdvertiseRoutes": null, "ExitNodeID": "", "ExitNodeIP": ""}' ;;
+*) echo "unknown: $*" >&2; exit 1 ;;
+esac
