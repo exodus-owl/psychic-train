@@ -28,6 +28,8 @@ Weights versions (T130): new records carry `weights_version`, the version scorin
 `config` is the WHOLE config of the run, so its top-level `source_weights` is the current version even on a day an
 older version scored; new records (T150) also store `weights`, the version actually used, to say so explicitly.
 
+`written_at` (28-12-26) is the UTC moment of writing; records from before read back as None.
+
 LIMITATION: the snapshot is taken at the end of the `refresh` job, so it cannot include sources fed later the same
 day by `refresh-extra` (Binance, Hyperliquid, Trends, Reddit), nor the category snapshot refreshed after the
 default run (the previous day's categories are used). Those sources are therefore missing or one day lagged in
@@ -38,10 +40,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import tempfile
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from api.analytics.attention import discovery, narratives
@@ -59,7 +59,7 @@ def shadow_config_path(profile: str) -> Path:
 
 
 def snapshot_dir() -> Path:
-    return cache.CACHE_ROOT / "attention" / "signals"
+    return cache.cache_root() / "attention" / "signals"
 
 
 def shadow_dir(profile: str) -> Path:
@@ -112,7 +112,8 @@ def _record(res, day: date, window: int, cfg: dict, h: str, nsha: str, profile: 
             row["category_ids"].append(cat.id)
     for row in coins.values():
         row["category_ids"].sort()
-    rec = {"date": day.isoformat(), "window": window, "categories_as_of": res.categories_as_of,
+    rec = {"date": day.isoformat(), "window": window, "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
+           "categories_as_of": res.categories_as_of,
            "config_hash": h, "config": cfg, "membership_definition": narratives.DEFINITION, "narratives_sha": nsha,
            "weights_version": used["weights_version"], "weights": used,
            "sources_newest": sources_newest,
@@ -122,22 +123,6 @@ def _record(res, day: date, window: int, cfg: dict, h: str, nsha: str, profile: 
     if profile is not None:
         rec["profile"] = profile
     return rec
-
-
-def _write_new(path: Path, rec: dict) -> bool:
-    """Atomic create-if-absent: False when the record already exists (first write wins)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=".part")
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(rec, f, sort_keys=True)
-        try:
-            os.link(tmp, path)
-        except FileExistsError:
-            return False
-        return True
-    finally:
-        os.unlink(tmp)
 
 
 def _stored_hash(path: Path) -> str | None:
@@ -178,7 +163,7 @@ def take_snapshot(today: date, *, profile: str | None = None, config_path: Path 
         if res.status != "ok":
             out.append({**base, "status": "no-data", "reason": res.reason})
             continue
-        written = _write_new(path, _record(res, day, window, cfg, h, nsha, profile=profile))
+        written = cache.write_json_new(_record(res, day, window, cfg, h, nsha, profile=profile), path)
         out.append({**base, "status": "written" if written else "exists", "stored_hash": h})
     return out
 
@@ -200,15 +185,15 @@ def take_shadow_snapshots(
 def _with_narrative_ids(rec: dict, id_map: dict[str, dict]) -> list[dict]:
     """Rows of one record plus `narrative_ids` and `retired_ids` (in memory only; the file is never rewritten)."""
     old = rec.get("membership_definition") is None
-    wv = rec.get("weights_version", 1)
+    whole = {"weights_version": rec.get("weights_version", 1), "written_at": rec.get("written_at")}
     out = []
     for r in rec["rows"]:
         ids = r.get("category_ids", [])
         if not old:
-            out.append({**r, "narrative_ids": list(ids), "retired_ids": [], "weights_version": wv})
+            out.append({**r, **whole, "narrative_ids": list(ids), "retired_ids": []})
             continue
         mapped = {c: (id_map.get(c) or {}).get("narrative") for c in ids}
-        out.append({**r, "weights_version": wv, "narrative_ids": sorted({n for n in mapped.values() if n}),
+        out.append({**r, **whole, "narrative_ids": sorted({n for n in mapped.values() if n}),
                     "retired_ids": sorted(c for c, n in mapped.items() if not n)})
     return out
 
