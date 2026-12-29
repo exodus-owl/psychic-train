@@ -2,7 +2,7 @@
 name: plan:step-v-v1-compass
 description: "Step V phase V-1: the calculated direction model (the compass): one accept rule, the seven states, a starting model of price only, the 4-hour job with its own store and switch, the fast lane, listed sources, and the replay with its page."
 date: 28-12-26
-status: round 2 of the check by agy; the owner answered both questions with yes on 29-12-26
+status: Gate PASS 29-12-26; the owner gave his go for the build the same night
 metadata:
   node_type: memory
   type: plan
@@ -125,4 +125,4 @@ The new dial and editor (V-2), screener (V-3), campaigns (V-4), use by the order
 
 Round 1 (agy, 29-12-26, `e4751ff9`): CONDITIONAL, three findings, all worked in: the replay reads the research store (F4, P10, difference 5, test 1); the 200-day source is in PR 1 (P3, test 8); the D-51 data and the guard (P11, P12).
 
-Gate: PENDING (agy, round 2)
+Gate: PASS (agy, round 2, 29-12-26, on `babdd753`)

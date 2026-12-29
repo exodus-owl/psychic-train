@@ -1,0 +1,89 @@
+{
+  "config": {
+    "name": "Starting model, price only",
+    "inputs": [
+      {
+        "id": "start-cycle",
+        "source_id": "btc.1m.sma12",
+        "lane": "cycle",
+        "contribute": true,
+        "weight": 1.0,
+        "suggestion": {
+          "lower": -5.0,
+          "upper": 5.0,
+          "higher_is_positive": true
+        }
+      },
+      {
+        "id": "start-htf",
+        "source_id": "btc.200d.distance",
+        "lane": "htf",
+        "contribute": true,
+        "weight": 1.0,
+        "suggestion": {
+          "lower": -2.0,
+          "upper": 2.0,
+          "higher_is_positive": true
+        }
+      },
+      {
+        "id": "start-mtf",
+        "source_id": "btc.1w.sma12",
+        "lane": "mtf",
+        "contribute": true,
+        "weight": 1.0,
+        "suggestion": {
+          "lower": -3.0,
+          "upper": 3.0,
+          "higher_is_positive": true
+        }
+      },
+      {
+        "id": "start-ltf",
+        "source_id": "btc.1d.sma12",
+        "lane": "ltf",
+        "contribute": true,
+        "weight": 1.0,
+        "suggestion": {
+          "lower": -1.5,
+          "upper": 1.5,
+          "higher_is_positive": true
+        }
+      }
+    ],
+    "boundaries": {
+      "cycle": 1.0,
+      "htf": 1.0,
+      "mtf": 1.0,
+      "ltf": 1.0
+    },
+    "cycle_influence": {
+      "htf": 0.0,
+      "mtf": 0.0,
+      "ltf": 0.0
+    }
+  },
+  "fast": {
+    "inputs": [
+      {
+        "id": "start-fast",
+        "source_id": "fast.move_24h_vol",
+        "contribute": true,
+        "weight": 1.0,
+        "suggestion": {
+          "lower": -0.5,
+          "upper": 0.5,
+          "higher_is_positive": true
+        }
+      }
+    ],
+    "boundary": 1.0
+  },
+  "reasons": {
+    "start-cycle": "The slowest season: BTC's month close more than 5% above or below its 12-month average.",
+    "start-htf": "The season: BTC's day close more than 2% above or below its 200-day average. The margin halves the false turns, from 7.4 to 3.7 a year.",
+    "start-mtf": "The weeks: BTC's week close more than 3% above or below its 12-week average.",
+    "start-ltf": "The days: BTC's day close more than 1.5% above or below its 12-day average.",
+    "start-fast": "The hours: BTC's move of 24 hours, more than half of what is normal for BTC."
+  }
+}

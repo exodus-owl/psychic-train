@@ -18,6 +18,10 @@ PERIODS = {
     '1q': ('Q-DEC', 'Calendar quarter UTC', ['cycle', 'htf'], 110),
     '1y': ('Y-DEC', 'Calendar year UTC', ['cycle', 'htf'], 380),
 }
+SEASON_DAYS = 200
+# Sources added after the first 26 (Step V). They come last in the catalogue, and one that is not used says nothing about
+# the health of the page.
+LISTED = frozenset({'btc.200d.distance'})
 
 
 def utc_today():
@@ -71,14 +75,14 @@ def closed_bars(daily, period, today):
     return bars.reset_index()[['close', 'period', 'date', 'origin']]
 
 
-def _observation(identifier, label, period, unit, transform, value, date, source, today, reason=None, evidence=None, required_period_end=None):
+def _observation(identifier, label, period, unit, transform, value, date, source, today, reason=None, evidence=None, required_period_end=None, lanes=None):
     age = (today.date() - pd.Timestamp(date).date()).days if date else None
     status = 'unavailable' if value is None else 'stale' if age > PERIODS[period][3] else 'ok'
     if value is not None and required_period_end is not None and date != required_period_end:
         status = 'unavailable'
         reason = 'Latest completed calendar period is incomplete or absent; the dated prior observation is display-only'
     result = dict(id=identifier, label=label, period=period, period_label=PERIODS[period][1],
-                  lanes=PERIODS[period][2], unit=unit, transform=transform, value=value,
+                  lanes=lanes or PERIODS[period][2], unit=unit, transform=transform, value=value,
                   data_day=date, source=source, source_version='closed-cache-v1', status=status,
                   staleness_limit_days=PERIODS[period][3],
                   reason=reason if status == 'unavailable' else 'Source observation is stale' if status == 'stale' else None)
@@ -159,4 +163,14 @@ def build_catalogue(today=None):
                                    f'LiqTide archived metrics.{key} history · upstream observation dates', today,
                                    archive_error or 'No archived source observation in the last closed period'))
     result.append(direction_observation(cut=cut))
+    days = closed_bars(frames['BTC'], '1d', today).iloc[-SEASON_DAYS:]
+    n = len(days)
+    result.append(_observation(
+        'btc.200d.distance', 'BTC distance from its 200-day average', '1d', '%',
+        '100 × (last closed day / simple mean of the last 200 closed days − 1)',
+        float((days['close'].iloc[-1] / days['close'].mean() - 1) * 100) if n == SEASON_DAYS else None,
+        days['date'].iloc[-1] if n else None,
+        f"Cached BTC OHLCV · {days['origin'].iloc[-1]}" if n else 'Cached BTC OHLCV', today,
+        errors.get('BTC', 'Fewer than 200 consecutive closed days'), days[['close', 'date', 'origin']].to_dict('records'),
+        (today - pd.Timedelta(days=1)).date().isoformat(), lanes=['cycle', 'htf']))
     return result

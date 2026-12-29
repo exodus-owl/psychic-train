@@ -12,6 +12,8 @@ export interface DirectionConfig {
   boundaries: Record<DirectionLane, number>;
   cycle_influence: Record<"htf" | "mtf" | "ltf", number>;
 }
+/** A draft for the editor; nothing is saved until the owner saves it. */
+export interface DirectionStartModel { config: DirectionConfig; reasons: Record<string, string> }
 export interface DirectionSource {
   id: string; label: string; period: string; period_label: string; lanes: DirectionLane[];
   unit: string; transform: string; value: number | null; data_day: string | null;
