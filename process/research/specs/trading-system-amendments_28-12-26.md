@@ -88,22 +88,24 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 
 ### 3.3 The road of a new strategy
 
-The list of strategies is open. A new one uses the same layers 1 and 3 and the same limits; it never adds room for risk.
+**The strategy finder is there already, and it stays: Steps 7, 8 and 8A (D-41, D-46, approved 18-12-26).** A research agent on the server looks for ideas on its own schedule, twice a day, for at most 5 dollars a month. It proposes a rule, our own code tests it, it learns from the outcome, and goes on. Nobody has to press a button. This section only connects what it finds to the trading system, and gives ideas from elsewhere the same road.
 
-| Station | What happens | Who decides |
-|---|---|---|
-| 1. Idea | One page: why it should earn, who pays for it, which data, and **what would prove it wrong**. Ideas come from the owner, from research, from the record of layer 3, and from the search by AI (Steps 8 and 8A) | The owner picks |
-| 2. Locked | Rules and settings are fixed before anybody sees a result. Every try goes into the ledger of Step 6 | - |
-| 3. Past data | The open part of the history first, then the closed part. Real costs, funding, removed coins, late fills | The grade |
-| 4. Sealed data | Once, on data nobody has touched | The grade |
-| 5. Pretend trading | At least 42 days, beside the others, on live prices | The report |
-| 6. Small real money | In `ask`, with a signed share and loss budget | The owner signs |
-| 7. By itself | `auto` | The owner signs |
+| Station | For an idea of the agent | For an idea of the owner, of research, or from the record of layer 3 | Who decides |
+|---|---|---|---|
+| 1. Idea | The agent picks the family, writes the rule, the reason, who pays for it, and what would prove it wrong | One page with the same four things | The agent for its own; the owner for the rest |
+| 2. Past, open part (Zone 1) | Tested at once and by itself, about 13 a week. It sees these results and builds on them | The same test, the same ledger | Our code |
+| 3. Past, closed part (Zone 2) | A second AI checks for errors; at most 2 a week are nominated. The agent never sees this result | The same | The owner starts it, in rounds of four; at most 12 per half year for all sources together |
+| 4. Sealed part (Zone 3) | Once | Once | The owner, from the dossier |
+| 5. Pretend trading | At least 42 days beside the others, on live prices. **Here the rule becomes a strategy:** with exits, stops, room and coins, in `api/analytics/strategies/` | The same | The owner starts it, the report judges |
+| 6. Small real money | In `ask`, with a signed share and loss budget; at most one new strategy per quarter | The same | The owner signs |
+| 7. By itself | `auto` | The same | The owner signs |
 
-- **AI looks for ideas and tries to refute them.** It writes short formulas that our own code tests, and a second, separate AI looks for errors in the evidence: later data that leaked in, costs left out, an old idea in new words. Neither gives an opinion on whether a strategy or a trade will earn: measured, that is close to guessing. No AI ever takes part in a replay of the past, because it knows how the past ended.
-- **Counting stays strict,** because a search always finds something: 10 worthless ideas over four years give a lucky best of 0.79. The limits of Step 8A hold for all sources together: at most 12 candidates per half year on the closed data, a monthly test with data that holds nothing, and at most one new strategy per quarter to station 6.
+- The list of strategies is open. A new one uses the same layers 1 and 3 and the same limits; it never adds room for risk.
+- **The rules and settings that go to station 3 are locked before anybody sees a result of stations 3 and 4.** What station 5 adds (exits, size, coins) is tested as one whole on Zone 1 before it is locked, and counts as an attempt.
+- The two AIs look for ideas and for errors in the evidence: later data that leaked in, costs left out, an old idea in new words. Their yes is a filter and never evidence (8A, section e). Asking an AI whether something will earn is close to guessing. No AI takes part in a replay of the past by deciding trades, because it knows how the past ended.
+- **Counting stays strict,** because a search always finds something: 10 worthless ideas over four years give a lucky best of 0.79. The limits of 8A stay as they are, with its monthly test on data that holds nothing.
 - Expect that most ideas fall away. They stay visible with the reason.
-- **Leaving:** a strategy that is stopped goes back to station 5 and is followed without money. The owner removes it for good.
+- **Leaving:** a strategy that is stopped goes back to station 5 and is followed without money. The owner removes it for good. What it did with real money never goes back to the agent (8A, section h): the owner may write the lesson in the playbook of the next plan.
 
 ## 4. Changes per spec
 
@@ -217,12 +219,19 @@ The list of strategies is open. A new one uses the same layers 1 and 3 and the s
 - **No key of an exchange on the site's machine user (D-47 stays).** Hyperliquid is read by its public address, as today, spot and perpetuals.
 - 12C also carries the books per strategy, the spot pocket and both results. Sizes still travel only on that signed road.
 
-### Steps 7, 8 and 8A (search for new strategies)
+### Steps 7, 8 and 8A (the strategy finder)
 
-- They stay as they are: the AI proposes formulas, our own code tests them, the owner decides. The research of 29-12-26 calls this the one role of AI with a measured value.
-- **New exits for a candidate.** Besides a formula on one coin it may become (a) a component of layer 3, (b) an entry or exit rule for a strategy. In both cases it goes on at station 1 of section 3.3 with a page of its own, and is never put into a running strategy.
-- A candidate has to add something to the strategies that run already: a correlation of its daily result with each of them below 0.65, the limit Step 8A already uses between ideas.
-- What the AI gets to see never holds a text from outside (news, posts, descriptions of tools or "skills"), only names from our own closed lists. No tool servers of others.
+Everything in them stays: the schedule, the separation between the part that searches and the part that judges, the caps, the monthly test, the owner at Zones 2 and 3. The research of 29-12-26 calls this the one role of AI with a measured value, and names this design as the right one. D-55 changes four things around it:
+
+| Now | Becomes |
+|---|---|
+| `executable_under_d42`: BTC and ETH, long only (8A, sections d and k) | **What D-55 may trade:** long and short, in perpetuals that pass step A of layer 3, and spot BTC and ETH, long only. The flag is worked out from the signed rule set and not written in the code of the agent |
+| The road ends at `approved_for_paper` | It goes on at station 5 of section 3.3 |
+| `xs_momentum_crypto` is no family of the agent | Stays so: that is `strong_weak`, with its own campaign |
+| A nominated rule may not resemble other rules of the plan (0.65) | Also not a strategy that runs already. Our code works that out at station 3 and shows it to the owner in the dossier; **the agent does not get to see it** |
+
+- A rule of the agent may also become a component of layer 3 or an entry or exit rule. It then takes the road of section 3.1 or 3.3 from the beginning, and is never put into a running strategy.
+- Known limit: its language has nine operations on daily data. It finds rules of days to weeks, and cannot by itself find a strategy on hours, on order books or with many coins at once. Widening that is a change of Step 7, after its first half year.
 
 ### Not changed
 
