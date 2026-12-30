@@ -456,7 +456,7 @@ function Restart-PairCollector {
                 Write-MySiteLog "${TaskName}: PID $($old.ProcessId -join ', ') did not stop; not starting a second one."
                 return $false
             }
-            foreach ($p in $old) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+            foreach ($p in $old) { Stop-Process -Id $p.ProcessId -ErrorAction SilentlyContinue }
             Start-Sleep -Milliseconds 500
         }
         if (-not (Start-MySiteTaskSafe -TaskName $TaskName)) { return $false }

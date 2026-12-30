@@ -337,7 +337,7 @@ def test_sync_main_restarts_a_running_pair_collector_after_api_changes():
 def test_the_old_pair_collector_is_gone_before_a_new_one_starts():
     """30-12-26: the task stopped, the collector did not; the new one gave up on the lock and the log said "restarted"."""
     body = _function_body(DEPLOY / "_common.ps1", "Restart-PairCollector")
-    stop, kill = body.index("Stop-ScheduledTask"), body.index("Stop-Process -Id $p.ProcessId -Force")
+    stop, kill = body.index("Stop-ScheduledTask"), body.index("Stop-Process -Id $p.ProcessId")
     start, settle = body.index("Start-MySiteTaskSafe"), body.index("Start-Sleep -Seconds $SettleSeconds")
     assert stop < kill < start < settle < body.rindex("Get-PairCollectorProcess") < body.index("$new.Count -gt 0 -and $state -eq 'Running'")
     assert "did not stop" in body[kill - 400:start]
