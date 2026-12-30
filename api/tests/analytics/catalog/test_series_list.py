@@ -8,13 +8,14 @@ import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.analytics import htf_evidence
-from api.analytics.catalog import registry, sources
+from api.analytics.catalog import reads, registry, sources
 from api.data import cache, catalog_store, ccxt_adapter, chain_growth_config, htf_store
 from api.data.dataset_registry import REGISTRY
 from api.data.pair_trading import bar_store
@@ -161,6 +162,39 @@ def test_a_dollar_price_begins_where_its_exchange_rate_begins(ask, world):
     registry.reset()
     got = by_id(ask(limit=500))
     assert day + "close" not in got and day + "volume" in got
+
+
+COINS = {"USDT": ("quiet-fixture", "binance-spot", "QTXUSDT"), "USDC": ("usdc-coin-fixture", "bybit-spot", "UCXUSDC"),
+         "USD": ("usd-coin-fixture", "binance-spot", "DLXUSD")}
+
+
+@pytest.mark.parametrize("quote, days, rate_days, listed", [
+    ("USD", [1, 2, 3], [], (1, 3)), ("USDC", [1, 2, 3, 4], [2, 3], (2, 3)), ("USDT", [1, 2, 3, 4, 5], [2, 4], (2, 4)),
+    ("USDT", [1, 2, 3], [], None), ("USDT", [1], [], None), ("USDT", [1], [1], (1, 1)), ("USDT", [1, 2], [5], None)])
+def test_the_list_and_the_reader_agree_on_dollar_prices(isolated_cache, tmp_path, monkeypatch, quote, days, rate_days, listed):
+    install(tmp_path, monkeypatch)
+
+    def store(coin, source, market, money, which):
+        for d in which:
+            start = datetime(2026, 11, d, tzinfo=timezone.utc)
+            bar_store.write_bars(coin, source, market, "1d", bars(start, 1, "1d", source_id=source, market=market, quote=money),
+                                 now=start + timedelta(days=9))
+
+    coin, source, market = COINS[quote]
+    store(coin, source, market, quote, days)
+    if quote != "USD":
+        store(f"{quote.lower()}-usd", "bitstamp-spot", f"{quote.lower()}usd", "USD", rate_days)
+    found = {f.series_id.rsplit(":", 1)[1]: f for f in sources.pair_trading() if f.series_id.startswith(f"pt_bars:{source}:{coin}:1d:")}
+    at = lambda d: ms(f"2026-11-{d:02d}")                                                      # noqa: E731
+    span = {k: (f.first_ms, f.last_ms) for k, f in found.items()}
+    prices = {} if listed is None else dict.fromkeys(("open", "high", "low", "close"), (at(listed[0]), at(listed[1])))
+    assert span == {"volume": (at(days[0]), at(days[-1]))} | prices
+    ids = [f"pt_bars:{source}:{coin}:1d:{k}" for k in ("close", "volume")]
+    close, volume = reads.from_files(ids, at(1), at(9)).values()
+    assert volume.t_ms.tolist() == [at(d) for d in days]
+    assert close.t_ms.tolist() == ([] if listed is None else [at(d) for d in days if listed[0] <= d <= listed[1]])
+    if quote != "USD":
+        assert [at(d) for d in days if d in rate_days] == close.t_ms[~np.isnan(close.value)].tolist()
 
 
 def test_the_chosen_series_of_a_chain_gets_its_comparison(ask, monkeypatch):

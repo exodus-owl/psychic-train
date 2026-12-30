@@ -26,7 +26,7 @@ def warned(monkeypatch):
     """What the module warned. `pytest.warns` listens through one place that all threads share, so a thread that another
     test left behind can switch it off for a moment."""
     said = []
-    monkeypatch.setattr(pu.warnings, "warn", lambda message, *a, **k: said.append(str(message)))
+    monkeypatch.setattr(pu.warnings, "warn", lambda message, category=UserWarning, *a, **k: said.append((category, message)))
     return said
 
 
@@ -43,11 +43,11 @@ class TestLoadUniverse:
 
     def test_duplicate_warns_and_is_dropped(self, tmp_path, warned):
         assert pu.load_universe(_write(tmp_path, {"coins": ["BTC", "btc", "ETH"]})) == ["BTC", "ETH"]
-        assert [w for w in warned if "duplicate" in w and "BTC" in w]
+        assert [m for c, m in warned if issubclass(c, UserWarning) and "duplicate" in m and "BTC" in m]
 
     def test_stablecoin_warns_but_is_kept(self, tmp_path, warned):
         assert pu.load_universe(_write(tmp_path, {"coins": ["BTC", "USDT"]})) == ["BTC", "USDT"]
-        assert [w for w in warned if "stablecoin" in w and "USDT" in w]
+        assert [m for c, m in warned if issubclass(c, UserWarning) and "stablecoin" in m and "USDT" in m]
 
     @pytest.mark.parametrize(
         "payload",

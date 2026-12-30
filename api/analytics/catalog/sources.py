@@ -288,10 +288,10 @@ def pair_trading() -> list[Found]:
                         rates[key] = bar_store.conversion_span(*key)
                     span = rates[key] and (max(first, rates[key][0]), min(last, rates[key][1]))
                 for field in BAR_FIELDS:
-                    a, b = (first, last) if field == "volume" else span or (last, first)
-                    if a <= b:                                                               # else no bar has a dollar price
+                    ends = (first, last) if field == "volume" else span
+                    if ends and ends[0] <= ends[1]:                                          # else no bar has a dollar price
                         found.append(Found(f"pt_bars:{source}:{coin_id}:{interval}:{field}", "pair_trading_collector",
-                                           a.value // 1_000_000, b.value // 1_000_000))
+                                           ends[0].value // 1_000_000, ends[1].value // 1_000_000))
         if daily and coin.symbol != "BTC":
             found.append(Found(f"co_movement:justowling:{coin_id}:1d:r_btc", "pair_trading_collector", source_kind="page_analytics"))
     return found
