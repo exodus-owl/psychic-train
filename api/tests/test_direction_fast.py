@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from api.analytics import direction, direction_computed as job
-from api.analytics.direction_state.fast import SOURCES, fast_lane, fast_sources
+from api.analytics.direction_state.fast import HISTORY, SOURCES, fast_lane, fast_sources
 from api.analytics.direction_state.start_model import START_MODEL
 from api.data import catalog_store as cs, direction_computed_store as store, direction_fast_bars as bars
 from api.tests.data.test_catalog_store import put
@@ -127,6 +127,19 @@ def test_the_rows_come_out_of_the_store_as_they_were_known(model, monkeypatch): 
     assert set(got) == {'close', 'premium_index'}                                       # the others are not in the store
     assert got['close'][AT - HOUR] == data['close'][AT - HOUR]
     assert bars.read(pd.Timestamp('2026-11-25T13:00:00Z').to_pydatetime(), (AT - 100 * HOUR).to_pydatetime()) == {}
+
+
+def test_funding_counts_at_the_hour_it_is_paid(model, monkeypatch):  # noqa: F811
+    """The store has it at the hour that opens the period (`lake_archive_ingest`). At noon the payment of noon is in it."""
+    data = hours()
+    monkeypatch.setattr(cs, '_now', lambda: AT + pd.Timedelta(minutes=30))
+    paid = data['funding'][data['funding'].index <= AT]
+    fill({'funding': paid.shift(freq='-1h')}, ('funding',))
+    got = bars.read((AT + pd.Timedelta(minutes=40)).to_pydatetime(), (AT - HISTORY).to_pydatetime())
+    assert got['funding'].index[-1] == AT and got['funding'].iloc[-1] == paid.iloc[-1]
+    source = {s['id']: s for s in fast_sources(got, AT.to_pydatetime())}['fast.funding_24h_rel']
+    assert source['status'] == 'ok'
+    assert source['value'] == pytest.approx({s['id']: s for s in fast_sources(data, AT.to_pydatetime())}['fast.funding_24h_rel']['value'])
 
 
 def test_without_a_store_the_slow_lanes_still_answer(model):  # noqa: F811
