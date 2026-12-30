@@ -15,7 +15,7 @@ from api.data.attention.ledger_pacer import LedgerPacer, LedgerRefused
 from api.data.attention.perp_fetch import SourceStopped
 from api.data.pair_trading import sources
 
-USER_AGENT = "my-site-news-feeds/1.0 (+https://github.com/jamiroV-code/psychic-train)"
+USER_AGENT = "my-site-news-feeds/1.0 (+https://github.com/exodus-owl/psychic-train)"
 FEED_MAX_BYTES = 4_000_000
 FORUM_MAX_BYTES = 2_000_000
 HN_MAX_BYTES = 2_000_000

@@ -15,7 +15,7 @@ from api.data.attention.news_fetch import BoundedClient, OversizedBodyError
 from api.data.attention.perp_fetch import SourceStopped
 from api.data.pair_trading import sources
 
-USER_AGENT = "my-site-telegram-preview/1.0 (+https://github.com/jamiroV-code/psychic-train)"
+USER_AGENT = "my-site-telegram-preview/1.0 (+https://github.com/exodus-owl/psychic-train)"
 SOURCE_ID = "telegram-preview"
 LEDGER_KEY = "telegram_preview"
 HALT_SOURCE = "telegram_channels"

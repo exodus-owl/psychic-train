@@ -18,7 +18,7 @@ from api.data.pair_trading import sources
 
 BINANCE_URL = "https://api.binance.com/api/v3/klines"
 BYBIT_URL = "https://api.bybit.com/v5/market/kline"
-USER_AGENT = "my-site-close-archive/1.0 (+https://github.com/jamiroV-code/psychic-train)"
+USER_AGENT = "my-site-close-archive/1.0 (+https://github.com/exodus-owl/psychic-train)"
 
 
 def _make_pacer(key: str, weight: int) -> LedgerPacer | None:
