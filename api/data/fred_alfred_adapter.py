@@ -4,7 +4,7 @@ ALFRED gives each value the days on which it was the current one (`realtime_star
 known from the day after it appeared, 00:00 UTC. The pages keep using the keyless `fred_adapter`; nothing here touches it.
 
 - On a US holiday the markets of some series are open. FRED dates such a value a few days too early: the VIX of Monday 05-09-2022
-  "since" Friday 02-09. It counts as published with FRED's first vintage on or after its own day.
+  "since" Friday 02-09. It counts as published with FRED's first vintage on or after its own day, and waits until there is one.
 - One request a second at most (FRED allows two). A 429 stops the run; the next run goes on where this one stopped.
 - The key stands in the address of every request, so no address and no exception text is ever logged or stored.
 - Terms: approved by the owner 25-12-26 for private research, with the notice at the bottom of every page.
@@ -157,9 +157,9 @@ def full_history(client: Client, sid: str, dates: list[str]) -> pd.DataFrame:
 
 
 def _published(periods: pd.DataFrame, dates: list[str]) -> pd.Series:
-    """The start of each period; for one that starts before its own day, the first vintage that can hold it."""
+    """The start of each period; for one that starts before its own day, the first vintage that can hold it, if there is one."""
     early = periods["start"] < periods["date"]
-    return periods["start"].mask(early, periods.loc[early, "date"].map(lambda d: next(iter(dates[bisect_left(dates, d):]), d)))
+    return periods["start"].mask(early, periods.loc[early, "date"].map(lambda d: next(iter(dates[bisect_left(dates, d):]), None)))
 
 
 def to_rows(sid: str, periods: pd.DataFrame, dates: list[str]) -> tuple[pd.DataFrame, pd.Series]:
@@ -169,7 +169,10 @@ def to_rows(sid: str, periods: pd.DataFrame, dates: list[str]) -> tuple[pd.DataF
     gone = [a is not None and (d, a) not in starts for d, a in zip(periods["date"], after)]
     ended = pd.DataFrame({"date": periods["date"], "start": after, "value": None})[gone]
     df = pd.concat([periods[["date", "start", "value"]].assign(flag="ok"), ended.assign(flag="absent")], ignore_index=True)
+    df = df.sort_values(["date", "start"], kind="stable")
     df["start"] = _published(df, dates)
+    # Two starts of one day can end up on the same vintage: the newest one is what FRED said then.
+    df = df[df["start"].notna()].drop_duplicates(["date", "start"], keep="last").reset_index(drop=True)
     df["value"] = pd.to_numeric(df["value"]).astype("Float64")
     df.loc[df["value"].isna() & df["flag"].eq("ok"), "flag"] = "missing"
     # Published during a US day, so known for certain when the next UTC day begins.

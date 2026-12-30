@@ -253,13 +253,48 @@ def test_a_value_that_fred_dates_before_its_own_day_waits_for_the_next_vintage(w
     assert known("2026-09-10", vix)["2026-09-07"] == 99 and known("2026-09-11", vix)["2026-09-07"] == 98
 
 
-@pytest.mark.parametrize("vintages, first", [(["2026-09-04", "2026-09-07"], "2026-09-07"), (["2026-09-04"], "2026-09-07"),
+def early(world, end=fa.LAST_DAY):
+    """A holiday value of Monday 07-09 that FRED dates to Friday."""
+    world.fred.publish("VIXCLS", "2026-09-04", {"2026-09-03": "16"})
+    world.fred.periods["VIXCLS"].append(("2026-09-07", "2026-09-04", end, "99"))
+
+
+@pytest.mark.parametrize("corrected, says", [("98", {"2026-09-07": 98}), (None, {})])
+@pytest.mark.parametrize("ends", ["2026-09-06", "2026-09-07"])
+def test_an_early_value_that_changed_before_it_could_count(world, corrected, says, ends):
+    early(world, end=ends)
+    if corrected:
+        world.fred.periods["VIXCLS"].append(("2026-09-07", next_day(ends), fa.LAST_DAY, corrected))
+    world.fred.publish("VIXCLS", "2026-09-08", {"2026-09-04": "17"})
+    got = world.run("2026-09-10T12:00Z", series=("VIXCLS",))
+    assert got.status == "current", got
+    vix = "macro:fred:VIXCLS:-:value"
+    first = next_day(ends) if ends == "2026-09-06" and corrected else "2026-09-08"
+    assert known(first, vix) == {"2026-09-03": 16}
+    assert known("2026-09-09", vix) == {"2026-09-03": 16, "2026-09-04": 17} | says
+
+
+@pytest.mark.parametrize("release", ["2026-09-07", "2026-09-09"])
+def test_an_early_value_waits_for_a_real_vintage_and_no_vintage_is_skipped(world, release):
+    vix = "macro:fred:VIXCLS:-:value"
+    early(world)
+    for hour in ("12", "18"):
+        assert world.run(f"2026-09-07T{hour}:00Z", series=("VIXCLS",)).status == "current"
+    assert known("2026-09-20", vix) == {"2026-09-03": 16} and cs.last_vintage(vix) == pd.Timestamp("2026-09-05", tz="UTC")
+    world.fred.publish("VIXCLS", release, {"2026-09-04": "17"})
+    assert world.run("2026-09-10T12:00Z", series=("VIXCLS",)).status == "current"
+    assert known(release, vix) == {"2026-09-03": 16}
+    assert known(next_day(release), vix) == {"2026-09-03": 16, "2026-09-04": 17, "2026-09-07": 99}
+    assert cs.last_vintage(vix) == pd.Timestamp(next_day(release), tz="UTC")
+
+
+@pytest.mark.parametrize("vintages, first", [(["2026-09-04", "2026-09-07"], "2026-09-07"), (["2026-09-04"], None),
                                             (["2026-09-04", "2026-09-09"], "2026-09-09")])
 def test_the_first_day_on_which_an_early_value_counts(vintages, first):
     periods = pd.DataFrame({"date": ["2026-09-03", "2026-09-04", "2026-09-07"], "start": ["2026-09-04"] * 3, "end": [fa.LAST_DAY] * 3,
                             "value": [1.0, 2.0, 3.0]})
     _, when = fa.to_rows("VIXCLS", periods, vintages)
-    assert [f"{d:%Y-%m-%d}" for d in when] == ["2026-09-05", "2026-09-05", next_day(first)]
+    assert [f"{d:%Y-%m-%d}" for d in when] == ["2026-09-05", "2026-09-05"] + ([next_day(first)] if first else [])
 
 
 def test_a_window_that_slides_keeps_every_stored_day(world):
