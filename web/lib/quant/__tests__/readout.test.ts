@@ -106,4 +106,22 @@ describe("stack/readout (S3-G3 anti-lookahead)", () => {
     expect(before.index).toBeNull();
     expect(before.valueText).toBe("No data");
   });
+
+  it("formats sub-1 values with 4 significant digits so funding rates never collapse to 0 (F4)", () => {
+    const t0 = Date.UTC(2026, 11, 28, 0, 0);
+    const fmt = (v: number) =>
+      formatReadoutEntry({
+        timestampsMs: [t0],
+        values: [v],
+        unit: "fraction",
+        nativeStepMs: 3_600_000,
+        cursorMs: t0,
+        referenceMs: t0,
+      }).valueText;
+
+    expect(fmt(0.0000125)).toBe("0.0000125 fraction");
+    expect(fmt(-0.00003)).toBe("-0.00003 fraction");
+    expect(fmt(0)).toBe("0 fraction");
+    expect(fmt(65432.1)).toBe("65,432.1 fraction");
+  });
 });

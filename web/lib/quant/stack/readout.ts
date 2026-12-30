@@ -67,6 +67,14 @@ export interface ReadoutEntry {
   note: string | null;
 }
 
+function formatReadoutNumber(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "No data";
+  if (value !== 0 && Math.abs(value) < 1) {
+    return new Intl.NumberFormat("en-US", { maximumSignificantDigits: 4 }).format(value);
+  }
+  return formatNumber(value, { maxDecimals: 4, fallback: "No data" });
+}
+
 export function formatReadoutEntry(input: ReadoutInput): ReadoutEntry {
   const idx = lastAtOrBefore(input.timestampsMs, input.cursorMs);
   if (idx === null) {
@@ -83,7 +91,7 @@ export function formatReadoutEntry(input: ReadoutInput): ReadoutEntry {
 
   const ts = input.timestampsMs[idx];
   const rawVal = input.values[idx];
-  const formattedNum = formatNumber(rawVal, { maxDecimals: 4, fallback: "No data" });
+  const formattedNum = formatReadoutNumber(rawVal);
   const valueText =
     formattedNum === "No data" || !input.unit ? formattedNum : `${formattedNum} ${input.unit}`;
 

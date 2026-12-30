@@ -63,10 +63,24 @@ export function snapToGridSec(ms: number, stepSec: number): number {
   return GRID_ORIGIN_SEC + idx * stepSec;
 }
 
-/** Build the ordered regular grid slots (in integer UTC seconds) covering [fromMs, toMs]. */
-export function buildGridSlotsSec(fromMs: number, toMs: number, stepSec: number): number[] {
-  const firstIdx = Math.ceil((fromMs / 1000 - GRID_ORIGIN_SEC) / stepSec);
-  const lastIdx = Math.floor((toMs / 1000 - GRID_ORIGIN_SEC) / stepSec);
+/** Build the ordered regular grid slots (in integer UTC seconds) covering [fromMs, toMs] and optional extra snapped bounds. */
+export function buildGridSlotsSec(
+  fromMs: number,
+  toMs: number,
+  stepSec: number,
+  minSnappedSec?: number,
+  maxSnappedSec?: number,
+): number[] {
+  let firstIdx = Math.ceil((fromMs / 1000 - GRID_ORIGIN_SEC) / stepSec);
+  let lastIdx = Math.floor((toMs / 1000 - GRID_ORIGIN_SEC) / stepSec);
+  if (minSnappedSec !== undefined) {
+    const minIdx = Math.round((minSnappedSec - GRID_ORIGIN_SEC) / stepSec);
+    if (minIdx < firstIdx) firstIdx = minIdx;
+  }
+  if (maxSnappedSec !== undefined) {
+    const maxIdx = Math.round((maxSnappedSec - GRID_ORIGIN_SEC) / stepSec);
+    if (maxIdx > lastIdx) lastIdx = maxIdx;
+  }
   if (lastIdx < firstIdx) return [];
   const count = lastIdx - firstIdx + 1;
   const out = new Array<number>(count);

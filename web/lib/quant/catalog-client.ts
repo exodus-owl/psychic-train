@@ -98,7 +98,7 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = {
 const FALLBACK_ERROR_MESSAGE = "The chart data could not be loaded right now.";
 
 export function mapCatalogErrorMessage(code: string | null | undefined): string {
-  if (code && code in ERROR_MESSAGES) {
+  if (code && Object.hasOwn(ERROR_MESSAGES, code)) {
     return ERROR_MESSAGES[code as ErrorCode];
   }
   return FALLBACK_ERROR_MESSAGE;
@@ -292,7 +292,7 @@ export async function fetchCatalogSeries(
 ): Promise<CatalogSeriesList> {
   const qs = new URLSearchParams();
   if (params.ids && params.ids.length > 0) {
-    qs.set("ids", params.ids.slice(0, 48).join(","));
+    qs.set("ids", params.ids.join(","));
   } else {
     if (params.q) qs.set("q", params.q);
     if (params.domain) qs.set("domain", params.domain);

@@ -1,11 +1,16 @@
 /**
  * Transforms `CatalogQueryResponse` into linear-grid plot series for Lightweight Charts v5
- * (Step 3 PR 2, S3-G2, R1, C1, C9).
+ * (Step 3 PR 2, S3-G2, R1, C1, C9; r1 fixes F1-F3).
  */
 
 import type { CatalogQueryResponse, SeriesAnswer } from "@/lib/quant/catalog-client";
 import type { ChartHealth } from "@/lib/types/screener";
-import { buildGridSlotsSec, chooseGridStepSec, snapToGridSec } from "@/lib/quant/stack/grid";
+import {
+  buildGridSlotsSec,
+  chooseGridStepSec,
+  GRID_ORIGIN_SEC,
+  snapToGridSec,
+} from "@/lib/quant/stack/grid";
 
 export const TRANSPARENT_COLOR = "rgba(0,0,0,0)";
 const WEEK_MS = 7 * 86_400_000;
@@ -61,7 +66,7 @@ export interface PreparedPane {
 
 export interface StackPlotData {
   gridStepSec: number;
-  gridTimesSec: number[]; // single invisible grid series (C9)
+  gridTimesSec: number[]; // single invisible grid series (C9) covering range + all snapped points (F3)
   panes: PreparedPane[];
 }
 
@@ -119,6 +124,64 @@ function minDrawnStepMs(response: CatalogQueryResponse, fallbackSpanMs: number):
   return Number.isFinite(minStep) ? minStep : Math.max(1_000, fallbackSpanMs);
 }
 
+interface RawPt {
+  tsMs: number;
+  time: number;
+  value: number;
+  gapBefore: boolean;
+}
+
+/**
+ * When multiple points of a line collide on grid slots (e.g. a short undecimated hourly series
+ * inside a multi-year window where `s_min < g_raw`, F2), group by 2-slot pairs and keep the
+ * lowest and highest value of each pair in ascending time order so spikes are never dropped.
+ */
+function collapseWithMinMaxPairs(raw: RawPt[], gridStepSec: number): RawPt[] {
+  let hasCollision = false;
+  for (let i = 1; i < raw.length; i++) {
+    if (raw[i].time <= raw[i - 1].time) {
+      hasCollision = true;
+      break;
+    }
+  }
+  if (!hasCollision) return raw;
+
+  const pairStepSec = 2 * gridStepSec;
+  const out: RawPt[] = [];
+  let i = 0;
+  while (i < raw.length) {
+    const pairIdx = Math.floor((raw[i].time - GRID_ORIGIN_SEC) / pairStepSec);
+    const pairBaseSec = GRID_ORIGIN_SEC + pairIdx * pairStepSec;
+    let j = i + 1;
+    while (j < raw.length && Math.floor((raw[j].time - GRID_ORIGIN_SEC) / pairStepSec) === pairIdx) {
+      j++;
+    }
+    const count = j - i;
+    if (count === 1) {
+      out.push(raw[i]);
+    } else {
+      let minIdx = i;
+      let maxIdx = i;
+      let gapBefore = false;
+      for (let k = i; k < j; k++) {
+        if (raw[k].gapBefore) gapBefore = true;
+        if (raw[k].value < raw[minIdx].value) minIdx = k;
+        if (raw[k].value > raw[maxIdx].value) maxIdx = k;
+      }
+      if (minIdx === maxIdx) {
+        out.push({ ...raw[minIdx], time: pairBaseSec, gapBefore });
+      } else {
+        const firstIdx = Math.min(minIdx, maxIdx);
+        const secondIdx = Math.max(minIdx, maxIdx);
+        out.push({ ...raw[firstIdx], time: pairBaseSec, gapBefore });
+        out.push({ ...raw[secondIdx], time: pairBaseSec + gridStepSec, gapBefore: false });
+      }
+    }
+    i = j;
+  }
+  return out;
+}
+
 function prepareLineSeries(
   s: SeriesAnswer,
   gridStepSec: number,
@@ -130,28 +193,61 @@ function prepareLineSeries(
   const vals = s.values ?? [];
   const gaps = s.gap_flags;
 
-  // Collect valid points snapped to grid slots; if multiple points land on the same slot (s_min < g_raw), keep last (R1)
-  interface RawPt {
-    time: number;
-    value: number;
-    gapBefore: boolean;
-  }
-  const merged: RawPt[] = [];
+  const isMinMax =
+    s.decimation !== null &&
+    s.decimation.method === "minmax" &&
+    s.decimation.bucket_ms !== null &&
+    s.decimation.bucket_ms > 0;
+  const bucketMs = isMinMax ? s.decimation!.bucket_ms! : 0;
+
+  // Step 1: collect valid points with their target grid slot
+  const valid: RawPt[] = [];
   for (let i = 0; i < ts.length; i++) {
     const v = vals[i];
     if (v === null || v === undefined || !Number.isFinite(v)) continue;
-    const slotSec = snapToGridSec(ts[i], gridStepSec);
-    const gapBefore = Boolean(gaps[i]);
-    const prev = merged[merged.length - 1];
-    if (prev && prev.time === slotSec) {
-      prev.value = v;
-      prev.gapBefore = prev.gapBefore || gapBefore;
-    } else {
-      merged.push({ time: slotSec, value: v, gapBefore });
-    }
+    valid.push({
+      tsMs: ts[i],
+      time: snapToGridSec(ts[i], gridStepSec),
+      value: v,
+      gapBefore: Boolean(gaps[i]),
+    });
   }
 
-  // Apply C1 gap transparency on the last point before each gap, and detect lone points (including endpoints beside gaps)
+  // Step 2 (F1): for server Min-Max decimated series, place each bucket's two points into the
+  // two half-slots of their bucket in ascending time order so highs and lows never collide.
+  let placed: RawPt[];
+  if (isMinMax) {
+    placed = [];
+    let i = 0;
+    while (i < valid.length) {
+      const b = Math.floor(valid[i].tsMs / bucketMs);
+      let j = i + 1;
+      while (j < valid.length && Math.floor(valid[j].tsMs / bucketMs) === b) {
+        j++;
+      }
+      const count = j - i;
+      if (count === 1) {
+        const pt = valid[i];
+        const halfOffset = pt.tsMs - b * bucketMs >= bucketMs / 2 ? 0.5 : 0;
+        placed.push({ ...pt, time: snapToGridSec((b + halfOffset) * bucketMs, gridStepSec) });
+      } else {
+        // Two points (or more if edge): first to bucket start, last to bucket + 0.5
+        const first = valid[i];
+        const second = valid[j - 1];
+        placed.push({ ...first, time: snapToGridSec(b * bucketMs, gridStepSec) });
+        placed.push({ ...second, time: snapToGridSec((b + 0.5) * bucketMs, gridStepSec) });
+      }
+      i = j;
+    }
+  } else {
+    placed = valid;
+  }
+
+  // Step 3 (F2): if any slots still collide (e.g. short undecimated series in a long window),
+  // collapse colliding 2-slot pairs keeping min and max in ascending time order.
+  const merged = collapseWithMinMaxPairs(placed, gridStepSec);
+
+  // Step 4 (C1): apply transparent colour on the last point before each gap and record lone points
   const points: LinePlotPoint[] = new Array(merged.length);
   const lonePoints: LonePoint[] = [];
   for (let i = 0; i < merged.length; i++) {
@@ -246,7 +342,6 @@ export function buildStackPlotData(
 ): StackPlotData {
   const sMinMs = minDrawnStepMs(response, options.toMs - options.fromMs);
   const gridStepSec = chooseGridStepSec(sMinMs, options.fromMs, options.toMs, options.viewportPx);
-  const gridTimesSec = buildGridSlotsSec(options.fromMs, options.toMs, gridStepSec);
   const generatedMs = Date.parse(response.generated_at);
   const referenceMs = response.as_of_ms ?? (Number.isFinite(generatedMs) ? generatedMs : options.toMs);
 
@@ -265,6 +360,21 @@ export function buildStackPlotData(
           ),
     ),
   }));
+
+  // F3: expand grid bounds to cover every snapped point/bar so gridTimesSec[0] is always logical index 0
+  let minSnappedSec: number | undefined;
+  let maxSnappedSec: number | undefined;
+  for (const pane of panes) {
+    for (const s of pane.series) {
+      const items = s.kind === "ohlc" ? s.bars : s.points;
+      if (items.length === 0) continue;
+      const lo = items[0].time;
+      const hi = items[items.length - 1].time;
+      if (minSnappedSec === undefined || lo < minSnappedSec) minSnappedSec = lo;
+      if (maxSnappedSec === undefined || hi > maxSnappedSec) maxSnappedSec = hi;
+    }
+  }
+  const gridTimesSec = buildGridSlotsSec(options.fromMs, options.toMs, gridStepSec, minSnappedSec, maxSnappedSec);
 
   return { gridStepSec, gridTimesSec, panes };
 }

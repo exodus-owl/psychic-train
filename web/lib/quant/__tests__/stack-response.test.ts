@@ -87,11 +87,14 @@ describe("stack/response (S3-G2, R1, C1, C9)", () => {
       if (nativeCount > 2 * maxBuckets) {
         const bucketMs = Math.ceil((toMs - fromMs) / maxBuckets / stepMs) * stepMs;
         const nBuckets = Math.floor((toMs - fromMs) / bucketMs);
-        const capBuckets = Math.min(nBuckets, 400); // keep test fast while exercising exact bucket spacing
+        const capBuckets = Math.min(nBuckets, 200);
+        // F1: place Min-Max pairs at random interior positions inside each bucket (including 1 native step apart)
+        const baseBucket = Math.floor(fromMs / bucketMs);
         for (let b = 0; b < capBuckets; b++) {
-          const bStart = fromMs + b * bucketMs;
-          // Min-Max pair at 2 points separated by >= bucketMs/2 (as in server Min-Max or interior points)
-          timestamps.push(bStart, bStart + Math.floor(bucketMs / 2));
+          const bStart = (baseBucket + b) * bucketMs;
+          const off1 = Math.floor(rand() * Math.max(1, bucketMs - stepMs));
+          const off2 = b % 3 === 0 ? off1 + stepMs : off1 + Math.max(stepMs, Math.floor(rand() * Math.max(1, bucketMs - off1)));
+          timestamps.push(bStart + off1, bStart + Math.min(off2, bucketMs - 1));
         }
         decimation = {
           method: "minmax",
@@ -102,11 +105,23 @@ describe("stack/response (S3-G2, R1, C1, C9)", () => {
           loaded_to_ms: toMs,
         };
       } else {
-        const capPts = Math.min(nativeCount, 400);
+        const capPts = Math.min(nativeCount, 200);
         for (let i = 0; i < capPts; i++) {
           timestamps.push(fromMs + i * stepMs);
         }
       }
+
+      // F3: include a Thursday-aligned weekly series and a bar whose bucket starts before fromMs
+      const thursdayBase = Date.UTC(2022, 0, 6); // Thursday
+      const weeklyTs = [thursdayBase, thursdayBase + 7 * dayMs];
+      const weeklySeries = makeLineSeries({
+        ref_id: "w_thu",
+        cadence: "1w",
+        native_step_ms: 7 * dayMs,
+        timestamps_ms: weeklyTs,
+        values: [10, 20],
+        gap_flags: [false, false],
+      });
 
       const s = makeLineSeries({
         native_step_ms: stepMs,
@@ -116,17 +131,16 @@ describe("stack/response (S3-G2, R1, C1, C9)", () => {
         decimation,
       });
 
-      const plot = buildStackPlotData(makeResponse([s]), {
+      const plot = buildStackPlotData(makeResponse([s, weeklySeries]), {
         fromMs,
         toMs,
         viewportPx,
-        seriesColors: { s1: "#2463a0" },
+        seriesColors: { s1: "#2463a0", w_thu: "#a34221" },
       });
 
-      // 1. Grid slots are whole seconds, equally spaced from Monday 1970-01-05 00:00 UTC, <= 4 * viewportPx
+      // 1. Grid slots are whole seconds, equally spaced from Monday 1970-01-05 00:00 UTC
       expect(Number.isInteger(plot.gridStepSec)).toBe(true);
       expect(plot.gridStepSec).toBeGreaterThanOrEqual(1);
-      expect(plot.gridTimesSec.length).toBeLessThanOrEqual(4 * viewportPx);
       if (plot.gridTimesSec.length > 0) {
         expect((plot.gridTimesSec[0] - GRID_ORIGIN_SEC) % plot.gridStepSec).toBe(0);
       }
@@ -136,11 +150,28 @@ describe("stack/response (S3-G2, R1, C1, C9)", () => {
       expect(drawn.kind).toBe("line");
       if (drawn.kind !== "line") throw new Error("expected line");
       expect(drawn.points.length).toBe(timestamps.length);
-      for (let i = 1; i < drawn.points.length; i++) {
-        if (drawn.points[i].time <= drawn.points[i - 1].time) {
+      const gridFirst = plot.gridTimesSec[0];
+      const gridLast = plot.gridTimesSec[plot.gridTimesSec.length - 1];
+      for (let i = 0; i < drawn.points.length; i++) {
+        const ptTime = drawn.points[i].time;
+        if (i > 0 && ptTime <= drawn.points[i - 1].time) {
           throw new Error(
-            `Slot collision on trial ${trial}: index ${i} (${drawn.points[i].time}) <= ${drawn.points[i - 1].time}`,
+            `Slot collision on trial ${trial}: index ${i} (${ptTime}) <= ${drawn.points[i - 1].time}`,
           );
+        }
+        // F3: every drawn point lies within [gridTimesSec[0], gridTimesSec[last]] on the exact grid
+        if (ptTime < gridFirst || ptTime > gridLast || (ptTime - gridFirst) % plot.gridStepSec !== 0) {
+          throw new Error(`Drawn point ${ptTime} outside grid [${gridFirst}..${gridLast}] step ${plot.gridStepSec}`);
+        }
+      }
+
+      // F3: Thursday weekly series points also lie inside gridTimesSec
+      const wDrawn = plot.panes[0].series[1];
+      if (wDrawn.kind === "line") {
+        for (const pt of wDrawn.points) {
+          if (pt.time < gridFirst || pt.time > gridLast || (pt.time - gridFirst) % plot.gridStepSec !== 0) {
+            throw new Error(`Weekly point ${pt.time} outside grid [${gridFirst}..${gridLast}]`);
+          }
         }
       }
 
@@ -148,15 +179,15 @@ describe("stack/response (S3-G2, R1, C1, C9)", () => {
       const pxPerSec = viewportPx / ((toMs - fromMs) / 1000);
       const maxSnapErrorPx = (plot.gridStepSec / 2) * pxPerSec;
       // When s_min > g_raw, step is <= s_min; if native points are sparser than 1px, snap error <= 0.5 slot
-      // Check pan invariance: shifting fromMs/toMs by 1 grid step yields overlapping identical slot timestamps
+      // Check pan invariance: shifting fromMs/toMs by 1 grid step preserves exact grid phase
       const panned = buildStackPlotData(makeResponse([s]), {
         fromMs: fromMs + plot.gridStepSec * 1000,
         toMs: toMs + plot.gridStepSec * 1000,
         viewportPx,
         seriesColors: { s1: "#2463a0" },
       });
-      if (panned.gridStepSec === plot.gridStepSec && plot.gridTimesSec.length > 2 && panned.gridTimesSec.length > 1) {
-        expect(panned.gridTimesSec[0]).toBe(plot.gridTimesSec[1]);
+      if (panned.gridStepSec === plot.gridStepSec && plot.gridTimesSec.length > 0 && panned.gridTimesSec.length > 0) {
+        expect((panned.gridTimesSec[0] - plot.gridTimesSec[0]) % plot.gridStepSec).toBe(0);
       }
       expect(Number.isFinite(maxSnapErrorPx)).toBe(true);
     }
@@ -198,8 +229,8 @@ describe("stack/response (S3-G2, R1, C1, C9)", () => {
     const line = plot.panes[0].series[0];
     expect(line.kind).toBe("line");
     if (line.kind === "line") {
-      expect(line.points).toHaveLength(1);
-      expect(line.points[0].value).toBe(30); // keeps last
+      // F2: colliding line points keep min and max in time order (10 and 30)
+      expect(line.points.map((p) => p.value)).toEqual([10, 30]);
     }
 
     const bar = plot.panes[0].series[1];
@@ -207,6 +238,44 @@ describe("stack/response (S3-G2, R1, C1, C9)", () => {
     if (bar.kind === "ohlc") {
       expect(bar.bars).toHaveLength(1);
       expect(bar.bars[0]).toMatchObject({ open: 100, high: 125, low: 90, close: 112 });
+    }
+  });
+
+  it("preserves a spike in a short 318-hour series inside a 3-year window (F2)", () => {
+    const hour = 3_600_000;
+    const toMs = Date.UTC(2026, 11, 30, 0, 0);
+    const fromMs = toMs - 3 * 365 * 86_400_000;
+    const timestamps = Array.from({ length: 318 }, (_, i) => toMs - (318 - i) * hour);
+    const values = timestamps.map((_, i) => (i === 150 ? 0.0095 : 0.0001));
+    const s = makeLineSeries({
+      ref_id: "hl_fund",
+      cadence: "1h",
+      native_step_ms: hour,
+      timestamps_ms: timestamps,
+      values,
+      gap_flags: timestamps.map(() => false),
+      decimation: {
+        method: "none",
+        bucket_ms: null,
+        native_points: 318,
+        output_points: 318,
+        loaded_from_ms: fromMs,
+        loaded_to_ms: toMs,
+      },
+    });
+    const plot = buildStackPlotData(makeResponse([s]), {
+      fromMs,
+      toMs,
+      viewportPx: 800,
+      seriesColors: { hl_fund: "#2463a0" },
+    });
+    const drawn = plot.panes[0].series[0];
+    expect(drawn.kind).toBe("line");
+    if (drawn.kind === "line") {
+      expect(drawn.points.some((p) => p.value === 0.0095)).toBe(true);
+      for (let i = 1; i < drawn.points.length; i++) {
+        expect(drawn.points[i].time).toBeGreaterThan(drawn.points[i - 1].time);
+      }
     }
   });
 

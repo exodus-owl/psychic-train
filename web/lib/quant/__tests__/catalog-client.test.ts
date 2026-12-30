@@ -41,6 +41,9 @@ describe("catalog-client (Step 3 PR 2, R7)", () => {
       expect(mapCatalogErrorMessage(code)).toBe(msg);
     }
     expect(mapCatalogErrorMessage("some-unknown-code")).not.toContain("some-unknown-code");
+    // F6: prototype properties like "toString" must not leak functions
+    expect(typeof mapCatalogErrorMessage("toString")).toBe("string");
+    expect(mapCatalogErrorMessage("toString")).toBe(mapCatalogErrorMessage("some-unknown-code"));
   });
 
   it("unwraps FastAPI detail error payloads and never exposes raw codes in userMessage", async () => {
@@ -85,6 +88,11 @@ describe("catalog-client (Step 3 PR 2, R7)", () => {
 
     await fetchCatalogSeries({ ids: ["s1", "s2"] }, { fetchImpl: fetchMock });
     expect(fetchMock.mock.calls[1][0]).toBe("/api/catalog/series?ids=s1%2Cs2");
+
+    // F5: > 48 ids are NOT silently truncated (server enforces too-many-ids)
+    const fifty = Array.from({ length: 50 }, (_, i) => `s${i}`);
+    await fetchCatalogSeries({ ids: fifty }, { fetchImpl: fetchMock });
+    expect(fetchMock.mock.calls[2][0]).toContain("s49");
   });
 
   it("ignores superseded out-of-order responses and swallows AbortError cleanly", async () => {
