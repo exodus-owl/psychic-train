@@ -326,9 +326,18 @@ def test_sync_main_restarts_a_running_pair_collector_after_api_changes():
     assert text.index("if ($apiDepsChanged) {") < step, "after the api deps step"
     body = text[step:text.index("if ($webChanged -and $webDepsChanged) {")]
     assert "if ($apiDepsChanged -and $failed)" in body, "no restart onto missing dependencies"
-    assert "$pairTask.State -ne 'Running'" in body, "a stopped collector stays stopped"
-    assert body.index("Start-MySiteTaskSafe -TaskName $PairCollectorTask") < body.index(
+    assert "$pairTask.State -ne 'Running' -and @(Get-PairCollectorProcess).Count -eq 0" in body, "a stopped collector stays stopped, one without its task does not"
+    assert body.index("if (Restart-PairCollector -TaskName $PairCollectorTask)") < body.index(
         "Save-StepHead -Path $PairCollectorAppliedFile -Head $newHead\n                    Send-DeployAlert")
     assert "-Key 'pair_collector_restart_failed'" in body
     assert "'pair_collector_restart_failed'" in (DEPLOY / "_common.ps1").read_text(encoding="utf-8")
     assert "$PairCollectorTask = 'mysite-pair-collector'" in text
+
+
+def test_the_old_pair_collector_is_gone_before_a_new_one_starts():
+    """30-12-26: the task stopped, the collector did not; the new one gave up on the lock and the log said "restarted"."""
+    body = _function_body(DEPLOY / "_common.ps1", "Restart-PairCollector")
+    stop, kill = body.index("Stop-ScheduledTask"), body.index("Stop-Process -Id $p.ProcessId -Force")
+    start, settle = body.index("Start-MySiteTaskSafe"), body.index("Start-Sleep -Seconds $SettleSeconds")
+    assert stop < kill < start < settle < body.rindex("Get-PairCollectorProcess") < body.index("$new.Count -gt 0 -and $state -eq 'Running'")
+    assert "did not stop" in body[kill - 400:start]

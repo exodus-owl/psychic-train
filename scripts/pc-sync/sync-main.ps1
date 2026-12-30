@@ -235,22 +235,17 @@ try {
             if ($null -eq $pairTask) {
                 Write-SyncLog "step: $PairCollectorTask is not registered; nothing to restart"
                 Save-StepHead -Path $PairCollectorAppliedFile -Head $newHead
-            } elseif ($pairTask.State -ne 'Running') {
+            } elseif ($pairTask.State -ne 'Running' -and @(Get-PairCollectorProcess).Count -eq 0) {
                 Write-SyncLog "step: $PairCollectorTask is $($pairTask.State), not running; left as it is (it loads the new code when it starts)"
                 Save-StepHead -Path $PairCollectorAppliedFile -Head $newHead
             } else {
                 Write-SyncLog "step: api code or settings changed; restarting $PairCollectorTask"
-                Stop-ScheduledTask -TaskName $PairCollectorTask -ErrorAction SilentlyContinue
-                Start-Sleep -Seconds 5
-                $pairStarted = Start-MySiteTaskSafe -TaskName $PairCollectorTask
-                Start-Sleep -Seconds 10
-                $pairState = (Get-ScheduledTask -TaskName $PairCollectorTask -ErrorAction SilentlyContinue).State
-                if ($pairStarted -and $pairState -eq 'Running') {
+                if (Restart-PairCollector -TaskName $PairCollectorTask) {
                     Write-SyncLog "step: $PairCollectorTask restarted and running"
                     Save-StepHead -Path $PairCollectorAppliedFile -Head $newHead
                     Send-DeployAlert -Config $config -Key 'pair_collector_restart_failed' -Resolve
                 } else {
-                    Write-SyncLog "failed: $PairCollectorTask is $pairState after the restart; retried next run"
+                    Write-SyncLog "failed: $PairCollectorTask was not restarted; retried next run"
                     Send-DeployAlert -Config $config -Key 'pair_collector_restart_failed' -Reason 'not_running_after_restart'
                     $failed = $true
                 }
