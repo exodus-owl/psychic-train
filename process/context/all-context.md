@@ -149,7 +149,7 @@ No owner decision is open (24-12-26). Do not reopen these silently; the reasons 
 | Narrative data | Weighted free sources, v4 weights live; feature guide and D-22 to D-31 |
 | Storage | Parquet read with DuckDB, SQLite for state; the research lake comes with Step 1 (D-39) |
 | Tests | pytest, vitest, Playwright; tiers RT0 to RT4 in operating-instructions.md |
-| Host | The owner's Windows PC over Tailscale; a Linux laptop later (D-43) |
+| Host | The owner's Windows PC over Tailscale; a Linux machine at home later (D-43) |
 | Packages | pnpm (web), uv (api) |
 
 ## Open Questions

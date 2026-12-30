@@ -39,11 +39,12 @@ Nothing below is allowed in code until the owner says go and the step's own PR r
 | Full, never rewritten history in a research lake | Under the data root; page caches keep lean retention. **In force (D-39):** the store exists and is turned off; no page reads it | D-39 |
 | Backtests, scores and directional labels on past data | `/backtest`, `/research/*`. `/workbench` gets charts and neutral transforms only | D-40, D-44 |
 | AI that proposes hypotheses, never decides | Research only; paid use capped, 5 USD a month | D-41, D-46 |
-| Orders on Hyperliquid | A separate `mysite-exec` process, armed by the owner; never the API, a page or an LLM | D-42 |
-| One Linux laptop as host, with an outside heartbeat | Still Tailscale only | D-43, D-45 |
+| Orders on Hyperliquid | A separate `mysite-exec` process, armed by the owner; never the API, a page or an LLM. **Approved 30-12-26 (D-55):** strategies the owner signed trade by themselves, long and short, in more coins than BTC and ETH, and spot BTC and ETH. The site may pause, close and stop, never start; only `/trade` shows sides, sizes and stops | D-42, D-55 |
+| One Linux machine at home as host, with an outside heartbeat | Still Tailscale only | D-43, D-45 |
 | The owner's own trades and PnL | `/portfolio` | D-47 |
 | Feeds that check and repair themselves; free AI that adds coins | Behind the scenes; the owner merges code and can undo. **In force for R1 (D-48):** every write of provider data is audited first; malformed data is refused and the last good value stays. Second sources, repairs and AI come with R2 to R5 | D-48, D-49 |
-| Calculated direction readings beside confirmed ones | Direction area on `/`, `/research/direction`; real money follows confirmed readings only | D-52 |
+| Calculated direction readings beside confirmed ones | Direction area on `/`, `/research/direction`; real money follows confirmed readings, or calculated ones for a strategy the owner signed (D-55) | D-52, D-55 |
+| Bitcoin's cycles on one page, with the owner's own lines and words | `/btc-war-room`: facts and his notes, no phase from the computer, no score, no colour for buying or selling. Calculated phases stand on `/research/btc-cycles` | D-56 |
 
 ## Invariants (the upgrade keeps all of them)
 
