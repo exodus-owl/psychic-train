@@ -57,6 +57,7 @@ Abbreviations for sources: **RECOVERY** = `process/general-plans/completed/maste
 | D-37 | Live checkout is never worked in | 07-12-26 | active |
 | D-38 | LLM provider for narrative onboarding | 07-12-26 | active |
 | D-39 | Deep bitemporal retention and DuckLake allowlist | 21-12-26 | active (Step 1 PR 1 built the store; everything ships turned off) |
+| D-40 | Backtesting and Quant Mode exception to D-2, confined to research routes | 21-12-26 | active (recorded by Step 3 PR 1) |
 | D-48 | Data reliability layer and 0 USD repair agent | 21-12-26 | active (R1 built; R2 to R5 to come) |
 | D-50 | What may be removed, and how | 22-12-26 | active (amendments take effect with Step C phase C4) |
 | D-51 | Pages that answer first, and checks that run | 23-12-26 | active |
@@ -65,7 +66,7 @@ Abbreviations for sources: **RECOVERY** = `process/general-plans/completed/maste
 
 D-32 and D-33 were each given out twice. Next to D-2, "D-32" means the BTC markers (1) and "D-33" the Perp exception (2); in collector and proxy documents they mean the other one.
 
-**Approved, not in this file yet:** D-40 to D-42, D-44, D-46, D-47, D-49 and D-52 (owner, 14-12-26 to 23-12-26), and D-55 (trading system) and D-56 (BTC war room) (owner, 30-12-26), for the big upgrade. D-57 is only a proposal. D-48 and D-50 were added by Step R phase R1; D-51 by Step Q E-1; D-39 by Step 1 PR 1; D-43 and D-45 by the server's piece S1. Each is appended here, word for word, by the first PR of its step. Their text: `governance-d39-d42-draft.md`; which PR records which: `process/context/planning/big-upgrade-map.md`. Until then nothing in the code may rely on them. **The next free number is D-58.**
+**Approved, not in this file yet:** D-41, D-42, D-44, D-46, D-47, D-49 and D-52 (owner, 14-12-26 to 23-12-26), and D-55 (trading system) and D-56 (BTC war room) (owner, 30-12-26), for the big upgrade. D-57 is only a proposal. D-48 and D-50 were added by Step R phase R1; D-51 by Step Q E-1; D-39 by Step 1 PR 1; D-40 by Step 3 PR 1; D-43 and D-45 by the server's piece S1. Each is appended here, word for word, by the first PR of its step. Their text: `governance-d39-d42-draft.md`; which PR records which: `process/context/planning/big-upgrade-map.md`. Until then nothing in the code may rely on them. **The next free number is D-58.**
 
 ## Entries
 
@@ -482,3 +483,63 @@ D-32 and D-33 were each given out twice. Next to D-2, "D-32" means the BTC marke
 - **Touches:** ops spec (j), a1, a2, d6, d7, e1, g3, i1 to i5; Step 11 a1, a6 and Hard Exit Gate L14; D-42 item 4 wording.
 - **Supersedes:** `process/general-plans/active/external-heartbeat_10-12-26/` (Windows drafts on `main`).
 - **Amendment (owner, 28-12-26):** "laptop" reads "server"; the unit of the power watch comes with the battery backup in Step 11.
+
+### D-40 Backtesting and Quant Mode exception to D-2, confined to research routes
+- **Decision:** (owner, 21-12-26) three research routes, **`/backtest`**, **`/research`** and **`/workbench`**
+  (the cross-domain stacker) (`/backtest` and `/research` confirmed by the Step 6 and Step 8 SPECs; `[RESOLVED 21-12-26 by Step 3 r1 (c): /workbench is the catalog stacker,
+  data and verdict-free transforms only]`), are research workspaces:
+  for them only, the North Star non-goals "A standalone charts/indicators page" and "Signal generation, scoring…" are
+  lifted. **Directional labels (including `bullish`/`bearish`) and strategy backtest results/statistics** are allowed
+  on `/backtest` and `/research` only (not `/workbench`), computed in Python only from **point-in-time lake reads**
+  that pass the causal canary; each result names its lake ingest cutoff, code commit and parameter hash and is
+  labelled hypothetical. The site-wide **Quant Mode** may add **verdict-free descriptive/statistical transforms** on
+  monitoring routes (the same class as `/onchain`'s existing `rolling-180d-z-ema28`, e.g. robust z-score, percentile,
+  rolling beta, cross-correlation, structural-break markers; for research routes the list is Step 2 r3's feature-op
+  registry plus Step 7's C1 ops; `[RESOLVED 21-12-26 by Step 4 r1 (c): the monitoring subset is `MONITORING_OPS` with band-free aliases, Step 2 addendum S34 R8-R9]`),
+  computed in Python and shown as data with units; it never adds a directional label, signal score, ranking or
+  backtest statistic there. **D-2 stays in full force on every monitoring page:** `/`, `/screener`, `/equities`,
+  `/regime`, `/bitcoin-context`, `/narrative`, `/pairs` (+`/pairs/[a]/[b]`), `/onchain`, `/perp`, `/pair-trading`
+  (+`/pair-trading/pair`, `/pair-trading/timeline`) and `/system` `[SYNCED 22-12-26: the list is complete for main 40987387; log G-01 is closed]`, apart from the label areas already approved (D-14, D-32, D-33 `/perp`, D-34
+  `DirectionWorkbench.tsx`/`DirectionDial.tsx`). Nothing from the research routes feeds the D-33 Perp hand-over or the
+  D-34 direction engine except through those flows' existing owner confirmation. (D-52, 23-12-26, amends D-34: a calculated reading may stand beside the confirmed one, and never replaces it.) Quant Mode collapses chrome visually
+  but never unmounts `<FreshnessStrip />` or `<ChartStatus />`. `perp/registry.py`'s ban on unverified probability and
+  leverage claims stays.
+- **Date:** 21-12-26. **Reason:** the owner wants to test ideas against history (roadmap §2) without test output
+  nudging the monitoring pages; confinement is the same mechanism as D-14/D-32/D-33/D-34.
+- **Alternatives:** backtests on monitoring pages (rejected: widens D-2); a hide-toggle (rejected for D-2's reason:
+  hidden logic survives); no backtesting (rejected by the roadmap).
+- **Consequences:** `test_perp_label_scope.py` may gain a route-scoped label allowance for `/backtest` and `/research`
+  (the Step 6 and Step 8 SPECs take none: their pages use positive / negative and long / short wording)
+  files only; `/workbench` and Quant Mode on monitoring routes get **no** label allowance (transforms are numbers, not
+  words). Backtests run in `mysite-research-worker`,
+  never in `mysite-api`. Removing the routes removes the exception (guard-tested like D-33 S5).
+- **Status:** **APPROVED 21-12-26 by the owner** (decisions brief, option A), with two owner syncs: (1) Quant Mode statistics on monitoring pages are band-free and pass the `no_verdict.py` gate (`api/tests/pair_trading/no_verdict.py` `FIELD_WORDS` bans `score`, `rank`, `signal`, ...): use names like `spread_standardized` and `share_below`, never `score`/`rank` substrings, and draw no ±2σ or 10/90 threshold bands; (2) monitoring pages are defined by a **rule**, not a list: every route except `/backtest`, `/research` (including every `/research/*` sub-route, e.g. `/research/momentum` under D-44) and `/workbench`. `/portfolio` (D-47) and every future page are therefore monitoring pages under D-2. Open question 1 below is closed by this rule.
+- **Pair Trading sync (14-12-26):** `/pair-trading/timeline` (on `main` since Phase 07, rebuilt by Timetable v2
+  Slices 1a and 1b) joins the monitoring list above. The Pair Trading UI upgrade ships a **section-scoped Quant
+  Mode** before Steps 3–4 (owner decision QU-6; `pair-trading-ui-upgrade_12-12-26` spec 4.3 and 8.7; build slice
+  PT-UI-1, merged to `main` 14-12-26: PR #295, merge `19546b1`; review fixes PR #296, merge `bee0712`). It is CSS only: the `q` key or a pill sets `data-quant-mode` on `<html>` at
+  ≥ 1024 px, the choice is stored per device and the attribute is removed when the section unmounts. It hides the
+  rail (`AppNav`'s `.app-rail`: visibility hidden, width 0) but keeps `AppNav`, `<FreshnessStrip />`, every `<ChartStatus />` and one CoinGecko attribution mounted, and
+  it adds **no transform**. It comes with a keymap registry (`web/lib/pair-trading/keymap.ts`), a palette and an
+  epoch bus (`web/components/pair-trading/shared/epoch-sync.ts`; its island half joins in PT-UI-2). Steps 3–4 adopt all four: they move the switch into the root layout, keep the `data-quant-mode`
+  attribute and lift the registry site-wide. The verdict-free transforms this decision allows on monitoring routes
+  arrive only with those steps.
+
+| Touched rule | Effect | Must NOT be weakened |
+|---|---|---|
+| D-2 | Labels and backtest statistics on `/backtest`, `/research` only; verdict-free transforms allowed in Quant Mode everywhere. D-52 (23-12-26) adds one exception, for calculated readings in the direction area of `/` only. | All D-2 banned outputs stay deleted on monitoring pages; D-14/D-32/D-33/D-34/D-35 keep their exact scopes. |
+| Non-goal "standalone charts/indicators page" | Lifted for `/backtest`, `/research`, `/workbench`. | Still a non-goal for every monitoring page (Quant Mode transforms overlay existing charts; they add no standalone page). |
+| Non-goal "signal generation, scoring" | Lifted for `/backtest`, `/research` only. | Never on `/workbench` or monitoring pages. |
+| Non-goal "computed 'outperforming' label, rank text or 'rising/hottest' verdict on any chart" | Kept on monitoring pages. | No such label leaks into monitoring routes. |
+| D-32 ("no strategy statistics" on BTC legs) | Kept. | The dormant BTC legs strip (D-35) gains no backtest statistic. |
+| D-33 (no confidence/probability, sizing, leverage, levels in PERP) | Kept. | `/perp` gains no backtest number. |
+
+**Guards:** `test_perp_label_scope.py` (`LABEL_PATTERN`, `PERP_LABEL_ALLOWED`, `DIRECTION_LABEL_ALLOWED`,
+`SOURCE_ROOTS`, route inventory `web/e2e/route-inventory.ts`): at most the `/backtest` and `/research` file scopes, and
+only if a later step needs them (Steps 6 and 8 need none)
+(not `/workbench`, not Quant Mode transform modules);
+scan roots and the planted-label negative tests stay. `PAGE_ROUTER_CONTRACTS` / `find_unregistered_page_routers`:
+research routers registered with a domain and `chart_health` like any page (no `UTILITY_ROUTERS` shortcut).
+`BANNED_COPY_RE`: unchanged (dataset metadata stays verdict-free). `freshness-coverage-guard.test.ts`: no exemption;
+research pages mount `<FreshnessStrip />`, research charts mount `<ChartStatus />`. New at that step: a guard that no
+monitoring-page module imports research/backtest modules; every backtest data reader registered in the causal canary.

@@ -23,6 +23,7 @@ Decided 02-10-26 by the user; why and what was rejected: decisions.md. Read this
 - **Direction area on `/` (D-34):** the owner's confirmed readings, weighted by the owner's own rules. No default model or reading is installed.
 - **BTC legs chart (D-14, D-32):** leg label and BUY/SELL markers. The chart is off `/screener` for now (D-35).
 - **Pages that answer first; checks that run in CI (D-51):** active for every page (Step Q E-1).
+- **Research routes and Quant Mode (D-40):** `/workbench` (charts and verdict-free transforms only), `/backtest`, and `/research/*` (directional labels and backtest statistics on `/backtest` and `/research/*` only); D-2 stays in full force on every monitoring page. Recorded by Step 3 PR 1.
 
 None of them allows confidence, probabilities, edge claims, sizing, leverage or price levels.
 
@@ -37,7 +38,7 @@ Nothing below is allowed in code until the owner says go and the step's own PR r
 | Adds | Only here | Decision |
 |---|---|---|
 | Full, never rewritten history in a research lake | Under the data root; page caches keep lean retention. **In force (D-39):** the store exists and is turned off; no page reads it | D-39 |
-| Backtests, scores and directional labels on past data | `/backtest`, `/research/*`. `/workbench` gets charts and neutral transforms only | D-40, D-44 |
+| Backtests, scores and directional labels on past data | `/backtest`, `/research/*`. `/workbench` gets charts and neutral transforms only. **In force (D-40):** recorded by Step 3 PR 1; routes arrive in their own steps | D-40, D-44 |
 | AI that proposes hypotheses, never decides | Research only; paid use capped, 5 USD a month | D-41, D-46 |
 | Orders on Hyperliquid | A separate `mysite-exec` process, armed by the owner; never the API, a page or an LLM. **Approved 30-12-26 (D-55):** strategies the owner signed trade by themselves, long and short, in more coins than BTC and ETH, and spot BTC and ETH. The site may pause, close and stop, never start; only `/trade` shows sides, sizes and stops | D-42, D-55 |
 | One Linux machine at home as host, with an outside heartbeat | Still Tailscale only | D-43, D-45 |
