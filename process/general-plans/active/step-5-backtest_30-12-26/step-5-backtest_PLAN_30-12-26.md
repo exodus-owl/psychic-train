@@ -2,7 +2,7 @@
 name: plan:step-5-backtest
 description: "Step 5 of the big upgrade with MF-4 and the additions of the trading system: one replay engine that never sees the future, books money in whole micro-dollars, and runs a direction rule, a basket, several strategies on one account and the momentum factor. Seven PRs, no page, no real result before Step 6."
 date: 30-12-26
-status: PLANNED; waits for the plan check of agy, then for ENTER EXECUTE MODE
+status: PLANNED; plan check PASS (30-12-26); waits for ENTER EXECUTE MODE
 metadata:
   node_type: memory
   type: plan
@@ -11,7 +11,7 @@ metadata:
 # Step 5 + MF-4: replay engine - PLAN
 
 **Date**: 30-12-26
-**Status**: PLANNED. The Gate line at the end belongs to the checker.
+**Status**: PLANNED, plan check PASS. The Gate line is the checker's; the builder only copied it.
 **Complexity**: COMPLEX (seven PRs, two new packages, no router, no page)
 
 Specs, all on `claude/quant-step1-specs` (`153b67be`): `step-05-backtest-engine-spec.md` (**S5**), `trading-system-amendments_28-12-26.md` (**TS**), `step-F-finder-btc-war-room-spec.md` 1.3 and 3.2 (**SF**), `momentum-factor_SPEC_14-12-26.md` sections 3 to 5, 8 and 18 (**MF**), `step-V-direction-model-spec.md` (**SV**). Where they differ, TS and SF win over S5 and MF. They hold every formula, limit and gate. This plan does not repeat them; it fixes the order, the open points and the differences with today's code.
@@ -232,6 +232,8 @@ Close with a table: question, answer, source with date, confirmed or UNVERIFIED.
 
 ## Validate Contract (D-53)
 
-Written by the checker, who did not write this plan.
+Written by the checker (Antigravity, 30-12-26), who did not write this plan. Copied by the builder from `step-5-plan-check-r2_30-12-26.md`.
 
-Gate:
+- Round 1 on `c03c128a`: seven findings, two critical (the replay read without a cutoff; the lock on real prices). Round 2 on `78157cb4`: all resolved, one refusal accepted (no handle of Python's `sqlite3`, P15). "No new mistakes or contradictions were introduced by the repairs."
+
+Gate: PASS (`APPROVE 78157cb4`)
