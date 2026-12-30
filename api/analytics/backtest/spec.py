@@ -6,6 +6,7 @@ from collections.abc import Callable
 import datetime as dt
 import hashlib
 import json
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field, TypeAdapter, ValidationError, model_validator
@@ -130,7 +131,12 @@ class Basket(_Backtest):
 BacktestSpec = Annotated[DirectionSingle | Basket, Field(discriminator="kind")]
 _ADAPTER: TypeAdapter[DirectionSingle | Basket] = TypeAdapter(BacktestSpec)
 
-SOURCES = ("fred:", "exchange:hyperliquid:", "coinmetrics:")       # what the store can answer for a moment in the past
+# What the store can answer for a moment in the past: the sources made from daily bars (`direction_sources.price_sources`) and
+# the reviewed FRED ones. By name, because the modules that calculate them need pandas; a test holds the two together.
+SOURCES = frozenset(
+    [f"btc.{period}.{feature}" for period in ("1d", "1w", "1m", "1q", "1y") for feature in ("close", "change", "sma12", "rsi14")]
+    + ["ethbtc.1w.ratio", "btc.200d.distance"]
+    + [entry["id"] for entry in json.loads((Path(__file__).parent.parent / "direction_source_list.json").read_text(encoding="utf-8"))])
 
 
 def parse(text: str | bytes) -> DirectionSingle | Basket:
@@ -158,7 +164,7 @@ def check(spec: DirectionSingle | Basket, max_leverage: Callable[[str, dt.date],
             raise SpecError("leverage-exceeds-tier", f"{name}: at most {most} on {spec.period.start}")
     if spec.direction_config is not None:
         for source in (i for i in spec.direction_config.inputs if i.contribute):
-            if not source.source_id.startswith(SOURCES):
+            if source.source_id not in SOURCES:
                 raise SpecError("unsupported-source", source.source_id)
             if source.suggestion is None:
                 raise SpecError("missing-suggestion-rule", source.source_id)

@@ -5,12 +5,13 @@ import json
 import subprocess
 import sys
 
+import pandas as pd
 import pytest
 
 from api.analytics.backtest import spec as sp
 
-CONFIG = {"name": "m", "inputs": [{"id": "vix", "source_id": "fred:VIXCLS", "lane": "htf", "contribute": True, "weight": 1.0,
-                                   "suggestion": {"lower": 15.0, "upper": 25.0, "higher_is_positive": False}}],
+CONFIG = {"name": "m", "inputs": [{"id": "vix", "source_id": "btc.1m.sma12", "lane": "htf", "contribute": True, "weight": 1.0,
+                                   "suggestion": {"lower": -5.0, "upper": 5.0, "higher_is_positive": True}}],
           "boundaries": {"cycle": 0.3, "htf": 0.3, "mtf": 0.3, "ltf": 0.3}, "cycle_influence": {"htf": 0.0, "mtf": 0.0, "ltf": 0.0}}
 SINGLE = {"kind": "direction_single", "v": 1, "period": {"start": "2026-01-01", "end": "2026-06-30"}, "venue": "hyperliquid",
           "decision_time": "00:05:00", "execution": {"mode": "next_open", "latency_bars": 0},
@@ -56,7 +57,10 @@ def test_the_two_examples_are_good():
     ("sizing.gross_exposure", 2.1, "gross-above-leverage"),
     ("decision_time", "00:00:59", "clock-before-availability"),
     ("decision_time", "00:05:00Z", "clock-before-availability"),
-    ("direction_config.inputs.0.source_id", "yahoo:^GSPC", "unsupported-source"),
+    ("direction_config.inputs.0.source_id", "liqtide.1m.net_liquidity", "unsupported-source"),
+    ("direction_config.inputs.0.source_id", "justowling_htf_bottom_evidence", "unsupported-source"),
+    ("direction_config.inputs.0.source_id", "coinmetrics:btc", "unsupported-source"),
+    ("direction_config.inputs.0.source_id", "btc.1d.sma50", "unsupported-source"),
     ("direction_config.inputs.0.suggestion", None, "validation-error"),
     ("period.end", "2025-12-31", "validation-error"),
     ("execution.twap_bars", 4, "validation-error"),
@@ -66,6 +70,17 @@ def test_the_two_examples_are_good():
 ])
 def test_what_is_refused(path, value, expected):
     assert code(changed(SINGLE, path, value)) == expected
+
+
+def test_the_sources_are_the_ones_of_the_compass():
+    """Its own two lists, and the model the owner saved on 30-12-26 goes through."""
+    from api.analytics import direction_listed, direction_sources
+    from api.analytics.direction_state.start_model import START_MODEL
+
+    made = direction_sources.price_sources(pd.Timestamp("2026-12-30T00:00:00Z"), daily=lambda symbol, today: pd.DataFrame())
+    assert sp.SOURCES == {s["id"] for s in made} | {s.id for s in direction_listed.LIST}
+    assert code({**SINGLE, "direction_config": START_MODEL.config.model_dump(mode="json")}) is None
+    assert code(changed(SINGLE, "direction_config.inputs.0.source_id", direction_listed.LIST[0].id)) is None
 
 
 def test_a_source_that_counts_needs_its_limits():
