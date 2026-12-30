@@ -9,6 +9,15 @@ status: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26). No PLAN, no code. D
 
 # Step 7: AI data firewall and causal expression DSL
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| (b) leaves | One leaf may be added: `line_break_distance` (SF 2.6), as a change of its own |
+| Zones | Unchanged. A rule that comes from an observation of the owner is not proven by Zone 2 or 3, only rejected (SF 4.6) |
+
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26).** No PLAN, no code. Narrative and Pair Trading facts are
 synced to main 40987387 (22-12-26); `[STEP-n SYNC]` tags against that step's merged code;
 `[PLAN VERIFY]` items are checked on `main` during PLAN, all before EXECUTE.

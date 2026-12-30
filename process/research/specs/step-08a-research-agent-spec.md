@@ -9,6 +9,16 @@ status: VALIDATED-DRAFT r1.3.1 (validation 21-12-26 PASS); was DRAFT r1.3 (owner
 
 # Step 8A: autonomous research agent (controller on top of Steps 7 and 8)
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| (d) `executable_under_d42`: BTC and ETH, long only | What D-55 may trade: long and short, in perpetuals that pass step A of layer 3, and spot BTC and ETH, long only. Worked out from the signed rule set (TS 4) |
+| (g) dollar cap | Unchanged: 5 USD a month. If D-57 is approved later, at most 0.50 of it is for reading pictures of the owner, and pictures wait first (SF 4.4) |
+| (h) feedback | Unchanged, and it now also holds for real money: a pause or a loss of a strategy never reaches the agent (SF 6.5) |
+
 **STATUS: VALIDATED-DRAFT r1.3.1 (validation 21-12-26 PASS; D-46 approved 18-12-26).** No PLAN, no code. Tags: `[STEP-n SYNC]` = must match that step's merged code;
 `[PLAN VERIFY]` = a fact PLAN confirms before relying on it; `[OWNER]` = an owner decision this spec needs;
 `[OPS SYNC]` = an addition to `ops-linux-laptop-server-spec.md`.

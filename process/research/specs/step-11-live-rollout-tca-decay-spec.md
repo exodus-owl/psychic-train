@@ -9,6 +9,20 @@ status: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26). No PLAN, no code. D
 
 # Step 11: Linux exec host, micro-live rollout, live TCA and alpha-decay monitors
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| (a2) `EnvironmentFile=` for the key | `LoadCredential=` (TS 4, Step 11) |
+| (b3) fixed capital tranches | `owner_limits`, signed by the owner. The order stays: 42 days of pretend trading, a small signed share, the full share. Leverage at most 1.0 |
+| (b5) hand-over of a rule set | One digest per strategy; a signed start needs a passing 42-day report for exactly that version |
+| (c) cost report | Weekly, in words, in a fixed order of causes (SF 6.4). It proposes; the owner merges |
+| (d) decay alarm | Pauses its own strategy only. The formulas and the limit of one false alarm in ten years stay (SF 6.3 says why). More than twice the tested costs over 20 trades is a pause too |
+| `mysite-exec-tca` | Also replays yesterday's decisions; a difference, or no check for 36 hours, means nothing new (TS 4, "The daily check") |
+| Feed allowlist {BTC, ETH} | The dated list of layer 3 plus every coin with an open position |
+
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26)** — validator r1 and r2 PASS WITH PATCHES; all 11 patches applied (r2, r2.1); D-42 synced into `governance-d39-d42-draft.md` (`claude/quant-step1-specs` 13ee958). `[STEP-n SYNC]` marks an amendment to an earlier validated spec that must land with or before
 Step 11; `[SPIKE]` marks a fact the PLAN must prove on the pinned versions before code; `[PLAN VERIFY]` marks a re-check
 on `main` at PLAN. This step is the first that can place a **mainnet** order; every such path is behind a signed owner

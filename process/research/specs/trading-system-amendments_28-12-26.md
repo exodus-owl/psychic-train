@@ -3,7 +3,7 @@ name: spec:trading-system-amendments
 description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, a selection of coins, spot and perpetuals, automatic after the owner's signature per strategy. Read after those specs; where they differ, this file wins."
 keywords: trading system, strategies, compass, direction model, signed start, spot, shorts, owner sizes, D-55, amendments
 date: 28-12-26
-status: DRAFT r12 (30-12-26). r11 was approved by agy on 30-12-26 (96689d8c); r12 adds the owner's yes to small unproven rules of his own (section 12), one tip of agy and two facts that had changed. Waits for a check of those changes and for the owner's decision about D-55. No plan, no code.
+status: r13, APPROVED by the owner on 30-12-26 with D-55 ("make sure the whole upgrade adopts this new change"). r11 was approved by agy (96689d8c); the changes after it are checked by agy before the first PLAN. No plan, no code.
 ---
 
 # Trading system: amendments to the specs (28-12-26)
@@ -113,7 +113,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 
 | Now | Becomes |
 |---|---|
-| A brake may only lower exposure; real money follows confirmed readings (D-52 points 5 and 6) | Unchanged for the brake of campaign T. For the strategies of section 3 the compass sets room between 0 and the owner's size, and calculated readings may be used with real money, for strategies that the owner signed (D-55) |
+| A brake may only lower exposure; real money follows confirmed readings (D-52 points 5 and 6) | Unchanged for the brake of campaign T. For the strategies of section 3 the compass sets room between 0 and the owner's size, and calculated readings may be used with real money, for strategies that the owner signed (D-55). **No reading, or one older than 8 hours: nothing new and nothing larger; open positions follow their own rules and stops** |
 | Campaign T | **Not changed.** Its eight trials, order and locks stay. It tests whether the compass knows something. The strategies come in campaigns of their own and never look at the outcome per state before the map is locked |
 | Inputs | Price first, for the profiles of V-1 and V-3. Every other input is added one at a time and stays only when the compass does better with it than without it. The locked inputs of campaign T (`ref-1`) do not change. **Every comparison that looks at returns is an attempt** and is written in the ledger of Step 6 before it runs |
 
@@ -133,7 +133,22 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 - One campaign per strategy, one for the three together. Fixed trials per strategy: with the compass; without it (two simple price averages in its place); without shorts; without layer 3 (the most traded coins in its place; not for `spot_season`, which has no shorts either). Each component that is tried in layer 3 is a trial too, also when it is tried on new days. All count as attempts.
 - These trials explain which part helps. They choose nothing: the candidate is the full strategy, named before the first run.
 - **Money is never divided by recent results.** The owner sets the shares. A trial with shares by recent result is not made: in the literature and in every simulation it ends last.
-- The grades and the limits of `strategy-path-change-note-v2_28-12-26.md`, sections 5 and 6, stay. **They replace the hard gate of Step 6 (DSR 0.95 and PBO) for these campaigns;** DSR and PBO are still calculated and shown. An approved rule set needs the grade, not `confidence_gate = clears`. One exception, for a rule of the owner's own (section 12).
+- **The two grades and the limits below replace the hard gate of Step 6 (DSR 0.95 and PBO) for these campaigns;** DSR and PBO are still calculated and shown. An approved rule set needs the grade, not `confidence_gate = clears`. One exception, for a rule of the owner's own (section 12).
+
+**Grades and limits** (agreed on 28-12-26; until r12 they stood only in a note outside the repository)
+
+| | Grade 1: trial | Grade 2: proven |
+|---|---|---|
+| Test | Second half of the history, 10% line over the strategies that are tried together | **Only new days, never the history again.** Two looks, fixed beforehand: after 12 and 24 months, 5% line each, shared by all strategies that reached the trial |
+| Also needed | Made money; last quarter not below zero; does not fall harder than it rises | The same, and live results match the replay |
+| Money | 500 dollars for all together; **stops for good at a loss of 150 dollars** | Up to 2,000 dollars, then more by signature |
+| Fall that closes everything (`D` of Step 9) | 30% (the 150 dollars) | 22% |
+| Loss in one day, checked every hour | No separate limit: the 150 dollars are the limit | 2%: nothing new. 4%: everything closes |
+
+- Smallest change of a position: 15 dollars **and** 10% of the wanted position, in the replay and live alike.
+- **Advice for the sizes that the owner fills in:** swings of about 30% a year in the trial and 15% from grade 2; shorts together at most half of the account; no new long when its funding costs more than 50% a year. The page shows what swings his sizes gave in the test. Larger swings reach the limits sooner: 22% belongs to swings of 15% (one and a half times).
+- The honest chance to reach grade 2 for a strategy with a real edge of 1.0 beyond holding: 26% after 12 months, 46% after 24.
+- These limits replace Step 9's fall of 10% for `size_mode = owner`. No calculation raises them; a signature can.
 
 ### Momentum spec
 
@@ -217,6 +232,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 - The fixed amounts per phase (b3) become `owner_limits`: signed by the owner, not changed by code. **Borrowing stays at most 1.0.** Higher needs a decision of its own by the owner, after the first period with real money. The loss limits stay in force at every size.
 - The allowlist `{BTC, ETH}` of the feed becomes the dated list of layer 3 plus every coin with an open position.
 - Order of real money: the 42 days of pretend trading, then the signed small share, then the full share. The program refuses a signed start without a passing report of the 42 days for exactly that version, or while a technical fault of the last 30 days is open.
+- **The owner's own unproven rules (owner, 30-12-26; section 12):** no grade of Step 6 is asked. The program refuses the signed start unless all of this is there: 42 days of pretend trading; at least 10 events after `human_prior_cutoff`; together positive after 1.5 times the costs; no unexplained difference in the replay; the label `unproven, owner's choice`; its own loss budget inside every common limit; and all such rules together at most 10% of the money for strategies.
 
 ### Step 12 (portfolio)
 
@@ -357,4 +373,4 @@ Tables in sections 8 to 10 describe how earlier drafts came about. Where they sp
 | A5 Brake and restart after a cost pause | **Taken,** and calculated: 3 instead of 19 of 100 cases |
 | A6 Address of the site | **Taken** |
 
-**Decided by the owner on 30-12-26 (Step F, O-10):** a rule from his own drawing, note or picture may trade before it is proven. Such a rule needs no grade in Step 6, but it does need 42 days of pretend trading and at least 10 events after it was written down, together positive after 1.5 times the costs, with no unexplained difference between live and replay. Step 11 accepts its signed start only with the label `unproven, owner's choice`, keeps its result apart from every proven strategy, and gives all of them together at most 10% of the money for strategies.
+**Decided by the owner on 30-12-26 (Step F, O-10):** a rule from his own drawing, note or picture may trade before it is proven. Such a rule needs no grade in Step 6, but it does need 42 days of pretend trading and at least 10 events after its cutoff (`human_prior_cutoff`), together positive after 1.5 times the costs, with no unexplained difference between live and replay, and its own loss budget inside every common limit. Step 11 accepts its signed start only with the label `unproven, owner's choice`, keeps its result apart from every proven strategy, and gives all of them together at most 10% of the money for strategies.

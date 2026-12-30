@@ -1,10 +1,10 @@
 ---
 name: step-F-finder-btc-war-room-spec
-description: "Step F SPEC, draft r4: how the four pillars (asset selector, BTC war room, direction model, strategies) share one proving road called FINDER; a new BTC war room page with four cycles, synced panes and the owner's own drawings stored as data; an observations notebook that turns a drawing into a testable causal rule; a leg-exit campaign; the data that is still missing; the learning loop. Read after the specs of Steps 3, 5 to 8A, V, 9 to 11, MF and the trading system amendments."
+description: "Step F SPEC, r5: how the four pillars (asset selector, BTC war room, direction model, strategies) share one proving road called FINDER; a new BTC war room page with four cycles, synced panes and the owner's own drawings stored as data; an observations notebook that turns a drawing into a testable causal rule; a leg-exit campaign; the data that is still missing; the learning loop. Read after the specs of Steps 3, 5 to 8A, V, 9 to 11, MF and the trading system amendments."
 date: 30-12-26
-revision: r4 (30-12-26: r3 was approved by the reviewer; r4 holds five answers of the owner and repairs after a full reread, see section 8)
-status: "DRAFT r4. r3 approved by the reviewer on 30-12-26 (96689d8c). Waits for a check of the changes since then and for the owner: D-56 and the open questions of 7.6. No PLAN, no code."
-baseline: main 2b9f88ec (30-12-26); trading-system-amendments r11 (same branch)
+revision: r5 (30-12-26: r3 was approved by the reviewer; r4 holds five answers of the owner and repairs after a full reread; r5 is the adoption into the whole upgrade, see section 8)
+status: "r5, APPROVED by the owner on 30-12-26 with D-56. r3 was approved by the reviewer (96689d8c); the changes after it are checked before the first PLAN. Open questions: 7.6. No PLAN, no code."
+baseline: main 2b9f88ec (30-12-26); trading-system-amendments r13 (same branch)
 source: "The owner's brief of 30-12-26 (called 'the brief'); two example charts of the owner, daily and weekly, 'bullrun 2022-2025'"
 keywords: finder, war room, btc cycles, legs, base, distribution, rsi, drawings, trendline, observations notebook, vision, playbook per state, leg exit, rotation, dominance, shadow league, cusum, tca, D-56, D-57
 ---
@@ -54,17 +54,17 @@ Order as in the brief: (1) code on `main`, (2) context files and guards, (3) app
 | K4 | Strategies switch per state with a margin of +0.15 Sharpe or +150 bps | Step V (k) 6 and (e): nothing switches without a passed test; the table per state is "description, not proof" | A state may differ from the default only by the rule in 1.5. The margin becomes one extra condition there |
 | K5 | `sigma_eff = max(sigma_neg, 0.50 rv30, 0.20)` | Step V campaign C, trial C1: `max(s, 0.6 sigma)` with both windows, judged at equal risk | C1's formula. A second formula for the same idea would be an uncounted extra try |
 | K6 | Calm US equities as a real bucket through Interactive Brokers | Step V (b) 8 and (k) 24: shares against cash while crypto falls **cannot be tested** (76 stretches; only +32 % a year would show). D-42: Hyperliquid only | Bucket exists in the schema and is locked at 0. Shares are described on `/research/direction`. `[OWNER]` O-6 |
-| K7 | Gates: DSR ≥ 0.95, PBO ≤ 0.25, Romano-Wolf ≤ 0.05 for every candidate | Step 6: DSR and PBO yes; Romano-Wolf is **not** in Step 6 (C5) but in Step 8. Trading strategies: two grades (amendments, Step 6; D-55, proposed) | Per kind of candidate, table 1.4 |
+| K7 | Gates: DSR ≥ 0.95, PBO ≤ 0.25, Romano-Wolf ≤ 0.05 for every candidate | Step 6: DSR and PBO yes; Romano-Wolf is **not** in Step 6 (C5) but in Step 8. Trading strategies: two grades (amendments, Step 6; D-55) | Per kind of candidate, table 1.4 |
 | K8 | Vision through `llm_client.py` with Sonnet 5.6, Opus 5.6, Haiku 5.5 | D-46 names Sonnet 5.5 and Opus 5.5; D-41 allows no pictures | Models are chosen at PLAN by price and test; pictures need D-57 (7.3) |
 | K9 | CUSUM k = 0.50, warning 2.5 to 3.0, alarm 4.0 to 5.0 | Step 11 (d): `k = theta0 / 2`, limit solved for one false alarm in ten years | Step 11. Measured: with the brief's numbers a healthy strategy gives a false warning every 69 to 117 days and a false alarm every 341 to 925 days (6.3) |
 | K10 | A warning halves the exposure; an alarm "queues FINDER re-search" | Amendments, Steps 9 and 11: pause for that strategy alone; 8A (h): what happened with real money never reaches the agent | Pause; no message to the agent |
-| K11 | NautilusTrader for shadow and Interactive Brokers | Amendments, section 9 (D-55 point 9, proposed): own thin gateway; 1.231.0 gets no repairs, 2.0 is a test version | Own gateway. If D-55 is refused, Step 10 r2 applies again |
+| K11 | NautilusTrader for shadow and Interactive Brokers | Amendments, section 9 (D-55 point 9): own thin gateway; 1.231.0 gets no repairs, 2.0 is a test version | Own gateway. |
 | K12 | 24/7 Debian 13 laptop | Ops spec r3: HP ProDesk 600 G5 SFF, i5-9500, **8 GB**, bought 28-12-26 | That machine; 16 GB before Step 6 |
 | K13 | `/btc-war-room` is simply a D-2 monitoring page | North Star: "a standalone charts/indicators page" is a non-goal; D-40 lifts that for research routes only | Needs a decision: D-56 (7.3) |
 | K14 | Causal phase markers (Base, Leg 1..3, Distribution) on that page | D-2 (no state labels, no trend tags), D-52 point 4 (no name of a state on a monitoring page); the only leg-label exception is D-14, for one chart | The **owner's own** words may stand on the page. Computed phase names only on `/research/btc-cycles` (owner, 30-12-26: O-3) |
 | K15 | An "active leg-exit overlay" on the page | D-2, D-33 (no exit levels) | The averages, channel and range lines as plain data; votes and exposure steps only under `/research` |
 | K16 | Hyperliquid archiver with a spool is urgent | Live since 21-12-26 (#338, #340): `api/data/hl_archive.py`, bars, funding, hourly contexts. Write-once files, no spool needed | Nothing to build. Its weak spot is the PC being off (5.2) |
-| K17 | BTC history to be fetched from Bitstamp for 2015 to 2026 | `coinmetrics_adapter.py` holds `PriceUSD` since 18-07-2010; Binance daily candles since 17-08-2017; hourly since 2020 | Only candles from 2015 to August 2017 are missing. The chart still takes Bitstamp for the whole period, so that it has one source (2.3) |
+| K17 | BTC history to be fetched from Bitstamp for 2015 to 2026 | `coinmetrics_adapter.py` holds `PriceUSD` since 18-07-2010; Binance daily candles since 17-08-2017; hourly since 2020 | Only candles from 2014 to August 2017 are missing (2014 is run-up, shown from 2015). The chart still takes Bitstamp for the whole period, so that it has one source (2.3) |
 | K18 | MVRV, realized price from BGeometrics | `bitview_adapter.py` already delivers `mvrv`, `realized_cap`, `lth_supply_in_loss_share` and seven more, without a key | Bitview first; BGeometrics only if Bitview lacks the short-term-holder series `[SPIKE]` |
 | K19 | High-yield spread `BAMLH0A0HYM2` | Step V X8: FRED shows only three years since April 2026 | `BAA10Y` (daily since 1986) for anything longer; the ICE series is collected from now on (V-0) |
 | K20 | Deribit volatility index and skew | Step V X7: terms forbid automated collection | Not used. Own option marks every 4 hours since 25-12-26; Binance's `BVOLIndex` from 20-06-2023 (X4) |
@@ -251,6 +251,7 @@ Step 3 lists drawing tools as a non-goal; this spec adds them for `SyncedStack` 
 |---|---|
 | `drawing_id`, `rev`, `prev_sha256`, `sha256` | Never changed in place; a change is a new version, a removal is a version `deleted` |
 | `created_utc`, `chart_max_date_seen` | When it was made, and the last bar that was **visible or loaded** then |
+| `running_bar_at_save` | The bar that is still running on that `timeframe` and `target` at `created_utc`: its current value, and for `price` also its high and low so far. Read by the server from the live bar, never taken from the browser; `null` when there is none. It cannot be added afterwards, so it is there from the first drawing (F-2) |
 | `instrument`, `source_id`, `timeframe` | e.g. BTC, `bitstamp-spot` BTC/USD (fallback `binance-spot` BTCUSDT), `1d` or `1w` |
 | `target` | `price` or `rsi14` |
 | `scale` | `log` or `linear`. **A straight line on one scale is a curve on the other**, so the break can fall on another day |
@@ -273,7 +274,7 @@ There are two different questions, and r1 mixed them:
 
 A line that is moved is a new line, **and the old one stays in the count as "withdrawn", with what would have happened**; a deleted line likewise. Otherwise the failures would quietly disappear. Moving within ten minutes after the **first** save is still drawing, as long as no bar has closed in between; a second move does not start new ten minutes.
 
-One trap: the page also shows the bar that is still running. When that bar already stands across the line at the moment of drawing, the owner has seen the break. Such an event is kept apart as `already_visible` and does not count for his eye. This is the only honest test of it, and it can start on the day the page is live.
+One trap: the page also shows the bar that is still running. When `running_bar_at_save` (its value, or for `price` its high or low on the broken side) already stands across the line, the owner has seen the break. `owner_line_break` marks that event `already_visible` from the stored value and does not count it for his eye. With `null` it is marked `unknown` and does not count either. This is the only honest test of it, and it can start on the day the page is live.
 
 **(b) Does a mechanical line work? `falling_line_break(x, k, span)`** `[NEW]`. It does not copy the owner's eye: it draws a line whenever the geometry allows it, a person does so a few times per cycle.
 
@@ -478,7 +479,7 @@ The owner draws on a chart whose ending he has seen. So does an AI: it knows how
 
 ### 5.1 Rules
 
-Every new series goes through an adapter, the audit of Step R, and `catalog_store.py`, the only writer of the lake (D-39). One series has one source. The size of every history download is measured first, and a big one needs the owner's yes. Nothing here needs an account at an exchange.
+Every new series goes through an adapter, the audit of Step R, and `catalog_store.py`, the only writer of the lake (D-39). **One question, one data set** (owner, 30-12-26): 5.4 lists what we already have, and a new data set needs a reason there. The size of every history download is measured first, and a big one needs the owner's yes. Nothing here needs an account at an exchange.
 
 ### 5.2 What exists and what is missing
 
@@ -501,7 +502,27 @@ Every new series goes through an adapter, the audit of Step R, and `catalog_stor
 
 ### 5.3 Registry
 
-Four new `DatasetSpec` rows, plain-English names, off by default: early BTC candles; Bitcoin's share of covered coins; short-term holders; Treasury bills. Observations are owner data and no data set: they are never fetched, never "late", and their router joins `UTILITY_ROUTERS`. `/btc-war-room` joins `PAGE_ROUTER_CONTRACTS`; its page mounts `FreshnessStrip`, each `*Chart.tsx` a `ChartStatus`.
+**Two** new `DatasetSpec` rows, plain-English names, off by default: early BTC candles; Bitcoin's share of covered coins. Short-term holders and Treasury bills are extra series in data sets that exist (5.4). Observations are owner data and no data set: they are never fetched, never "late", and their router joins `UTILITY_ROUTERS`. `/btc-war-room` joins `PAGE_ROUTER_CONTRACTS`; its page mounts `FreshnessStrip`, each `*Chart.tsx` a `ChartStatus`.
+
+### 5.4 No double data
+
+Checked on 30-12-26 against all 44 data sets on main and every series the steps still plan.
+
+| Question | The one data set | What Step F does |
+|---|---|---|
+| Price paid by short-term holders, SOPR | `htf_evidence` (Bitview; MVRV, realized cap and five more are already in it) | **Adds metrics to the same feed, no data set of its own.** Display only: they do not enter the evidence calculation of Bitcoin Context |
+| Issuance of Treasury bills | `lake_fred_alfred` when FRED has it | **Adds one id.** Only if S4 finds it nowhere but at the US Treasury does it get its own data set |
+| MVRV, exchange holdings, ETF flows, stablecoins, net liquidity, funding, open interest | What `/bitcoin-context`, `/regime` and `/direction` read today | **Reads the same stored values** through the catalog. Never a fetch of its own |
+| RSI, EMA, ATR, breadth, ETH/BTC, SOL/BTC | Stored prices | Calculated when read, not stored |
+| BTC price per day | `btc_1d` (exchange price for the pages), CoinMetrics in `htf_evidence` (one closing value a day since 2010, for on-chain ratios) | **Early BTC candles is a third, on purpose:** neither of the two has highs and lows before 2017. It is read by the war room and its research page only |
+| Bitcoin's share | `liqtide` (`btc_dom`: the whole market, only a recent past) | **A second, on purpose:** another quantity (a fixed list of coins) with the past that the comparison of cycles needs. The war room shows only this one; Regime and Direction keep `btc_dom`. Never the same name, never on one page |
+| Hyperliquid candles | `lake_hl_perp_bars` for research | The order program keeps its own copy **on purpose**: real money may not depend on the files of the site (amendments, 3.1) |
+
+**Doubles that exist today, outside Step F.** They go on the list of Step C; the owner decides, nothing is removed here:
+- **ETF flows:** Farside in dollars (Regime) and BGeometrics in bitcoin (Bitcoin Context). First compare them over the whole period.
+- **Six FRED series:** `fred_liquidity` without a key for the pages, and `lake_fred_alfred` with every revision for research. Once the lake has run for 60 days without a gap the pages can read it, and the first fetch can stop.
+
+**Guard, with F-1:** a test holds the list "question, data set, reason for a second one". A new `DatasetSpec` that is not on the list, or a second one without a reason, turns CI red.
 
 ## 6. Learning and watching
 
@@ -557,7 +578,7 @@ Each slice is useful by itself, has its own PLAN and PR, and holds up no step th
 
 | Slice | Content | Needs | May start |
 |---|---|---|---|
-| F-0 | Spikes S1 to S6; decision texts D-56 and D-57 (written, in the governance file) | - | After the owner's yes to D-56 |
+| F-0 | Spikes S1 to S6; decision texts D-56 and D-57 (written, in the governance file) | - | Now |
 | F-1 | Data 2b, 3, 5, 6, 7 of 5.2 | Step 1 (merged), Step R1 | Beside Step 3 |
 | F-2 | Store and API for drawings and observations | D-56 | Beside Step 3 |
 | F-3 | War room: price, RSI, context pane, timeline and cycles, **drawing** | Step 3 | Directly after Step 3 |
@@ -577,22 +598,22 @@ F-3 gives the owner the page he asked for soonest: its data is almost all there.
 
 **New:** `web/app/btc-war-room/page.tsx`; `web/components/war-room/` (`WarRoom.tsx`, `CycleCompareChart.tsx`, `DrawingLayer.tsx`, `NotesDrawer.tsx`); `web/lib/quant/stack/drawings.ts`; `web/app/research/btc-cycles/`, `web/app/research/finder/`; `api/routers/war_room.py`, `api/routers/observations.py`; `api/models/{war_room,observations}.py`; `api/data/observations_store.py`; `api/data/btc_cycles.json` (owner file); `api/analytics/war_room/` (`lines.py`, `cards.py`, `rotation.py`); adapters `bitstamp_candles_adapter.py`, `treasury_bills_adapter.py`; `coinmetrics_adapter.py` and `bitview_adapter.py` get metrics, not copies. All paths `[REPO SYNC VERIFY]`.
 
-**Changed by addendum:** Step 2 registry (ops of 2.5); Step 3 (drawing layer leaves the non-goals); Step 4 (keys for drawing); Step 7 (one leaf); Step 8A (picture job, 0.50 USD limit); Step 9 (`StatePlaybook` in the rule set); `api/analytics/transform_scope.py` (neutral names for the ops of 2.5); `chart_markers.py` (its revision helper moves to a shared place); `web/e2e/route-inventory.ts`, `PAGE_ROUTER_CONTRACTS`, `UTILITY_ROUTERS`, `CHART_COMPONENT_FILES`.
+**Changed by addendum:** Step 2 registry (ops of 2.5); Step 3 (drawing layer leaves the non-goals); Step 4 (keys for drawing); Step 7 (one leaf); Step 8A (picture job, 0.50 USD limit); Step 9 (`StatePlaybook` in the rule set); `deploy/linux/layout.py` and its guard (folder `observations`, with F-2); `api/analytics/transform_scope.py` (neutral names for the ops of 2.5); `chart_markers.py` (its revision helper moves to a shared place); `web/e2e/route-inventory.ts`, `PAGE_ROUTER_CONTRACTS`, `UTILITY_ROUTERS`, `CHART_COMPONENT_FILES`.
 
 **Untouched:** `api/analytics/direction.py`, `direction_store.py`, Step V's map and campaigns; `liquidity_composite.py`; `discovery.json` and the Narrative weights; `pair_trading/bar_store.py`; `hl_archive.py`; every page that exists; `api/pyproject.toml` in F-0 to F-8 (F-9 may need one image library, in its own PR).
 
-**Overlap with the old legs code.** `btc_legs.py` and `BtcLegChart.tsx` are off since D-35, and the war room answers their question better. When F-5 is live they go on the list of Step C, with the four proofs of D-50 and an owner decision on D-14, D-32 and D-35. `leg_boundary.py` is not dead: `/api/regime` still uses it.
+**Overlap with the old legs code.** `btc_legs.py` and `BtcLegChart.tsx` are off since D-35, and the war room answers their question better. **Their code stays protected** (Step C, K12): the owner refused its removal on 22-12-26 because he wanted the strip back. When F-5 is live he is asked once more; without his yes nothing goes. `leg_boundary.py` is not dead: `/api/regime` still uses it.
 
 ### 7.3 Decisions
 
 | Number | Text in short | State |
 |---|---|---|
 | D-40 | Checked: `/research/btc-cycles` and `/research/finder` are sub-pages of an approved route. No amendment | - |
-| **D-56** (proposed; full text in `governance-d39-d42-draft.md`) | One page `/btc-war-room` may exist as a charts page (exception to the North Star non-goal). D-2 holds in full: the owner's own drawings and words, plain series and neutral events; no computed phase, vote, score, level or exposure. Drawings are owner data outside the repository | Waits for the owner |
+| **D-56** (approved 30-12-26; full text in `governance-d39-d42-draft.md`) | One page `/btc-war-room` may exist as a charts page (exception to the North Star non-goal). D-2 holds in full: the owner's own drawings and words, plain series and neutral events; no computed phase, vote, score, level or exposure. Drawings are owner data outside the repository | **Approved 30-12-26** |
 | **D-57** (proposed; full text there too) | **Amends D-41 and D-46:** the research agent may read pictures and notes that the owner releases one by one, by Batch, within the same 5 USD and at most 0.50 of it. It returns an interpretation card and nothing else. No card is tested before the owner confirms it | Waits; only needed for F-9 |
-| D-55 | Not changed by this spec. The owner's answers O-1 and O-2 are worked into its text (amendments r11) | Proposed since 28-12-26 |
+| D-55 | Not changed by this spec. Point 8 holds the owner's answer O-10 (own unproven rules, at most 10%); O-1 and O-2 are in its text too | **Approved 30-12-26** |
 
-The brief suggests D-52 for new decisions; that number is taken. D-55 is reserved; the next free ones are D-56 and D-57.
+The brief suggests D-52 for new decisions; that number is taken. D-55, D-56 and D-57 are given out here; the next free one is D-58.
 
 ### 7.4 Spikes, on the owner's PC, before a PLAN
 
@@ -668,7 +689,7 @@ S1 to S4 and the picture price are outside facts: a Gemini research prompt comes
 | F4 Campaign X chained; 30 episodes unreachable; steps cost more | **Mostly taken:** two families, all against X0, RG6 out, costs of steps in. The estimate "3 to 6 episodes" in stage 2 is not right: 14 (Bitcoin alone 18), and 40 in stage 1. The conclusion for stage 2 stands |
 | F5 Four gates that pass with a fault | **Taken.** Not taken: a warning only when a check smells injection. The full card is always shown, because such a check can miss |
 | F6 Seam in 2017 | **Solved differently:** one source for the whole chart; the reviewer's rule is the fallback |
-| F7 Old legs code; markers | **Partly:** `btc_legs.py` and its chart to Step C's list; `leg_boundary.py` is in use and stays. One shared revision helper |
+| F7 Old legs code; markers | **Partly:** `btc_legs.py` and its chart stay protected until the owner says otherwise (r5; r2 had put them on Step C's list); `leg_boundary.py` is in use and stays. One shared revision helper |
 | F8 `transform_scope.py`; image library | **Taken** |
 | F9 MVRV Z without a new request | **Taken** |
 | Hard limit of about 50 tries a year per pillar | **Not taken:** the approved research agent makes about 13 tries a week in the open zone. The scarce thing is the closed zone, and that has its limits |
@@ -695,3 +716,5 @@ S1 to S4 and the picture price are outside facts: a Gemini research prompt comes
 | Bitstamp from 2015 leaves the weekly RSI empty at the low where cycle 1 begins | Stored from 2014, shown from 2015 |
 | A line drawn while the running bar is already across it would count as foresight | Kept apart as `already_visible` |
 | "Highest close" without a period, in the pane and in trial X1 | 22 days in the pane; since the entry in the trial |
+
+**Adoption (r5, 30-12-26).** The owner: "make sure the whole upgrade adopts this new change." Every spec that changes now says so in a block at its top, because a builder reads only the spec of his own step. The agreed limits of 28-12-26 stood in a note outside the repository and are now in the amendments. agy's four findings on r4 are in: the running bar is stored with every drawing (it could never be added later), the conditions for unproven rules are the same in all three texts, D-57 is kept apart from the scheduled search, and small corrections. The owner also asked for no double data sets: four new ones became two (5.4), with a guard. Corrected here: the old legs chart is protected by Step C and does not go on its list. The order in which everything is built: handover, section 20.

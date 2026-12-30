@@ -9,6 +9,15 @@ status: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26). No PLAN, no code. D
 
 # Step 2: Series Catalog API and composable transform library
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| Registry of operations | New: `rsi`, `ema`, `atr`, `channel_mid`, closes above the highest close of 20 or 60 days, `falling_line_break` and its mirror, `owner_line_break` (SF 2.5). Each with its prefix test. Built with slice F-5; Step 2 itself is merged |
+| S34 R8 and R9, monitoring pages | These operations join `MONITORING_OPS` under neutral names (`api/analytics/transform_scope.py`) |
+
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26)** — validator r2 PASS (0 CRITICAL, 0 HIGH); r3 applies its two
 MEDIUM cleanups. No PLAN, no code. The former POST-MERGE SYNC tags were re-read on main 40987387 on 22-12-26 and are closed.
 

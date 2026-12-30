@@ -9,6 +9,15 @@ status: VALIDATED-DRAFT (r1.2, lean single-pass validation 21-12-26, owner decis
 
 # Step 4: Site-wide Quant Mode, transform dock, keyboard and saved workspaces
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| (b) keys | Keys for drawing are reserved on pages with a drawing layer (SF 2.4). On `/btc-war-room` the key `m` makes a date line in the drawing store, not a mark in `/api/chart-markers` |
+| (g) Non-goals: drawing tools | Come with SF slice F-3, not with this step |
+
 **STATUS: VALIDATED-DRAFT r1.2.** Owner decisions S34-Q1..Q5 taken 22-12-26 (all A). No PLAN, no code. Section (f) adds Step 4's requirements on Step 2 to addendum S34.
 
 ## Summary

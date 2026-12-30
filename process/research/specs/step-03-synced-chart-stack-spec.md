@@ -9,6 +9,16 @@ status: VALIDATED-DRAFT (r1.2, lean single-pass validation 21-12-26, owner decis
 
 # Step 3: Synchronized chart stack (charts frontend)
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| (g) Non-goals: "drawing tools (trend lines, Fibonacci)" | **Trend lines, date lines, text, circles and price ranges come in,** for `/btc-war-room` (SF 2.4, slice F-3, directly after this step). Fibonacci stays out |
+| (b) `SyncedStack` | The PLAN of this step runs spike S5 of SF (draw, select and drag 200 objects on a log and a linear scale) together with its own spikes, and leaves a place for a drawing layer per pane. Otherwise the stack has to be opened again a few weeks later |
+| (b) time axis | Weekly bars start on Monday 00:00 UTC; an unfinished week is marked. The war room uses the log scale by default |
+
 **STATUS: VALIDATED-DRAFT r1.2.** Owner decisions S34-Q1..Q5 taken 22-12-26 (all A). No PLAN, no code. Written now so the frontend contract locks Step 2's catalog API before Step 2
 PLAN (owner decision 11, 21-12-26). Section (f) lists what Step 2 must provide; Step 2 carries them as addendum S34.
 

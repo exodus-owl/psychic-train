@@ -9,6 +9,16 @@ status: VALIDATED-DRAFT r1.2 (validator pass 14-12-26, all patches applied; owne
 
 # Momentum factor: trailing-return data, a point-in-time factor engine and a research terminal (SPEC)
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| 12 Execution boundary: "out of scope" | **Layer 3 of the trading system may use the momentum measure** (TS 3.1 and 4; D-55 point 6 amends D-44 points 2 and 3). The factor book itself is the strategy `strong_weak`, which starts without money |
+| Universe | For trading: step A of layer 3 (TS 3.1). For research: unchanged |
+| Unlocks | A safety rule for new longs, if the owner says yes to O-7 (SF 3.5) |
+
 **STATUS: VALIDATED-DRAFT r1.2** (validator PASS WITH PATCHES, all applied; owner decisions Q2–Q9 settled 14-12-26 (all as recommended; Q8 = B); D-44 approved 14-12-26). Spec only: requirements, contracts, definitions, sequencing and acceptance gates. No PLAN and no
 production code. Every slice below is an **addendum to an existing quant step or Pair Trading slice**, never a second
 stack: data lands in the Step 1 lake, transforms in the Step 2 registry, replays in the Step 5 engine, statistics in

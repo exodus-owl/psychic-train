@@ -9,6 +9,17 @@ status: FINAL. Approved by the owner on 23-12-26, with D-51 and with A on all se
 
 # Step Q: UI craft and verification
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| Table of pages and their question | Four more: `/btc-war-room` "What did Bitcoin look like at this point in earlier cycles?" (chart stack); `/research/btc-cycles` "How often does a rule fire, and how much of that is luck?"; `/research/finder` "Where does every idea stand, and what stopped it?"; `/trade` "What is the system doing, and why?" |
+| Groups of the menu | War room beside Bitcoin Context; `/research/*` under Research; `/trade` beside Portfolio |
+| Stories through all steps | The story of the order program runs with our own gateway instead of NautilusTrader, with two strategies and one short; a drawing goes from the war room to a tested rule |
+| Safety elements | Also the buttons per strategy on `/trade`: never sorted, folded or moved |
+
 ## Summary
 
 Step Q is the last building step of the big upgrade. It comes after the last feature (Step 11, and part 12C of Step 12) and before Step C,

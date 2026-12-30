@@ -9,6 +9,19 @@ status: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26). No PLAN, no code. D
 
 # Step 10: NautilusTrader Hyperliquid gateway, testnet drills and shadow soak
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| (a) all of it: `NautilusHyperliquidGateway`, node, live connection, dead man's switch | **Not built.** A thin gateway of our own behind the same `VenueGateway` contract: `POST /exchange`, own order ids, asking again after every order (TS 4, Step 10, and TS 9). The table in TS says what takes the place of each part |
+| (b) keys | One key, given by systemd's `LoadCredential=` |
+| (c) phase 2, 42 days | Counted **per strategy**. At most six strategies at a time (SF 6.2) |
+| (d) Non-goals: spot | Spot BTC and ETH come as phase 10B, after perpetuals work (TS 4) |
+| Drills | The list grows (TS 4) |
+| Packages | `hyperliquid-python-sdk` and `eth-account`, fixed by hash; no `nautilus_trader` |
+
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26)** — validator r1 PASS WITH PATCHES; all 11 patches applied in r2. `[STEP-9 SYNC]` marks an amendment to Step 9 r2 that must land with or
 before Step 10; `[SPIKE]` marks a fact that the PLAN must prove on the pinned version before code; `[PLAN VERIFY]` marks a guard
 re-check at PLAN; `[STEP-11]` marks a hand-off. Nothing here places a mainnet order.

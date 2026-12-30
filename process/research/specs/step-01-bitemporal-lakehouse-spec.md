@@ -9,6 +9,15 @@ status: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26). No PLAN, no code. D
 
 # Step 1: Canonical bitemporal lakehouse
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| (b) data sets, who opens what | Two new data sets, off by default: early Bitcoin candles (Bitstamp, from 2014) and Bitcoin's share of the covered coins. `lake_fred_alfred` may get one more id, Treasury bills. **One question, one data set** (SF 5.4). No change of columns or of `quality_flag` |
+| (b1) licence line | CoinMetrics (CC BY-NC) is for the eye only: its series never enters a rule that trades (SF 5.2). The catalog must be able to say so per series |
+
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26)** — validator r2 PASS (0 CRITICAL, 0 HIGH); owner decisions
 1–6 applied (09-12-26). Addendum A1 (r4) adds `lake_perp_mirror` (b5, gate G6b); addendum A2 (r5) adds the
 in-process lake gate (M7) for Step 2's catalog reads. Neither re-checks an earlier gate nor weakens an invariant. The former POST-MERGE SYNC tags were re-checked against main 40987387 on 22-12-26, after the

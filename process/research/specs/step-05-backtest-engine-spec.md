@@ -9,6 +9,17 @@ status: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26). Owner review r1 PAS
 
 # Step 5: Tier-1 backtest engine
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| Kinds of job | New `strategy_book`: several strategies on one account, perpetuals and spot, long **and short**, the coins of layer 3 (TS 4, Step 5). `direction_single`, `basket`, `xs_factor` and `trend_book` stay |
+| (d3) liquidation; non-goals "cross margin, ADL" | Own margin per position everywhere. Three fixed shocks, stops that fill worse in a wild hour, coins that leave the exchange (TS 4). ADL only inside the shocks |
+| (e) strategies | The rules live in `api/analytics/strategies/`, pure, shared with the order program (TS 3.2). The exit campaigns X-A, X-B and X-S need steps of 100, 67, 33 and 0 %, the smallest order of 10 dollars and a new stop per step (SF 3.2) |
+| Results | Compared at equal risk; the same yardsticks always beside it (SF 1.3) |
+
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26)** — owner review r1 PASS WITH PATCHES (2 CRITICAL, 3 HIGH,
 1 MEDIUM), all patched in r2; Q1 = A, Q2 = A. The former POST-MERGE SYNC tags were re-checked against main
 40987387 on 22-12-26 and are closed; every `[STEP-1 SYNC]` tag against the merged Step 1 code, before PLAN. Owner

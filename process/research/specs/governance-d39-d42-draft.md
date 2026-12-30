@@ -1,20 +1,22 @@
 ---
 name: research:governance-d39-d42-draft
-description: "Approved decision text for D-39 to D-52, and the proposed D-55, D-56 and D-57; D-43 stands in the ops spec, D-49 in the Step O spec (D-39 to D-42: deep bitemporal retention + DuckLake allowlist, Backtesting/Quant Mode exception, sandboxed AI Discovery, isolated deterministic execution + Tailscale-only Linux host), with the North Star non-goals and CI guards each one touches and the invariants that must not be weakened."
+description: "Approved decision text for D-39 to D-52, D-55 and D-56, and the proposed D-57; D-43 stands in the ops spec, D-49 in the Step O spec (D-39 to D-42: deep bitemporal retention + DuckLake allowlist, Backtesting/Quant Mode exception, sandboxed AI Discovery, isolated deterministic execution + Tailscale-only Linux host), with the North Star non-goals and CI guards each one touches and the invariants that must not be weakened."
 keywords: governance, decisions, d-39, d-40, d-41, d-42, ducklake, bitemporal, retention, quant mode, backtesting, ai discovery, execution, tailscale, linux host, guards, north star
 date: 09-12-26
 revision: r3 (09-12-26) — owner decisions on FRED key, extension install and experiments_queue applied after validator r2 PASS; syncs 10-12-26: D-40/D-41 with Step 8 r2.1, D-42 with Step 9 r2, Step 10 r2 and Step 11 r2.1
-status: APPROVED 21-12-26 (owner decisions brief): D-39, D-40, D-41, D-42, D-45, D-48 approved (D-43 in the ops spec); D-44, D-46, D-47 approved earlier; D-49, D-50 approved 22-12-26; D-51 and D-52 approved 23-12-26. Not yet recorded in decisions.md or north-star.md: each is recorded with the first PR of its step.
+status: APPROVED 21-12-26 (owner decisions brief): D-39, D-40, D-41, D-42, D-45, D-48 approved (D-43 in the ops spec); D-44, D-46, D-47 approved earlier; D-49, D-50 approved 22-12-26; D-51 and D-52 approved 23-12-26. Not yet recorded in decisions.md or north-star.md: each is recorded with the first PR of its step.; D-55 and D-56 APPROVED 30-12-26; D-57 PROPOSED
 ---
 
-# Governance: D-39 .. D-52 (approved), D-55 .. D-57 (proposed)
+# Governance: D-39 .. D-52, D-55 and D-56 (approved), D-57 (proposed)
 
-**STATUS: APPROVED 21-12-26** — every decision in this file is approved by the owner (D-39 to D-42, D-45, D-48 on 21-12-26 with the syncs in each status line; D-44 on 14-12-26; D-46 on 18-12-26; D-47 on 19-12-26; D-49, Step O, on 22-12-26, text in the Step O spec; D-50, Step C, on 22-12-26, D-51, Step Q, and D-52, Step V, on 23-12-26, at the end of the decisions below). Validator r2 PASS; owner decisions of 09-12-26 applied.
+> **Amended on 30-12-26.** D-55 changes: D-2, D-33 and D-40 (one page may show sides, sizes and stops), D-42 (long and short, more coins, spot; the key through `LoadCredential=`), D-44 points 2 and 3, D-52 points 5 and 6. D-56 makes one exception to the North Star non-goal on charts pages. Where an older entry below says otherwise, D-55 and D-56 win. The older entries are not rewritten.
+
+**STATUS: APPROVED 21-12-26** — D-39 to D-52 are approved by the owner, D-55 and D-56 on 30-12-26; **only D-57 is still a proposal** (D-39 to D-42, D-45, D-48 on 21-12-26 with the syncs in each status line; D-44 on 14-12-26; D-46 on 18-12-26; D-47 on 19-12-26; D-49, Step O, on 22-12-26, text in the Step O spec; D-50, Step C, on 22-12-26, D-51, Step Q, and D-52, Step V, on 23-12-26, at the end of the decisions below). Validator r2 PASS; owner decisions of 09-12-26 applied.
 The former POST-MERGE SYNC tags were re-checked against main 40987387 on 22-12-26 and are closed.
 
 ## Summary
 
-The owner's decisions for the big upgrade, all approved. The file name still says "draft"; it stays, because other documents link to it. D-39 to D-42
+The owner's decisions for the big upgrade. All approved, except D-57 (proposed). The file name still says "draft"; it stays, because other documents link to it. D-39 to D-42
 come from the roadmap (§1.5), the later ones from the step that needed them. Each entry is
 written in the exact `decisions.md` shape (Decision / Date / Reason / Alternatives / Consequences / Status) so an
 entry can be appended verbatim. `decisions.md` is append-only: old entries are never edited except to mark
@@ -494,9 +496,9 @@ entry (approved). Resolved 10-12-26 and removed: D-42 package location (`api/exe
 - **Status:** **APPROVED 23-12-26 by the owner** (V-Q1, A). Recorded in `decisions.md` with the first build PR of Step V that shows or uses a calculated reading (V-1).
   Then D-2 and D-34 each get one sentence there that points to D-52.
 
-## D-55 One trading system: several strategies, long and short, automatic after a signature (PROPOSED 28-12-26, changed 30-12-26; specified in `trading-system-amendments_28-12-26.md`)
+## D-55 One trading system: several strategies, long and short, automatic after a signature (APPROVED 30-12-26 by the owner; specified in `trading-system-amendments_28-12-26.md`)
 
-- **Decision (draft, waits for the owner's approval):**
+- **Decision:** (owner, 30-12-26)
   1. One page shows what the system trades and why. **This amends D-2, D-33 and D-40** and the North Star non-goals "Signal generation" and "Trade execution": sides, sizes, stops, largest losses and results may appear on that page only. No probability and no confidence anywhere.
   2. The system has three layers: direction model, strategy, asset selection. Several strategies use one compass, the calculated readings of Step V. **This amends D-52 points 5 and 6** for these strategies: the compass sets how much of the owner's size may be used, also with real money.
   3. **This amends D-33 and the scope of D-42:** long and short, in perpetuals of Hyperliquid that pass locked limits on trade, history and data, and spot BTC and ETH on Hyperliquid too (the tokens UBTC and UETH; choice of the owner, 29-12-26: everything in one place), all ordered by `mysite-exec` and followed on the site.
@@ -504,7 +506,7 @@ entry (approved). Resolved 10-12-26 and removed: D-42 package location (`api/exe
   5. **A strategy trades by itself after the owner has signed its start** (owner, 30-12-26: no yes or no per trade), and only after 42 days of pretend trading of exactly that version. The site can pause, close and stop, never start. Every trade is reported at once.
   6. **This amends D-44 point 2 (for the trade page) and point 3:** the asset selection may use the momentum measure, and data of Narrative, Screener, Perp and Pair Trading. Its order of coins appears on the trade page and on research pages only. As long as the order rests on prices alone, the order program works it out itself from Hyperliquid's candles and compares; any other component needs its own check there, or a signed list. A label or text made by an AI is no part of it.
   7. Borrowing stays at most 1.0. Higher needs a decision of its own.
-  8. For these strategies the two grades (28-12-26) replace the hard gate on DSR and PBO of Step 6. A rule from the owner's own drawing or note may trade before it has a grade, after 42 days of pretend trading and 10 events, always labelled as unproven, all such rules together with at most 10% of the money for strategies (owner, 30-12-26).
+  8. For these strategies the two grades (28-12-26) replace the hard gate on DSR and PBO of Step 6. A rule from the owner's own drawing, note or picture may trade before it has a grade, after 42 days of pretend trading and at least 10 events after its cutoff, together positive after 1.5 times the costs and without an unexplained difference in the replay; always labelled `unproven, owner's choice`, with its own loss budget inside every common limit, kept apart in the statistics, all such rules together with at most 10% of the money for strategies (owner, 30-12-26).
   9. The order program uses its own thin gateway instead of NautilusTrader. On Hyperliquid stands only money for the strategies, spot included, never the rest of the owner's savings: a stolen trade key can lose all of it, though it cannot withdraw. Spot is never margin for a perpetual. **This amends D-42 point 3:** the key reaches the program through systemd's `LoadCredential=`.
   10. **More strategies follow, on one fixed road** (amendments 3.3). The strategy finder of D-41 and D-46 (Step 8A) searches by itself and stays as approved; what it finds may, after the owner's yes at Zones 2 and 3, become a strategy: 42 days of pretend trading, a small signed share, then the full share. **This widens `executable_under_d42` in Step 8A** to what point 3 allows. AI gives no opinion on a trade, has no veto, and sees no text from outside.
   11. **Limits that hold for all strategies together:** the loss of the perpetual pocket in a common shock (coins falling together, stops not counted; spot is shown beside it, not counted), own margin per position, a loss budget and pause per strategy, a largest number of orders and turnover per strategy, half the room at half of the fall that closes everything, never larger after a loss, and a larger size only 24 hours after the signature. A new strategy adds no room for risk.
@@ -512,29 +514,29 @@ entry (approved). Resolved 10-12-26 and removed: D-42 package location (`api/exe
 - **Stays as it is:** orders come only from `mysite-exec`; no page, model or AI makes an order; the program is switched on by signature only; the loss limits; D-41, D-43, D-45, D-47, D-51, and the locked campaign T of Step V. No strategies on real prices before their rules are locked.
 - **Reason:** the owner confirmed on 28-12-26 what the system is for; the older decisions were written for a program that trades BTC and ETH, long only, by itself, and for a site that proposes nothing.
 - **Alternatives:** a yes or no per trade at first, signed with a passkey (chosen on 28-12-26, taken back by the owner on 30-12-26; studies find that it mostly makes a tested strategy worse, and it asks for a road from the site to the order program); a yes that places the order from the site (rejected: then the site could trade).
-- **Status:** **PROPOSED.** Judged by agy first. Recorded in `decisions.md` and the North Star with the first PR of the trade page.
+- **Status:** **APPROVED 30-12-26 by the owner** ("make sure the whole upgrade adopts this new change"). It starts no build and moves no money: every step keeps its own go, and every strategy its own signature. Recorded in `decisions.md` and the North Star with the first PR of the trade page; the earlier steps read it from here.
 
-## D-56 BTC war room: one page with the cycles and the owner's own drawings (PROPOSED 30-12-26; specified in `step-F-finder-btc-war-room-spec.md`)
+## D-56 BTC war room: one page with the cycles and the owner's own drawings (APPROVED 30-12-26 by the owner; specified in `step-F-finder-btc-war-room-spec.md`)
 
-- **Decision (draft, waits for the owner's approval):**
+- **Decision:** (owner, 30-12-26)
   1. The page `/btc-war-room` may exist. **This is an exception to the North Star non-goal "A standalone charts/indicators page", for this one page.** It shows Bitcoin since 2015 with the last three cycles and the time since the last high, the RSI, Bitcoin against the other coins, and background series.
   2. It is a monitoring page: D-2 holds in full. No computed name of a phase or state, no score, count of agreeing signs, vote, exposure, entry, exit or expectation.
-  3. The owner may draw and write on it. His lines and words are shown as his notes, in his words. They are stored as points in time and price, outside the repository, never changed in place and never thrown away.
+  3. The owner may draw and write on it. His lines and words are shown as his notes, in his words. They are stored as points in time and value (price or RSI), outside the repository, never changed in place and never thrown away.
   4. Neutral marks for measured facts may be switched on ("RSI closed above its falling line"), from a closed list, all in one look, off by default.
   5. Phases worked out by the computer, how often a rule fires and later its results stand only on `/research/btc-cycles` (D-40).
   6. Nothing on this page feeds the direction model (D-34, D-52), the Perp hand-over (D-33) or the order program. A drawing becomes a rule only by the road of Step F: a card, the owner's confirmation, a counted test.
-- **Stays as it is:** D-2, D-14, D-32, D-33, D-34, D-35, D-40, D-51, D-52. The old BTC legs chart stays off; whether its code goes is a question for Step C.
+- **Stays as it is:** D-2, D-14, D-32, D-33, D-34, D-35, D-40, D-51, D-52. The old BTC legs chart stays off, and its code stays protected (Step C, K12) unless the owner decides otherwise.
 - **Reason:** the owner studies Bitcoin by cycles, legs and distributions and does that today on another site, where his lines are pictures that nothing can calculate with.
 - **Alternatives:** the page under `/research` (rejected: it is for daily looking, not for results of tests); computed phase names on the page (rejected by the owner, 30-12-26); uploading pictures only (rejected by the owner, 30-12-26: drawing on the own chart; uploading stays possible).
 - **Consequences:** one new route in the lists and guards; Step 3 gets a drawing layer; one new store for owner data, in the backup.
-- **Status:** **PROPOSED.** Recorded in `decisions.md` and the North Star with the first PR of Step F that adds the store or the page.
+- **Status:** **APPROVED 30-12-26 by the owner** (same words as D-55). Recorded in `decisions.md` and the North Star with the first PR of Step F that adds the store or the page.
 
 ## D-57 The research agent may read pictures that the owner releases (PROPOSED 30-12-26; only needed for slice F-9)
 
 - **Decision (draft, waits for the owner's approval):**
-  1. **This amends D-41 and D-46:** the process that holds the AI key (`mysite-research-agent`) may read a picture and the note with it, one by one, after the owner has ticked "may be sent to the AI". Pictures marked private never leave the machine.
+  1. **This amends D-41, D-46 and D-55 point 10, for picture cards only:** the process that holds the AI key (`mysite-research-agent`) may read one picture and its note per call, after the owner has ticked "may be sent to the AI". That call stands apart from the scheduled search of Step 8A: no shared prompt, memory or state, no access to the lake or to Zones 2 and 3. The scheduled search still sees no text from outside and no names of third parties. Pictures marked private never leave the machine.
   2. Through `llm_client.py`, by Batch, within the cap of 5 USD a month and 0.50 a day that exists, and at most 0.50 USD a month for pictures. Pictures wait first when the money runs out.
-  3. The answer is one card in a strict form: the idea, the series, one to three rules from a closed list, and what cannot be translated. No numbers read from the picture, no code, no trade, no opinion on a trade. Text inside a picture is never an instruction.
+  3. The answer is one card in a strict form: the idea, the series, one to three rules from a closed list, and what cannot be translated. No numbers read from the picture, no code, no addresses, no trade, no opinion on a trade. Text inside a picture is never an instruction.
   4. Nothing is tested before the owner has confirmed the exact card.
 - **Stays as it is:** D-2, D-38, D-40, D-42; the sealed zones of Step 7; one home for providers.
 - **Reason:** pictures from elsewhere hold ideas too. For the owner's own drawings no AI is needed.

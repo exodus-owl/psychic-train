@@ -6,6 +6,9 @@ date: 14-12-26
 
 # Handover: quant platform upgrade (Steps G, R, O, 1-12, V, Q, C, ops, momentum factor)
 
+> **Changed on 30-12-26: read section 20 first.** The trading system (D-55) and the BTC war room (Step F, D-56) are adopted. Section 20 replaces the build order of section 2 and the list of branches of section 3; elsewhere in this file, D-55 and D-56 win over older words (no NautilusTrader, not only BTC and ETH, not only long, no yes per trade).
+
+
 Written 14-12-26, final step plan 22-12-26, Steps Q and V added 23-12-26, every spec checked against all the others the same day (section 17), deep check 24-12-26 (section 18). Repo `jamiroV-code/psychic-train` (public), owner j. Only MF-1a is
 live; every document below is a validated spec. Read the repo's `CLAUDE.md` first.
 
@@ -504,3 +507,27 @@ From three research reports, checked against the sources and the live API, and j
 - **OKX (owner 26-12-26):** open interest stays, only for coins that neither Binance nor Bybit serves, never shown to others. A coin moves over once one of them serves it, without mixing venues inside one history.
 - **Binance Vision** is the preferred source for long backtests (Steps 5 and 6, momentum stage 1). Step 1's Binance PR updates its approval record in `sources.json` to Terms v1.1 (21-12-2026).
 - **Made more exact while writing it in, for the judge to confirm:** the judged text gave every rate above its cap the flag `provider_flagged`. A row holds one flag, so an old rate would have lost `backfill`; it would then be hidden from history and count as the start of the live mirror. Backfilled rows keep `backfill`, and their hours are listed in `meta_json.over_cap`.
+
+## 20. Addendum 30-12-26: trading system and Step F adopted
+
+**What the owner decided on 30-12-26:** D-55 and D-56 approved; no yes or no per trade; shorts allowed; own unproven rules may trade small and labelled; no double data sets. D-57 (reading pictures) waits. Open: O-5 to O-9 in Step F 7.6.
+
+**Where things stand.** One branch counts: `claude/quant-step1-specs`. A builder reads his step's spec, first the block "Changed on 30-12-26" at its top, then the sections it names in `trading-system-amendments_28-12-26.md` and `step-F-finder-btc-war-room-spec.md`. Those two win. The machine is the HP server of the ops spec, no longer a laptop.
+
+**Build order from today.** Every line needs its own plan, an independent check and the owner's go.
+
+| Order | What | Beside it | Waits for |
+|---|---|---|---|
+| 1 | V-1 (direction readings), parts 4 and 5; server pieces S3 and S5 | F-2 (where drawings and notes are kept) | - |
+| 2 | Step 3 (chart stack), with spike S5 for drawing | F-1 (missing series, two new data sets, guard on doubles) | F-1: an answer about the sources |
+| 3 | F-3 (war room), then F-4 (rotation chart) | Step 4 | Step 3; F-4 also F-1 |
+| 4 | F-5 (finding legs, own lines followed) and Step 5 (test engine) | V-3, V-4 | F-1, F-3 |
+| 5 | Step 6 (honest testing, the two grades), then F-6 (page of the finder) | - | server with 16 GB |
+| 6 | Step 7, then Step 8 and 8A | F-7 (exit and rotation tests) after V-4 | Step 6 |
+| 7 | Step 9 (order program, `/trade`) with F-8 | - | Step 5, 6 |
+| 8 | Step 10 (own gateway, pretend money), then 10B (spot) with F-10 | F-9 (notes to rules) after Step 8A | server |
+| 9 | Step 11 (real money), Step 12C | Step C after its own go | 42 days per strategy, signature |
+
+**What changed per step:** the block at the top of each spec. No change: Step G text apart from the decisions, Step O.
+
+**First record in `decisions.md`:** D-56 with F-2; D-55 with the first PR of `/trade`. The next free number is **D-58**.

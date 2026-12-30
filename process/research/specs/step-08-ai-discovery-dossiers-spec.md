@@ -9,6 +9,15 @@ status: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26). No PLAN, no code. D
 
 # Step 8: AI discovery, multiple-testing accounting, promotion dossiers and `/research`
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| Owner decision `approved_for_paper` | Is not the end: the rule goes on to station 5, 42 days of pretend trading as a strategy, then a small signed share, then the full share (TS 3.3) |
+| Dossier | Shows also whether the rule resembles a strategy that already runs. The agent does not see that (TS 4, Steps 7, 8 and 8A) |
+
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26).** No PLAN, no code. Narrative and Pair Trading facts are
 synced to main 40987387 (22-12-26); `[STEP-n SYNC]` tags against that step's merged code;
 `[PLAN VERIFY]` items are checked during PLAN.

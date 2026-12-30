@@ -9,6 +9,17 @@ status: FINAL as a spec, no open owner question (all answered 22-12-26, 18:06). 
 
 # Step C: Repository cleanup
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| (b) K12, the old BTC legs chart | **Stays protected:** the owner refused its removal on 22-12-26. When the war room can draw legs (SF, slice F-5) he is asked once more; without his yes nothing goes |
+| (c), (d) ledger | Nothing of NautilusTrader is ever installed, so nothing of it has to be removed |
+| Double data | Two questions for the owner: ETF flows come from Farside and from BGeometrics; six FRED series are fetched twice (SF 5.4). Compare first, remove only after his yes |
+| Protected list | Also `<SCREENER_DATA_ROOT>/observations/`: drawings and notes of the owner |
+
 ## Summary
 
 Step C is the last step of the big upgrade. It runs on the repository as it will be after Steps R, O, 1 to 12, the

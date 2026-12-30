@@ -11,6 +11,18 @@ keywords: direction model, calculated readings, confirmed readings, fast lane, 4
 
 # Step V: Direction Model, second version
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| (i) and D-52 points 5 and 6: calculated readings refused with real money | **Allowed for strategies that the owner signed** (D-55 point 2): they set room between 0 and the owner's size. The codes `computed-not-allowed-live` fall away for `size_mode = owner`. The brake of campaign T stays refused with real money |
+| (i) "It fails closed": sleeves wind down by half a day | For the strategies: no reading, or one older than 8 hours, means nothing new and nothing larger; open positions follow their own rules and stops |
+| (e) playbook per state | One default for all states and signed reductions; anything larger only after 30 stretches and a passed test (SF 1.5) |
+| (g) campaigns T, C, K | **Not changed.** The new campaigns start after them (SF 7.1) |
+| (k) 23 and 24, Annex | Coins beyond BTC and ETH, and shorts: yes, by D-55. Leverage above 1.0 and shares: still no |
+
 ## Summary
 
 Two specs were written from the same research. Two reviewers, who did not know who wrote which, tried to break both, and r2 was the one spec that came out of it. A third, outside reviewer then tried to break r2.

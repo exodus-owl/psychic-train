@@ -9,6 +9,23 @@ status: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26). No PLAN, no code. D
 
 # Step 9: Execution core, allocator, risk firewall and kill switches
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| (b) allocator, all of it: sleeves `htf`, `mtf`, `ltf`, BTC and ETH, `allow_short = false`, Kelly, Cycle bounds, `trade_rate` | **Replaced** for the strategies of TS 3.2: `size_mode = owner`, several coins, shorts allowed, one side per coin, an order at once (TS 4, Step 9). The compass sets room between 0 and 1 |
+| (b) netting | Not netted: the strategy that is in the coin first keeps the side; the other is recorded as `blocked-opposite` |
+| (c) kill switches: "drawdown > 10 %" | **Trial of 500 dollars: stops for good at a loss of 150.** From grade 2: day loss 2 % nothing new, 4 % closes everything, **fall of 22 % closes everything** (TS 4, "Grades and limits"). Plus a brake at half of that fall, a loss budget per strategy, a common shock and a largest number of orders and turnover per strategy |
+| (a) commands and inbox | The unsigned stop gets an optional `strategy_id`: pause, close and stop, stop everything. Going on always needs a signature. New signed commands: start of a strategy, `ack_replay_mismatch` |
+| (a) import boundary | `api.analytics.strategies` is allowed by name; its own purity test (TS 4, "Guard") |
+| Market data for decisions | The order program keeps its own closed candles of Hyperliquid and works out the list of coins itself (TS 3.1) |
+| Rule set | Gets `StatePlaybook`: one default for all states, and reductions signed by the owner (SF 1.5) |
+| Page | `/trade`: what the system does and why (TS 5). D-55 is recorded with its first PR |
+
+**There is no yes or no per trade** (owner, 30-12-26). A signed strategy trades by itself.
+
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26)** — validator r1 PASS WITH PATCHES; all 10 patches applied in r2. Narrative and Pair Trading items are synced to main 40987387 (22-12-26); `[STEP-1 SYNC]`, `[STEP-5 SYNC]`, `[STEP-6 SYNC]` against those steps' merged code;
 `[STEP-7 SYNC]` against Step 7's merged paths; `[STEP-10 SYNC]` marks a contract Step 10's venue adapter must satisfy. All before PLAN.
 

@@ -9,6 +9,16 @@ status: VALIDATED-DRAFT r1.1.1 (validation 21-12-26 PASS); was DRAFT r1.1 (owner
 
 # Step 12: `/portfolio`, the owner's trade tracker
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| (j) 12C | Carries the books per strategy and the spot pocket too. Rules marked `unproven, owner's choice` stand apart (TS 12) |
+| (h) stop button | The buttons per strategy stand on `/trade` (TS 4 and 5). `/portfolio` keeps the one for everything |
+| (d) spot | Used for real from 10B on: UBTC and UETH on Hyperliquid |
+
 **STATUS: VALIDATED-DRAFT r1.1.1 (validation 21-12-26 PASS; D-47 approved 19-12-26).** No PLAN, no code. Tags: `[STEP-n SYNC]` = must match that step's merged
 code; `[PLAN VERIFY]` = a fact PLAN confirms before relying on it; `[OWNER]` = an owner decision; `[OPS SYNC]` = an
 addition to `ops-linux-laptop-server-spec.md`; `[P0 GUARD]` = the narrative P0 frozen-allowlist test.

@@ -9,6 +9,14 @@ status: VALIDATED-DRAFT r3.6, D-48 approved 21-12-26 (budget amendment 22-12-26)
 
 # Step R: Data reliability layer (self-healing feeds)
 
+## Changed on 30-12-26: read this first
+
+The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. The full text is in `trading-system-amendments_28-12-26.md` (**TS**) and `step-F-finder-btc-war-room-spec.md` (**SF**), in this folder. **Where this spec and one of those two differ, they win.** Read the named sections before you write the PLAN of this step.
+
+| In this spec | Now |
+|---|---|
+| (b2) classes and the feed list | The new series of SF 5.2 need a class: early Bitcoin candles, share of covered coins, and the extra ones in the Bitview and FRED feeds. A guard refuses a second data set for the same question without a written reason (SF 5.4). Drawings and notes of the owner are no feed |
+
 ## Summary
 
 The site and the quant stack must be able to trust every number. Today the supervisor heals short outages (retry,
