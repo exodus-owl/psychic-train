@@ -33,7 +33,7 @@ Two files are never needed for a build: `momentum-factor-research-source_14-12-2
 | 3 | Step 2 + MF-3 + S34 (done) | O-1, then R4a; MF-2b | - |
 | early Q | Step Q, E-1 and E-2 (done) | V-1 (being built); F-0 (tryouts); F-2 (where drawings and notes are kept) | D-51; D-52 (V-1); D-56 (F-2) |
 | 4 | Step 5 + MF-4 | Step 3 (with the drawing tryout S5), then F-3 (war room; also needs F-2), then F-5 (legs, own lines), then Step 4; F-1 (missing series), then F-4 (needs F-3 too); V-2; O-2 | D-40 |
-| 5 | Move to the home server with 16 GB, may be earlier | - | D-43, D-45 (done with S1) |
+| 5 | Move to the home server, may be earlier. Then measure its free memory; the owner decides about 8 GB more before Step 6 | - | D-43, D-45 (done with S1) |
 | 6 | Step 6 + MF-5, MF-6, then F-6 (page of the finder; needs F-2 and F-5) | O-3 | - |
 | 7 | Step 7 + MF-7a | Step 9 with F-8, then V-5 | D-41 before Step 7 EXECUTE; D-42 (Step 9); D-55 (`/trade`) |
 | 8 | Step 8 + MF-7b | Step 10 (own order gateway) with F-10a, then 10B (spot); after a second go V-3 (needs Step 7), then V-4 (needs Steps 5 and 6), then F-7 | - |

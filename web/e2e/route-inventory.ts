@@ -52,6 +52,7 @@ export function createRouteInventory(): AuditRoute[] {
     { name: "pair trading timeline", path: "/pair-trading/timeline", ready: '[data-testid="pt-tl-lanes"]' },
     { name: "onchain", path: "/onchain", ready: '[data-testid="onchain-chart-ethereum"] canvas' },
     { name: "perp", path: "/perp", ready: '[data-testid="perp-pane-price"] canvas' },
+    { name: "research direction", path: "/research/direction", ready: '[data-testid="research-direction"]' },
     { name: "system", path: "/system", ready: '[data-testid="system-status-view"]' },
   ];
 }
