@@ -3,6 +3,8 @@
 ALFRED gives each value the days on which it was the current one (`realtime_start` to `realtime_end`). A value counts as
 known from the day after it appeared, 00:00 UTC. The pages keep using the keyless `fred_adapter`; nothing here touches it.
 
+- On a US holiday the markets of some series are open. FRED dates such a value a few days too early: the VIX of Monday 05-09-2022
+  "since" Friday 02-09. It counts as published with FRED's first vintage on or after its own day.
 - One request a second at most (FRED allows two). A 429 stops the run; the next run goes on where this one stopped.
 - The key stands in the address of every request, so no address and no exception text is ever logged or stored.
 - Terms: approved by the owner 25-12-26 for private research, with the notice at the bottom of every page.
@@ -10,6 +12,7 @@ known from the day after it appeared, 00:00 UTC. The pages keep using the keyles
 from __future__ import annotations
 
 import datetime as dt
+from bisect import bisect_left
 import os
 import threading
 import time
@@ -153,13 +156,20 @@ def full_history(client: Client, sid: str, dates: list[str]) -> pd.DataFrame:
     return whole
 
 
-def to_rows(sid: str, periods: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
+def _published(periods: pd.DataFrame, dates: list[str]) -> pd.Series:
+    """The start of each period; for one that starts before its own day, the first vintage that can hold it."""
+    early = periods["start"] < periods["date"]
+    return periods["start"].mask(early, periods.loc[early, "date"].map(lambda d: next(iter(dates[bisect_left(dates, d):]), d)))
+
+
+def to_rows(sid: str, periods: pd.DataFrame, dates: list[str]) -> tuple[pd.DataFrame, pd.Series]:
     """Lake rows and their knowledge times; a period that ends without a successor becomes an `absent` row."""
     starts = set(zip(periods["date"], periods["start"]))
     after = [None if e == LAST_DAY else str(_day(e) + DAY) for e in periods["end"]]
     gone = [a is not None and (d, a) not in starts for d, a in zip(periods["date"], after)]
     ended = pd.DataFrame({"date": periods["date"], "start": after, "value": None})[gone]
     df = pd.concat([periods[["date", "start", "value"]].assign(flag="ok"), ended.assign(flag="absent")], ignore_index=True)
+    df["start"] = _published(df, dates)
     df["value"] = pd.to_numeric(df["value"]).astype("Float64")
     df.loc[df["value"].isna() & df["flag"].eq("ok"), "flag"] = "missing"
     # Published during a US day, so known for certain when the next UTC day begins.
@@ -200,13 +210,13 @@ def pull(client: Client, sid: str) -> tuple[pd.DataFrame, pd.Series, dict[str, A
             first = min(then, default=LAST_DAY)
             # Days before the answer's first day slid out of a moving window; the lake keeps them.
             if {d: v for d, v in before.items() if d >= first} == then:
-                rows, known = to_rows(sid, part)
+                rows, known = to_rows(sid, part, dates)
                 fresh = known > pd.Timestamp(last, tz="UTC") + DAY       # what was cut at `last` is in the lake already
                 rows, known = rows[fresh], known[fresh]
                 return (rows, known, {"mode": "incremental", "vintages": len(new), **_counts(rows)}, {}) if len(rows) else None
     info = (client.get("series", series_id=sid).get("seriess") or [{}])[0]
     periods = full_history(client, sid, dates)
-    rows, known = to_rows(sid, periods)
+    rows, known = to_rows(sid, periods, dates)
     # FRED no longer knows a day that the lake holds, and says nothing about it: withdrawn, unless it is too many (W3).
     lost = sorted(d for d in set(before) - set(periods["date"]) if d >= periods["date"].min())
     if len(lost) > cs.SHRUNK_ROWS and len(lost) > cs.SHRUNK_SHARE * len(before):
