@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from api import main
 from api.analytics import direction_replay as replay, direction_sources, research_direction
-from api.analytics.direction_state.accept import NO_DATA, accept
+from api.analytics.direction_state.accept import CALCULATED, NO_DATA, accept
 from api.analytics.direction_state.fast import fast_lane, fast_sources
 from api.analytics.direction_state.profile import DirectionProfile
 from api.analytics.direction_state.start_model import START_MODEL
@@ -112,8 +112,8 @@ def test_the_shares_of_a_lane_make_one():
 
 # --- the job and the page ---------------------------------------------------------------------------------------------
 
-def fill(data):
-    put(pd.concat([pd.DataFrame({'series_id': sid, 'event_ts_utc': s.index, 'value': pd.array(s.to_numpy(), dtype='Float64'), 'quality_flag': 'backfill'})
+def fill(data, flag='backfill'):
+    put(pd.concat([pd.DataFrame({'series_id': sid, 'event_ts_utc': s.index, 'value': pd.array(s.to_numpy(), dtype='Float64'), 'quality_flag': flag})
                    for sid, s in data.items()], ignore_index=True))
 
 
@@ -150,6 +150,19 @@ def test_from_the_button_to_the_table_without_a_page_cache(page):
     assert (got['job']['status'], got['chart_health']['state'], got['live']) == ('done', 'current', {'shared': 0, 'same': 0, 'different': []})
     assert (got['result']['from'], got['result']['to']) == ('2026-11-18T00:00:00+00:00', LAST.isoformat())
     assert got['result']['evaluations'] == 48
+
+
+def test_hours_that_came_in_after_the_last_moment_still_count(page):
+    """A live hour is known when it is stored, minutes after it closed."""
+    data = series()
+    cut = LAST - pd.Timedelta(hours=5)
+    fill({k: v[:cut] for k, v in data.items()})
+    fill({k: v[cut + pd.Timedelta(hours=1):] for k, v in data.items()}, 'ok')
+    replay.run({'profile': profile().model_dump(), 'end': LAST.isoformat()})
+    table = pd.read_parquet(next(replay.folder().glob('*.parquet')))
+    expected, _ = rows(data, replay.FIRST.date().isoformat())
+    pd.testing.assert_frame_equal(table, expected, check_dtype=False)
+    assert table['at'].iloc[-1] == LAST and table['fast_code'].iloc[-1] == CALCULATED
 
 
 def test_without_prices_the_job_says_so(page):
