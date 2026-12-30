@@ -32,6 +32,15 @@ describe("DirectionStates", () => {
     expect(screen.getByTestId("live-check")).toHaveTextContent("Same answer as the live calculation at 9 of 10 moments. Different, for example: 2026-12-29 04:00 UTC.");
   });
 
+  it("speaks of no result: only its own warning names the price", async () => {
+    api.fetchResearchDirection.mockResolvedValue(answer({ result, live: { shared: 10, same: 10, different: [] } }));
+    const { container } = render(<DirectionStates />);
+    await screen.findByTestId("state-RG1");
+    const warning = "it says nothing about what the price did next";
+    expect(container).toHaveTextContent(warning);
+    expect(container.textContent!.replace(warning, "")).not.toMatch(/\b(returns?|profits?|pnl|sharpe|drawdowns?|prices?|gains?|performance)\b/i);
+  });
+
   it("asks once, and says why it waits when the research program is off", async () => {
     const asked = answer({ worker_on: false, job: { status: "queued", error_code: null } });
     api.fetchResearchDirection.mockResolvedValueOnce(answer({ worker_on: false })).mockResolvedValue(asked);

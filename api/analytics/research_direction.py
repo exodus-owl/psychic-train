@@ -26,10 +26,8 @@ def _profile() -> DirectionProfile | None:
 
 
 def _job(profile: DirectionProfile) -> ReplayJob | None:
-    job = queue.newest(queue.REPLAY)
-    if job is None or DirectionProfile.model_validate(job.params['profile']).profile_id != profile.profile_id:
-        return None
-    return ReplayJob(status=job.status, error_code=job.error_code)
+    job = queue.newest(queue.REPLAY, 'profile_id', profile.profile_id)
+    return None if job is None else ReplayJob(status=job.status, error_code=job.error_code)
 
 
 def _newest(profile_id: str):
@@ -41,13 +39,9 @@ def _live(profile_id: str, table: pd.DataFrame) -> LiveCheck:
     then = {at.isoformat(): tuple(None if pd.isna(v) else int(v) for v in row) for at, *row in
             table[['at', *(f'{name}_reading' for name in LANES)]].itertuples(index=False)}
     shared, different = 0, []
-    first = pd.Timestamp(table['at'].iloc[0])
-    month = table['at'].iloc[-1].replace(day=1)
-    while month >= first.replace(day=1):
-        rows = store.rows(month)
-        if not rows:
-            break                                                   # the live job began after this month
-        for row in rows:
+    month, first = (table['at'].iloc[k].normalize().replace(day=1) for k in (-1, 0))
+    while month >= first:
+        for row in store.rows(month):                               # none in a month without the live job
             was = then.get(row['evaluated_for_utc'])
             if row['profile_id'] != profile_id or was is None:
                 continue
@@ -73,7 +67,7 @@ def answer() -> ResearchDirection:
     try:
         result = path and Occurrence.model_validate_json(path.read_text(encoding='utf-8'))
         live = path and _live(profile.profile_id, pd.read_parquet(path.with_suffix('.parquet')))
-    except (OSError, ValueError):
+    except (OSError, ValueError, LookupError):                      # half a file, or a table without rows or columns
         return ResearchDirection(**head, chart_health=_health('unavailable', 'the stored answer cannot be read'))
     if result is None:
         return ResearchDirection(**head, chart_health=_health('unavailable', 'not calculated for these rules yet'))
@@ -86,7 +80,6 @@ def ask(now: datetime | None = None) -> ResearchDirection:
     profile = _profile()
     if profile is None:
         raise ValueError('Save a direction model first')
-    job = _job(profile)
-    if job is None or job.status not in ('queued', 'claimed'):
-        queue.enqueue(queue.REPLAY, {'profile': profile.model_dump(), 'end': moment(now or datetime.now(timezone.utc)).isoformat()})
+    queue.enqueue(queue.REPLAY, {'profile_id': profile.profile_id, 'profile': profile.model_dump(),
+                                 'end': moment(now or datetime.now(timezone.utc)).isoformat()}, unless_open=('profile_id', profile.profile_id))
     return answer()

@@ -50,7 +50,7 @@ def closed_bars(daily, period, today):
     if daily.empty:
         return pd.DataFrame(columns=['close', 'period', 'date', 'origin'])
     periods = daily['timestamp'].dt.tz_localize(None).dt.to_period(PERIODS[period][0])
-    names = daily['source'].astype(str)
+    names = daily['source'].map(str)                         # also a missing name is a name of its own
     if period == '1d':
         bars = pd.DataFrame({'close': daily['close'].to_numpy(), 'period': periods.to_numpy(),
                              'date': _days(daily['timestamp']), 'origin': names.to_numpy()}).set_index('period')

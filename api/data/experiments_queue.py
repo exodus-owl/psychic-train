@@ -176,12 +176,18 @@ def _job(row: sqlite3.Row) -> Job:
 
 # --- anyone -----------------------------------------------------------------------------------------------------------
 
-def enqueue(kind: str, params: Mapping[str, Any] | None = None, *, ingest_cutoff: int | None = None) -> str:
+def enqueue(kind: str, params: Mapping[str, Any] | None = None, *, ingest_cutoff: int | None = None,
+            unless_open: tuple[str, str] | None = None) -> str | None:
+    """A new job. With `unless_open=(name, value)` there is none, and the answer is None, while a job of this kind with
+    that parameter waits or runs."""
     if kind not in KINDS or kind == DIAGNOSTIC:
         raise ValueError(f"unknown job kind {kind!r}, or one that needs an input: use submit()")
     text = json.dumps(dict(params or {}), sort_keys=True, separators=(",", ":"), allow_nan=False)
     job_id = str(uuid.uuid4())
     with _write() as con:
+        if unless_open and con.execute("SELECT 1 FROM jobs WHERE kind = ? AND status IN ('queued', 'claimed') AND json_extract(params_json, ?) = ?",
+                                       (kind, f"$.{unless_open[0]}", unless_open[1])).fetchone():
+            return None
         con.execute("INSERT INTO jobs (job_id, kind, params_json, params_sha256, ingest_cutoff, status, created_utc) "
                     "VALUES (?, ?, ?, ?, ?, 'queued', ?)",
                     (job_id, kind, text, hashlib.sha256(f"{kind}\n{text}".encode()).hexdigest(), ingest_cutoff, _stamp(_now())))
@@ -286,12 +292,13 @@ def get(job_id: str) -> Job | None:
     return None if row is None else _job(row)
 
 
-def newest(kind: str) -> Job | None:
-    """The job of this kind that was asked last."""
+def newest(kind: str, name: str, value: str) -> Job | None:
+    """The job of this kind with this parameter that was asked last."""
     if not db_path().exists():
         return None
     with _connection() as con:
-        row = con.execute("SELECT * FROM jobs WHERE kind = ? ORDER BY created_utc DESC, job_id LIMIT 1", (kind,)).fetchone()
+        row = con.execute("SELECT * FROM jobs WHERE kind = ? AND json_extract(params_json, ?) = ? ORDER BY created_utc DESC, job_id LIMIT 1",
+                          (kind, f"$.{name}", value)).fetchone()
     return None if row is None else _job(row)
 
 

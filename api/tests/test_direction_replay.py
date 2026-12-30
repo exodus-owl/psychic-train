@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api import main
-from api.analytics import direction_replay as replay, direction_sources
+from api.analytics import direction_replay as replay, direction_sources, research_direction
 from api.analytics.direction_state.accept import NO_DATA, accept
 from api.analytics.direction_state.fast import fast_lane, fast_sources
 from api.analytics.direction_state.profile import DirectionProfile
@@ -177,13 +177,60 @@ def test_it_counts_where_the_live_job_said_the_same(page):
     assert client.get('/api/research/direction').json()['live'] == {'shared': 3, 'same': 2, 'different': [table.index[-3].isoformat()]}
 
 
-def test_a_broken_answer_never_breaks_the_page(page):
+@pytest.mark.parametrize('broken', ['answer', 'table', 'no rows', 'no columns', 'no table'])
+def test_a_broken_answer_never_breaks_the_page(page, broken):
     client, direction = page
     save_model(direction)
-    replay.folder().mkdir(parents=True)
-    (replay.folder() / f"{client.get('/api/research/direction').json()['profile_id']}_2026-11-25T20.json").write_text('{"half')
+    client.post('/api/research/direction/replay')
+    fill(series())
+    research_worker.work_once(research_worker.Heart('w1'))
+    answer, table = next(replay.folder().glob('*.json')), next(replay.folder().glob('*.parquet'))
+    whole = pd.read_parquet(table)
+    if broken == 'answer':
+        answer.write_text('{"half')
+    elif broken == 'table':
+        table.write_bytes(b'PAR1')
+    elif broken == 'no table':
+        table.unlink()
+    else:
+        (whole.iloc[:0] if broken == 'no rows' else whole[['at']]).to_parquet(table)
     got = client.get('/api/research/direction')
     assert got.status_code == 200 and got.json()['chart_health']['state'] == 'unavailable' and got.json()['result'] is None
+
+
+def test_the_comparison_goes_past_a_month_without_the_live_job(world):  # noqa: F811
+    at = pd.date_range('2026-09-30T16:00Z', '2026-12-01T00:00Z', freq='4h')
+    table = pd.DataFrame({'at': at} | {f'{n}_reading': pd.array([1] * len(at), dtype='Int8') for n in replay.LANES})
+    for k in (0, 1):                                                     # nothing in October, November or December
+        store.append(at[k].to_pydatetime(), {'evaluated_for_utc': at[k].isoformat(), 'profile_id': 'p', 'fast': {'reading': 1},
+                                             'lanes': {n: {'reading': 1} for n in replay.LANES[:4]}})
+    assert research_direction._live('p', table).model_dump() == {'shared': 2, 'same': 2, 'different': []}
+
+
+def test_going_back_to_earlier_rules_finds_their_job_and_asks_no_second_one(page):
+    client, direction = page
+    save_model(direction)
+    ask = lambda: client.post('/api/research/direction/replay').json()['job']['status']                              # noqa: E731
+    other = START_MODEL.config.model_dump() | {'name': 'other'}
+    def switch(config, expected):
+        return direction.post('/api/direction/config', json={'expected_revision': expected, 'config': config}).json()['revision']
+    assert ask() == 'queued'
+    revision = switch(other, direction.get('/api/direction').json()['revision'])
+    assert client.get('/api/research/direction').json()['job'] is None and ask() == 'queued' and queue.counts()['queued'] == 2
+    switch(START_MODEL.config.model_dump(), revision)
+    assert client.get('/api/research/direction').json()['job']['status'] == 'queued'
+    assert ask() == 'queued' and queue.counts()['queued'] == 2
+
+
+@pytest.mark.parametrize('names, said', [
+    (['x'] * 21, ['x', 'x']), (['z', 'a'] * 10 + ['z'], ['a, z', 'a, z']), (['a'] * 11 + ['b'] * 10, ['a', 'b']),
+    ([None] * 21, ['None', 'None']), ([None] + ['x'] * 20, ['x', 'x']), (['x'] * 12 + [None] * 9, ['x', 'nan, x'])])
+def test_the_source_of_a_week_names_every_source_in_it(names, said):
+    days = pd.date_range('2026-11-05', periods=21, tz='UTC')                     # two whole weeks: 9 to 15 and 16 to 22 November
+    daily = pd.DataFrame({'timestamp': days, 'close': 1.0, 'source': names})
+    bars = direction_sources.closed_bars(daily, '1w', pd.Timestamp('2026-11-26', tz='UTC'))
+    assert list(bars['date']) == ['2026-11-15', '2026-11-22'] and list(bars['origin']) == said
+    assert direction_sources.closed_bars(daily.iloc[:0], '1w', days[-1]).empty and direction_sources.closed_bars(daily.iloc[:3], '1w', days[-1]).empty
 
 
 def test_no_answer_speaks_of_a_result():
