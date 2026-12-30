@@ -106,6 +106,7 @@ test.describe("RFC-004 unified freshness strip and ChartStatus across all pages"
       "/pairs": '[data-testid="pairs-chart-status"]',
       "/onchain": '[data-testid="onchain-comparison-chart-status"]',
       "/perp": '[data-testid="perp-chart-status-price"]',
+      "/research/direction": '[data-testid="research-direction-status"]',
     };
 
     for (const route of routes) {

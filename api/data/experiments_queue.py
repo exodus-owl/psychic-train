@@ -32,7 +32,8 @@ from api.data import cache
 SCHEMA_VERSION = 2
 WORKER_ID, WORKER_NAME = "mysite_research_worker", "research-worker"     # its switch, and its heartbeat
 DIAGNOSTIC = "diagnostic_transform"
-KINDS = ("lake_probe", "canary_selftest", DIAGNOSTIC)
+REPLAY = "direction_replay"
+KINDS = ("lake_probe", "canary_selftest", DIAGNOSTIC, REPLAY)
 STATUSES = ("pending_input", "queued", "claimed", "done", "failed", "cancelled")
 LEASE = timedelta(minutes=10)
 MAX_ATTEMPTS = 3
@@ -282,6 +283,15 @@ def get(job_id: str) -> Job | None:
         return None
     with _connection() as con:
         row = con.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+    return None if row is None else _job(row)
+
+
+def newest(kind: str) -> Job | None:
+    """The job of this kind that was asked last."""
+    if not db_path().exists():
+        return None
+    with _connection() as con:
+        row = con.execute("SELECT * FROM jobs WHERE kind = ? ORDER BY created_utc DESC, job_id LIMIT 1", (kind,)).fetchone()
     return None if row is None else _job(row)
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import math
 
+import numpy as np
 import pandas as pd
 
 from api.analytics.indicators.rsi import compute_rsi
@@ -39,27 +40,32 @@ def _daily(symbol, today):
     return frame.loc[valid]
 
 
+def _days(stamps):
+    """`2026-12-30` for every stamp; many times faster than `strftime`, and a replay asks it for every day."""
+    return np.datetime_as_string(stamps.dt.tz_localize(None).to_numpy('datetime64[ns]'), unit='D').astype(object)
+
+
 def closed_bars(daily, period, today):
     """Aggregate only complete periods with every expected daily candle present."""
     if daily.empty:
         return pd.DataFrame(columns=['close', 'period', 'date', 'origin'])
     periods = daily['timestamp'].dt.tz_localize(None).dt.to_period(PERIODS[period][0])
+    names = daily['source'].astype(str)
     if period == '1d':
         bars = pd.DataFrame({'close': daily['close'].to_numpy(), 'period': periods.to_numpy(),
-                             'date': daily['timestamp'].dt.strftime('%Y-%m-%d').to_numpy(),
-                             'origin': daily['source'].astype(str).to_numpy()}).set_index('period')
+                             'date': _days(daily['timestamp']), 'origin': names.to_numpy()}).set_index('period')
     else:
         groups = daily.groupby(periods, sort=True)
         bars = groups.agg(close=('close', 'last'), count=('timestamp', 'size'),
-                          first=('timestamp', 'min'), last=('timestamp', 'max'),
-                          origin=('source', lambda s: ', '.join(sorted(set(s.astype(str))))))
+                          first=('timestamp', 'min'), last=('timestamp', 'max'))
+        bars['origin'] = names.iloc[0] if names.nunique() == 1 else names.groupby(periods).agg(lambda s: ', '.join(sorted(set(s))))
         start = bars.index.start_time.tz_localize('UTC')
         end = (bars.index.end_time.normalize() + pd.Timedelta(days=1)).tz_localize('UTC')
         complete = ((end <= today) & (bars['count'].to_numpy() == (end - start).days)
                     & (bars['first'].to_numpy() == start.to_numpy())
                     & (bars['last'].to_numpy() == (end - pd.Timedelta(days=1)).to_numpy()))
         bars = bars.loc[complete].copy()
-        bars['date'] = bars['last'].dt.strftime('%Y-%m-%d')
+        bars['date'] = _days(bars['last'])
     # Indicators must not bridge an omitted/incomplete period.
     if not bars.empty:
         ordinals = bars.index.asi8
@@ -85,15 +91,15 @@ def _observation(identifier, label, period, unit, transform, value, date, source
     return result
 
 
-def build_catalogue(today=None):
-    cut = datetime.now(timezone.utc) if today is None else pd.Timestamp(today).to_pydatetime()
-    today = utc_today() if today is None else pd.Timestamp(today).tz_convert('UTC').normalize()
+def price_sources(today, daily=_daily):
+    """The sources that need nothing but daily bars: the first 21, and after them the 200-day distance. `daily(symbol,
+    today)` gives the closed days before `today`; the site reads its cache, the replay the research store."""
     result = []
     frames = {}
     errors = {}
     for symbol in ('BTC', 'ETH'):
         try:
-            frames[symbol] = _daily(symbol, today)
+            frames[symbol] = daily(symbol, today)
         except Exception:
             frames[symbol] = pd.DataFrame()
             errors[symbol] = 'Cached daily source is unreadable or ambiguous'
@@ -129,6 +135,23 @@ def build_catalogue(today=None):
                                errors.get('ETH', 'No aligned complete week'),
                                None if last is None else [float(last['close_eth']), float(last['close_btc'])],
                                (today.tz_localize(None).to_period('W-SUN') - 1).end_time.date().isoformat()))
+    days = closed_bars(frames['BTC'], '1d', today).iloc[-SEASON_DAYS:]
+    n = len(days)
+    result.append(_observation(
+        'btc.200d.distance', 'BTC distance from its 200-day average', '1d', '%',
+        '100 × (last closed day / simple mean of the last 200 closed days − 1)',
+        float((days['close'].iloc[-1] / days['close'].mean() - 1) * 100) if n == SEASON_DAYS else None,
+        days['date'].iloc[-1] if n else None,
+        f"Cached BTC OHLCV · {days['origin'].iloc[-1]}" if n else 'Cached BTC OHLCV', today,
+        errors.get('BTC', 'Fewer than 200 consecutive closed days'), days[['close', 'date', 'origin']].to_dict('records'),
+        (today - pd.Timedelta(days=1)).date().isoformat(), lanes=['cycle', 'htf']))
+    return result
+
+
+def build_catalogue(today=None):
+    cut = datetime.now(timezone.utc) if today is None else pd.Timestamp(today).to_pydatetime()
+    today = utc_today() if today is None else pd.Timestamp(today).tz_convert('UTC').normalize()
+    *result, season = price_sources(today)
     try:
         history = liqtide_adapter.read_history_series()
         archive_error = None
@@ -157,15 +180,4 @@ def build_catalogue(today=None):
                                    row['stamp'].date().isoformat() if row is not None else None,
                                    f'LiqTide archived metrics.{key} history · upstream observation dates', today,
                                    archive_error or 'No archived source observation in the last closed period'))
-    result.append(direction_observation(cut=cut))
-    days = closed_bars(frames['BTC'], '1d', today).iloc[-SEASON_DAYS:]
-    n = len(days)
-    result.append(_observation(
-        'btc.200d.distance', 'BTC distance from its 200-day average', '1d', '%',
-        '100 × (last closed day / simple mean of the last 200 closed days − 1)',
-        float((days['close'].iloc[-1] / days['close'].mean() - 1) * 100) if n == SEASON_DAYS else None,
-        days['date'].iloc[-1] if n else None,
-        f"Cached BTC OHLCV · {days['origin'].iloc[-1]}" if n else 'Cached BTC OHLCV', today,
-        errors.get('BTC', 'Fewer than 200 consecutive closed days'), days[['close', 'date', 'origin']].to_dict('records'),
-        (today - pd.Timedelta(days=1)).date().isoformat(), lanes=['cycle', 'htf']))
-    return result + direction_listed.catalogue(cut)
+    return [*result, direction_observation(cut=cut), season, *direction_listed.catalogue(cut)]

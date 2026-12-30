@@ -59,7 +59,7 @@ from api.routers import discovery as discovery_router
 from api.routers import equities
 from api.routers import pair_trading
 from api.routers import baskets, chart_markers, freshness, layout, narrative, onchain_activity, pairs, perp, refresh, regime, screener, symbols, system, watchlist
-from api.routers import bitcoin_context, catalog, direction
+from api.routers import bitcoin_context, catalog, direction, research_direction
 from api.analytics.pair_trading import timeline_index
 from api.analytics.pair_trading import warm as pair_trading_warm
 from api.middleware.server_timing import ServerTimingMiddleware
@@ -174,6 +174,7 @@ app.include_router(symbols.router)
 app.include_router(chart_markers.router)
 app.include_router(perp.router)
 app.include_router(direction.router)
+app.include_router(research_direction.router)
 app.include_router(bitcoin_context.router)
 app.include_router(freshness.router)
 app.include_router(system.router)

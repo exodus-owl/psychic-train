@@ -4,13 +4,15 @@
     uv run --project api python -m api.scripts.research_worker enqueue lake_probe
     uv run --project api python -m api.scripts.research_worker status
 
-It takes jobs from `experiments_queue` one at a time, reads the lake READ_ONLY and writes nothing but its answer. It opens no
+It takes jobs from `experiments_queue` one at a time, reads the lake READ_ONLY and writes nothing but its answer (that of a
+replay lies in `research/direction/`). It opens no
 other store of the site, asks nothing from the internet and downloads no extension; a guard test keeps it that way. It is off
 until the owner turns `mysite_research_worker` on in `system_toggles.json`; while it is off it waits and takes no job.
 
 Its jobs: `lake_probe` counts what the lake holds. `canary_selftest` proves on a small lake of its own that a question about
 the past gets the same answer after new data came in. `diagnostic_transform` calculates one of the five diagnostics of the
-catalog: numbers come in as a file, the answer goes out as a file, and it reads nothing else.
+catalog: numbers come in as a file, the answer goes out as a file, and it reads nothing else. `direction_replay` repeats the owner's direction rules every
+four hours since 2021 and counts how the market states occurred; the rules travel in the job.
 """
 from __future__ import annotations
 
@@ -171,12 +173,21 @@ def diagnostic_transform(job: queue.Job) -> bytes:
     return out.getvalue()
 
 
+def direction_replay(job: queue.Job) -> dict[str, Any]:
+    from api.analytics import direction_replay as replay
+
+    try:
+        return replay.run(job.params)
+    except replay.NoBars as e:
+        raise JobError("no_hourly_prices") from e
+
+
 class JobError(RuntimeError):
     """The job failed; the text is the error code."""
 
 
 HANDLERS: dict[str, Callable[[queue.Job], Any]] = {"lake_probe": lake_probe, "canary_selftest": canary_selftest,
-                                                  queue.DIAGNOSTIC: diagnostic_transform}
+                                                  queue.DIAGNOSTIC: diagnostic_transform, queue.REPLAY: direction_replay}
 
 
 # --- the loop ---------------------------------------------------------------------------------------------------------
@@ -257,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("run", help="take jobs until stopped")
     add = commands.add_parser("enqueue", help="add one job")
-    add.add_argument("kind", choices=[k for k in queue.KINDS if k != queue.DIAGNOSTIC])
+    add.add_argument("kind", choices=[k for k in queue.KINDS if k not in (queue.DIAGNOSTIC, queue.REPLAY)])
     commands.add_parser("status", help="heartbeat and number of jobs per state")
     commands.add_parser("selftest", help="what canary_selftest runs; needs an empty data root")
     args = parser.parse_args(argv)
