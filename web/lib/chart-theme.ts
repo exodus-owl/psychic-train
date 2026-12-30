@@ -3,10 +3,10 @@
  * (Step 3 audit fix / Step Q Q-D3).
  *
  * Mirrors the Paper (`:root`) and Dusk (`:root[data-palette="dusk"] [data-board-surface="comparison"]`)
- * plot tokens in `web/app/globals.css`, and observes `data-palette` mutations on `<html>`.
+ * plot tokens in `web/app/globals.css`, and delegates palette observation to `web/lib/palette.ts`.
  */
 
-export type ChartPalette = "paper" | "dusk";
+import { readPalette, subscribePalette, type Palette } from "@/lib/palette";
 
 export type ChartSeriesColors = readonly [
   string,
@@ -20,7 +20,7 @@ export type ChartSeriesColors = readonly [
 ];
 
 export interface ChartTheme {
-  readonly palette: ChartPalette;
+  readonly palette: Palette;
   readonly bg: string;
   readonly panel: string;
   readonly grid: string;
@@ -79,66 +79,19 @@ const DUSK_THEME: ChartTheme = {
   ],
 };
 
-function readToken(style: CSSStyleDeclaration | null, name: string, fallback: string): string {
-  if (!style) return fallback;
-  const val = style.getPropertyValue(name).trim();
-  return val.length > 0 ? val : fallback;
+export function resolveChartTheme(palette: Palette = typeof document === "undefined" ? "paper" : readPalette()): ChartTheme {
+  return palette === "dusk" ? DUSK_THEME : PAPER_THEME;
 }
 
-export function getCurrentPalette(): ChartPalette {
-  if (typeof document === "undefined") return "paper";
-  return document.documentElement.getAttribute("data-palette") === "dusk" ? "dusk" : "paper";
-}
-
-export function resolveChartTheme(palette: ChartPalette = getCurrentPalette(), element?: Element | null): ChartTheme {
-  const base = palette === "dusk" ? DUSK_THEME : PAPER_THEME;
-  if (!element || typeof window === "undefined" || typeof window.getComputedStyle !== "function") {
-    return base;
-  }
-  const style = window.getComputedStyle(element);
-  const axis = readToken(style, "--an-axis", base.axis);
-  const ink3 = readToken(style, "--an-ink-3", base.ink3);
-  return {
-    palette,
-    bg: readToken(style, "--an-bg", base.bg),
-    panel: readToken(style, "--an-panel", base.panel),
-    grid: readToken(style, "--an-grid", base.grid),
-    axis,
-    ink1: readToken(style, "--an-ink-1", base.ink1),
-    ink2: readToken(style, "--an-ink-2", base.ink2),
-    ink3,
-    crosshair: axis,
-    marker: ink3,
-    series: [
-      readToken(style, "--series-1", base.series[0]),
-      readToken(style, "--series-2", base.series[1]),
-      readToken(style, "--series-3", base.series[2]),
-      readToken(style, "--series-4", base.series[3]),
-      readToken(style, "--series-5", base.series[4]),
-      readToken(style, "--series-6", base.series[5]),
-      readToken(style, "--series-7", base.series[6]),
-      readToken(style, "--series-8", base.series[7]),
-    ],
-  };
-}
-
-export function subscribeChartTheme(
-  onChange: (theme: ChartTheme) => void,
-  element?: Element | null,
-): () => void {
+export function subscribeChartTheme(onChange: (theme: ChartTheme) => void): () => void {
   if (typeof document === "undefined" || typeof MutationObserver === "undefined") {
     return () => undefined;
   }
-  let current = getCurrentPalette();
-  const observer = new MutationObserver(() => {
-    const next = getCurrentPalette();
+  let current = readPalette();
+  return subscribePalette(() => {
+    const next = readPalette();
     if (next === current) return;
     current = next;
-    onChange(resolveChartTheme(next, element));
+    onChange(resolveChartTheme(next));
   });
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-palette"],
-  });
-  return () => observer.disconnect();
 }

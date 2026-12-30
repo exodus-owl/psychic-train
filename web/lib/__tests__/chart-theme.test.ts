@@ -1,69 +1,71 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  getCurrentPalette,
-  resolveChartTheme,
-  subscribeChartTheme,
-  type ChartTheme,
-} from "@/lib/chart-theme";
+import { resolveChartTheme, subscribeChartTheme, type ChartTheme } from "@/lib/chart-theme";
+
+const GLOBALS_CSS = fs.readFileSync(path.resolve(__dirname, "../../app/globals.css"), "utf8");
+
+function extractBlock(css: string, selector: string): Record<string, string> {
+  const start = css.indexOf(selector);
+  if (start === -1) throw new Error(`Selector not found in globals.css: ${selector}`);
+  const open = css.indexOf("{", start);
+  const close = css.indexOf("}", open);
+  const body = css.slice(open + 1, close);
+  const vars: Record<string, string> = {};
+  for (const match of body.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+    vars[match[1]] = match[2].trim();
+  }
+  return vars;
+}
+
+function expectMatchesBlock(theme: ChartTheme, vars: Record<string, string>) {
+  expect(theme.bg).toBe(vars["--an-bg"]);
+  expect(theme.panel).toBe(vars["--an-panel"]);
+  expect(theme.grid).toBe(vars["--an-grid"]);
+  expect(theme.axis).toBe(vars["--an-axis"]);
+  expect(theme.ink1).toBe(vars["--an-ink-1"]);
+  expect(theme.ink2).toBe(vars["--an-ink-2"]);
+  expect(theme.ink3).toBe(vars["--an-ink-3"]);
+  expect(theme.crosshair).toBe(vars["--an-axis"]);
+  expect(theme.marker).toBe(vars["--an-ink-3"]);
+  expect(theme.series).toEqual([
+    vars["--series-1"],
+    vars["--series-2"],
+    vars["--series-3"],
+    vars["--series-4"],
+    vars["--series-5"],
+    vars["--series-6"],
+    vars["--series-7"],
+    vars["--series-8"],
+  ]);
+}
 
 afterEach(() => {
   document.documentElement.removeAttribute("data-palette");
 });
 
 describe("chart-theme (Step 3 audit fix / Q-D3)", () => {
-  it("resolves exact Paper tokens matching globals.css", () => {
+  it("matches every --an-* and --series-* token in globals.css for Paper", () => {
+    const paperVars = extractBlock(GLOBALS_CSS, ":root {");
     const theme = resolveChartTheme("paper");
     expect(theme.palette).toBe("paper");
-    expect(theme.bg).toBe("#fffdf8");
-    expect(theme.panel).toBe("#fffdf8");
-    expect(theme.grid).toBe("#ded5c8");
-    expect(theme.axis).toBe("#857361");
-    expect(theme.ink1).toBe("#27211c");
-    expect(theme.ink2).toBe("#55483d");
-    expect(theme.ink3).toBe("#65594d");
-    expect(theme.series).toEqual([
-      "#2463a0",
-      "#a34221",
-      "#247452",
-      "#514391",
-      "#a34971",
-      "#355b2b",
-      "#8a6000",
-      "#a33438",
-    ]);
+    expectMatchesBlock(theme, paperVars);
   });
 
-  it("resolves exact Dusk dark-plot tokens matching globals.css", () => {
+  it("matches every --an-* and --series-* token in globals.css for Dusk", () => {
+    const duskVars = extractBlock(GLOBALS_CSS, ':root[data-palette="dusk"] [data-board-surface="comparison"] {');
     const theme = resolveChartTheme("dusk");
     expect(theme.palette).toBe("dusk");
-    expect(theme.bg).toBe("#1d1b18");
-    expect(theme.panel).toBe("#1d1b18");
-    expect(theme.grid).toBe("#332e29");
-    expect(theme.axis).toBe("#9d9284");
-    expect(theme.ink1).toBe("#f6eee3");
-    expect(theme.ink2).toBe("#d7ccbe");
-    expect(theme.ink3).toBe("#b8aa98");
-    expect(theme.series).toEqual([
-      "#6db3f2",
-      "#f29368",
-      "#59cc96",
-      "#a598f2",
-      "#f08db8",
-      "#84cc74",
-      "#eab849",
-      "#f27c80",
-    ]);
+    expectMatchesBlock(theme, duskVars);
   });
 
-  it("detects current palette from documentElement data-palette", () => {
-    expect(getCurrentPalette()).toBe("paper");
+  it("defaults to current documentElement data-palette when called without args", () => {
+    expect(resolveChartTheme().palette).toBe("paper");
     document.documentElement.setAttribute("data-palette", "dusk");
-    expect(getCurrentPalette()).toBe("dusk");
-    document.documentElement.setAttribute("data-palette", "paper");
-    expect(getCurrentPalette()).toBe("paper");
+    expect(resolveChartTheme().palette).toBe("dusk");
   });
 
-  it("notifies subscribers once per palette toggle and stops after unsubscribe", async () => {
+  it("notifies subscribers once per real palette change and stops after unsubscribe", async () => {
     const seen: ChartTheme[] = [];
     const onChange = vi.fn((t: ChartTheme) => seen.push(t));
     const off = subscribeChartTheme(onChange);
@@ -72,7 +74,6 @@ describe("chart-theme (Step 3 audit fix / Q-D3)", () => {
     await Promise.resolve();
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(seen[0]?.palette).toBe("dusk");
-    expect(seen[0]?.bg).toBe("#1d1b18");
 
     // Setting same palette again does not re-notify
     document.documentElement.setAttribute("data-palette", "dusk");
@@ -84,7 +85,6 @@ describe("chart-theme (Step 3 audit fix / Q-D3)", () => {
     await Promise.resolve();
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(seen[1]?.palette).toBe("paper");
-    expect(seen[1]?.bg).toBe("#fffdf8");
 
     // Unsubscribe stops future notifications
     off();

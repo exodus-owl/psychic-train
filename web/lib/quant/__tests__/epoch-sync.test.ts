@@ -141,4 +141,62 @@ describe("quant epoch-sync (S3-G1)", () => {
     offA();
     offB();
   });
+
+  it("delivers cursor updates when two different sources or an unsourced caller act in the same frame (F1)", () => {
+    const f = fakeFrames();
+    const bus = createEpochSync({}, f.frames);
+
+    const setA = vi.fn();
+    const setB = vi.fn();
+    const offA = subscribeCursor(bus, { current: Object.assign(() => {}, { setCursor: setA }) }, "island:a");
+    const offB = subscribeCursor(bus, { current: Object.assign(() => {}, { setCursor: setB }) }, "island:b");
+
+    // Example 1: island:a sets cursor, island:b sets anchor in the same frame -> island:b must still receive 5000
+    bus.set({ cursorMs: 5_000 }, "island:a");
+    bus.set({ anchorMs: 1 }, "island:b");
+    f.tick();
+    expect(setB).toHaveBeenCalledTimes(1);
+    expect(setB).toHaveBeenCalledWith(5_000);
+
+    // Example 2: island:a sets 1000, then unsourced caller sets 2000 in the same frame -> island:a must receive 2000
+    setA.mockClear();
+    bus.set({ cursorMs: 1_000 }, "island:a");
+    bus.set({ cursorMs: 2_000 });
+    f.tick();
+    expect(setA).toHaveBeenCalledTimes(1);
+    expect(setA).toHaveBeenCalledWith(2_000);
+
+    offA();
+    offB();
+  });
+
+  it("terminates after at most 2 flushes when two echoing islands set in the same frame", () => {
+    const f = fakeFrames();
+    const bus = createEpochSync({}, f.frames);
+
+    const setA = vi.fn((ms: number | null) => {
+      bus.set({ cursorMs: ms }, "island:a");
+    });
+    const setB = vi.fn((ms: number | null) => {
+      bus.set({ cursorMs: ms }, "island:b");
+    });
+
+    const offA = subscribeCursor(bus, { current: Object.assign(() => {}, { setCursor: setA }) }, "island:a");
+    const offB = subscribeCursor(bus, { current: Object.assign(() => {}, { setCursor: setB }) }, "island:b");
+
+    bus.set({ cursorMs: 7_000 }, "island:a");
+    bus.set({ anchorMs: 2 }, "island:b");
+    let flushes = 0;
+    while (f.pending() > 0 && flushes < 10) {
+      flushes += 1;
+      f.tick();
+    }
+
+    expect(flushes).toBeLessThanOrEqual(2);
+    expect(f.pending()).toBe(0);
+    expect(setB).toHaveBeenCalledWith(7_000);
+
+    offA();
+    offB();
+  });
 });

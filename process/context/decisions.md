@@ -530,3 +530,16 @@ D-32 and D-33 were each given out twice. Next to D-2, "D-32" means the BTC marke
 | D-2 | Labels and backtest statistics on `/backtest`, `/research` only; verdict-free transforms allowed in Quant Mode everywhere. D-52 (23-12-26) adds one exception, for calculated readings in the direction area of `/` only. | All D-2 banned outputs stay deleted on monitoring pages; D-14/D-32/D-33/D-34/D-35 keep their exact scopes. |
 | Non-goal "standalone charts/indicators page" | Lifted for `/backtest`, `/research`, `/workbench`. | Still a non-goal for every monitoring page (Quant Mode transforms overlay existing charts; they add no standalone page). |
 | Non-goal "signal generation, scoring" | Lifted for `/backtest`, `/research` only. | Never on `/workbench` or monitoring pages. |
+| Non-goal "computed 'outperforming' label, rank text or 'rising/hottest' verdict on any chart" | Kept on monitoring pages. | No such label leaks into monitoring routes. |
+| D-32 ("no strategy statistics" on BTC legs) | Kept. | The dormant BTC legs strip (D-35) gains no backtest statistic. |
+| D-33 (no confidence/probability, sizing, leverage, levels in PERP) | Kept. | `/perp` gains no backtest number. |
+
+**Guards:** `test_perp_label_scope.py` (`LABEL_PATTERN`, `PERP_LABEL_ALLOWED`, `DIRECTION_LABEL_ALLOWED`,
+`SOURCE_ROOTS`, route inventory `web/e2e/route-inventory.ts`): at most the `/backtest` and `/research` file scopes, and
+only if a later step needs them (Steps 6 and 8 need none)
+(not `/workbench`, not Quant Mode transform modules);
+scan roots and the planted-label negative tests stay. `PAGE_ROUTER_CONTRACTS` / `find_unregistered_page_routers`:
+research routers registered with a domain and `chart_health` like any page (no `UTILITY_ROUTERS` shortcut).
+`BANNED_COPY_RE`: unchanged (dataset metadata stays verdict-free). `freshness-coverage-guard.test.ts`: no exemption;
+research pages mount `<FreshnessStrip />`, research charts mount `<ChartStatus />`. New at that step: a guard that no
+monitoring-page module imports research/backtest modules; every backtest data reader registered in the causal canary.

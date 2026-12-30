@@ -49,21 +49,23 @@ export function createEpochSync(initial: Partial<EpochState> = {}, frames: Frame
   const state: EpochState = { rangeMs: null, cursorMs: null, anchorMs: null, asofMs: null };
   const listeners = new Set<EpochListener>();
   let frame = 0;
-  let lastSource: EpochSource | undefined;
+  let source: EpochSource | undefined;
+  let mixed = false;
 
   const flush = () => {
     frame = 0;
-    const src = lastSource;
-    lastSource = undefined;
+    const from = mixed ? undefined : source;
+    source = undefined;
+    mixed = false;
     const snapshot = { ...state };
-    if (src !== undefined) {
-      listeners.forEach((l) => l(snapshot, src));
+    if (from !== undefined) {
+      listeners.forEach((l) => l(snapshot, from));
     } else {
       listeners.forEach((l) => l(snapshot));
     }
   };
 
-  const set = (change: Partial<EpochState>, source?: EpochSource) => {
+  const set = (change: Partial<EpochState>, from?: EpochSource) => {
     if (change.rangeMs !== undefined && change.rangeMs !== null) {
       checkMs("rangeMs[0]", change.rangeMs[0]);
       checkMs("rangeMs[1]", change.rangeMs[1]);
@@ -76,8 +78,11 @@ export function createEpochSync(initial: Partial<EpochState> = {}, frames: Frame
       checkMs("brushMs[1]", change.brushMs[1]);
     }
     Object.assign(state, change);
-    if (source !== undefined) lastSource = source;
-    if (!frame && listeners.size) frame = frames.request(flush);
+    if (listeners.size) {
+      mixed ||= frame !== 0 && from !== source;
+      source = from;
+      if (!frame) frame = frames.request(flush);
+    }
   };
 
   set(initial);
@@ -91,7 +96,8 @@ export function createEpochSync(initial: Partial<EpochState> = {}, frames: Frame
     dispose() {
       if (frame) frames.cancel(frame);
       frame = 0;
-      lastSource = undefined;
+      source = undefined;
+      mixed = false;
       listeners.clear();
     },
   };
