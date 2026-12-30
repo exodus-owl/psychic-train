@@ -1,13 +1,13 @@
 ---
 name: research:governance-d39-d42-draft
-description: "Approved decision text for D-39 to D-52; D-43 stands in the ops spec, D-49 in the Step O spec (D-39 to D-42: deep bitemporal retention + DuckLake allowlist, Backtesting/Quant Mode exception, sandboxed AI Discovery, isolated deterministic execution + Tailscale-only Linux host), with the North Star non-goals and CI guards each one touches and the invariants that must not be weakened."
+description: "Approved decision text for D-39 to D-52, and the proposed D-55, D-56 and D-57; D-43 stands in the ops spec, D-49 in the Step O spec (D-39 to D-42: deep bitemporal retention + DuckLake allowlist, Backtesting/Quant Mode exception, sandboxed AI Discovery, isolated deterministic execution + Tailscale-only Linux host), with the North Star non-goals and CI guards each one touches and the invariants that must not be weakened."
 keywords: governance, decisions, d-39, d-40, d-41, d-42, ducklake, bitemporal, retention, quant mode, backtesting, ai discovery, execution, tailscale, linux host, guards, north star
 date: 09-12-26
 revision: r3 (09-12-26) — owner decisions on FRED key, extension install and experiments_queue applied after validator r2 PASS; syncs 10-12-26: D-40/D-41 with Step 8 r2.1, D-42 with Step 9 r2, Step 10 r2 and Step 11 r2.1
 status: APPROVED 21-12-26 (owner decisions brief): D-39, D-40, D-41, D-42, D-45, D-48 approved (D-43 in the ops spec); D-44, D-46, D-47 approved earlier; D-49, D-50 approved 22-12-26; D-51 and D-52 approved 23-12-26. Not yet recorded in decisions.md or north-star.md: each is recorded with the first PR of its step.
 ---
 
-# Governance: D-39 .. D-52 (approved)
+# Governance: D-39 .. D-52 (approved), D-55 .. D-57 (proposed)
 
 **STATUS: APPROVED 21-12-26** — every decision in this file is approved by the owner (D-39 to D-42, D-45, D-48 on 21-12-26 with the syncs in each status line; D-44 on 14-12-26; D-46 on 18-12-26; D-47 on 19-12-26; D-49, Step O, on 22-12-26, text in the Step O spec; D-50, Step C, on 22-12-26, D-51, Step Q, and D-52, Step V, on 23-12-26, at the end of the decisions below). Validator r2 PASS; owner decisions of 09-12-26 applied.
 The former POST-MERGE SYNC tags were re-checked against main 40987387 on 22-12-26 and are closed.
@@ -513,6 +513,33 @@ entry (approved). Resolved 10-12-26 and removed: D-42 package location (`api/exe
 - **Reason:** the owner confirmed on 28-12-26 what the system is for; the older decisions were written for a program that trades BTC and ETH, long only, by itself, and for a site that proposes nothing.
 - **Alternatives:** a yes or no per trade at first, signed with a passkey (chosen on 28-12-26, taken back by the owner on 30-12-26; studies find that it mostly makes a tested strategy worse, and it asks for a road from the site to the order program); a yes that places the order from the site (rejected: then the site could trade).
 - **Status:** **PROPOSED.** Judged by agy first. Recorded in `decisions.md` and the North Star with the first PR of the trade page.
+
+## D-56 BTC war room: one page with the cycles and the owner's own drawings (PROPOSED 30-12-26; specified in `step-F-finder-btc-war-room-spec.md`)
+
+- **Decision (draft, waits for the owner's approval):**
+  1. The page `/btc-war-room` may exist. **This is an exception to the North Star non-goal "A standalone charts/indicators page", for this one page.** It shows Bitcoin since 2015 with the last three cycles and the time since the last high, the RSI, Bitcoin against the other coins, and background series.
+  2. It is a monitoring page: D-2 holds in full. No computed name of a phase or state, no score, count of agreeing signs, vote, exposure, entry, exit or expectation.
+  3. The owner may draw and write on it. His lines and words are shown as his notes, in his words. They are stored as points in time and price, outside the repository, never changed in place and never thrown away.
+  4. Neutral marks for measured facts may be switched on ("RSI closed above its falling line"), from a closed list, all in one look, off by default.
+  5. Phases worked out by the computer, how often a rule fires and later its results stand only on `/research/btc-cycles` (D-40).
+  6. Nothing on this page feeds the direction model (D-34, D-52), the Perp hand-over (D-33) or the order program. A drawing becomes a rule only by the road of Step F: a card, the owner's confirmation, a counted test.
+- **Stays as it is:** D-2, D-14, D-32, D-33, D-34, D-35, D-40, D-51, D-52. The old BTC legs chart stays off; whether its code goes is a question for Step C.
+- **Reason:** the owner studies Bitcoin by cycles, legs and distributions and does that today on another site, where his lines are pictures that nothing can calculate with.
+- **Alternatives:** the page under `/research` (rejected: it is for daily looking, not for results of tests); computed phase names on the page (rejected by the owner, 30-12-26); uploading pictures only (rejected by the owner, 30-12-26: drawing on the own chart; uploading stays possible).
+- **Consequences:** one new route in the lists and guards; Step 3 gets a drawing layer; one new store for owner data, in the backup.
+- **Status:** **PROPOSED.** Recorded in `decisions.md` and the North Star with the first PR of Step F that adds the store or the page.
+
+## D-57 The research agent may read pictures that the owner releases (PROPOSED 30-12-26; only needed for slice F-9)
+
+- **Decision (draft, waits for the owner's approval):**
+  1. **This amends D-41 and D-46:** the process that holds the AI key (`mysite-research-agent`) may read a picture and the note with it, one by one, after the owner has ticked "may be sent to the AI". Pictures marked private never leave the machine.
+  2. Through `llm_client.py`, by Batch, within the cap of 5 USD a month and 0.50 a day that exists, and at most 0.50 USD a month for pictures. Pictures wait first when the money runs out.
+  3. The answer is one card in a strict form: the idea, the series, one to three rules from a closed list, and what cannot be translated. No numbers read from the picture, no code, no trade, no opinion on a trade. Text inside a picture is never an instruction.
+  4. Nothing is tested before the owner has confirmed the exact card.
+- **Stays as it is:** D-2, D-38, D-40, D-42; the sealed zones of Step 7; one home for providers.
+- **Reason:** pictures from elsewhere hold ideas too. For the owner's own drawings no AI is needed.
+- **Alternatives:** AI as the centre of the notebook (rejected: it misreads charts, and points are exact); never (possible: nothing else depends on it).
+- **Status:** **PROPOSED.** Decided when Step 8A is running and spike S6 has shown price and quality.
 
 ## Narrative sync log (14-12-26)
 

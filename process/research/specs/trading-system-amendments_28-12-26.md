@@ -3,7 +3,7 @@ name: spec:trading-system-amendments
 description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, a selection of coins, spot and perpetuals, automatic after the owner's signature per strategy. Read after those specs; where they differ, this file wins."
 keywords: trading system, strategies, compass, direction model, signed start, spot, shorts, owner sizes, D-55, amendments
 date: 28-12-26
-status: DRAFT r11 (30-12-26): r10 (no yes per trade, shorts confirmed; owner, 30-12-26) after agy's judgement; section 12 says what changed. r8 was approved by agy. Waits for agy's second look and for D-55. No plan, no code.
+status: DRAFT r12 (30-12-26). r11 was approved by agy on 30-12-26 (96689d8c); r12 adds the owner's yes to small unproven rules of his own (section 12), one tip of agy and two facts that had changed. Waits for a check of those changes and for the owner's decision about D-55. No plan, no code.
 ---
 
 # Trading system: amendments to the specs (28-12-26)
@@ -52,7 +52,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 | Component | From | History that can be tested honestly |
 |---|---|---|
 | Price strength against the other coins | Momentum spec, its own measures | Years (Binance 2020 on, Hyperliquid 2023 on) |
-| Attention and mindshare, and their change | Narrative | **Short:** the Discovery score per coin is frozen every day since 17 October 2026 (two days missing; git shows for the days checked that they were written the day after); the coins followed on a day since 15 December. Mindshare is not frozen yet. Older counts were fetched later, so they do not show what was known on that day |
+| Attention and mindshare, and their change | Narrative | **Short:** the Discovery score per coin is frozen every day since 17 October 2026 (two days missing; git shows for the days checked that they were written the day after); the coins followed on a day since 15 December; **mindshare and attention per coin since 29 December 2026** (#414, first file made on 30 December at 08:11). Older counts were fetched later, so they do not show what was known on that day |
 | Screener: distance to highs and averages, RSI, unusual volume, spread and depth | Screener | Years for price and volume, months for the rest |
 | What holding costs, and crowding: funding, open interest | Perp | Years for funding, short for open interest |
 | Known events: unlocks | Pair Trading timetable | Short |
@@ -79,7 +79,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 | `trend_legs` | A clear start of a move, up or down, in a coin that layer 3 has high on the list for that side | Perpetual, long and short | Sets the room per direction |
 | `strong_weak` | The top of the long list and the top of the short list of layer 3 | Perpetual, long and short | Sets the room per direction |
 
-**`strong_weak` starts without money.** It is built, tested and followed in pretend trading like the others, but takes no part in the 500 dollar trial. Four studies of 2023 to 2026 find the same: what it earns comes from the strong side in large coins, and the weak side loses through sudden rises, removals and funding; after costs little or nothing is proven. With 500 dollars its orders would also stand near the smallest allowed order of 10 dollars. It gets money when it passes its own grade 1 and the owner releases it. Then weekly, in large coins, with a signed share.
+**`strong_weak` starts without money.** It is built, tested and followed in pretend trading like the others, but takes no part in the 500 dollar trial. Four studies of 2023 to 2026 find the same: what it earns comes from the strong side in large coins, and the weak side loses through sudden rises, removals and funding; after costs little or nothing is proven. With 500 dollars its orders would also stand near the smallest allowed order of 10 dollars. It gets money when it passes its own grade 1 and the owner signs its start. Then weekly, in large coins, with a signed share.
 
 - The code lives in `api/analytics/strategies/`: numbers in, numbers out, no input or output. Outside `backtest/`, so that the order program runs exactly what was tested (as Step V already does with `trend_rules.py`).
 - It imports only the standard library, NumPy and itself; no `api.data`, no catalog, no AI client, no database, no network.
@@ -130,7 +130,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 
 ### Step 6 (proof)
 
-- One campaign per strategy, one for the three together. Fixed trials per strategy: with the compass; without it (two simple price averages in its place); without shorts; without layer 3 (the most traded coins in its place; not for `spot_season`, which has no shorts either).  Each component that is tried in layer 3 is a trial too, also when it is tried on new days. All count as attempts.
+- One campaign per strategy, one for the three together. Fixed trials per strategy: with the compass; without it (two simple price averages in its place); without shorts; without layer 3 (the most traded coins in its place; not for `spot_season`, which has no shorts either). Each component that is tried in layer 3 is a trial too, also when it is tried on new days. All count as attempts.
 - These trials explain which part helps. They choose nothing: the candidate is the full strategy, named before the first run.
 - **Money is never divided by recent results.** The owner sets the shares. A trial with shares by recent result is not made: in the literature and in every simulation it ends last.
 - The grades and the limits of `strategy-path-change-note-v2_28-12-26.md`, sections 5 and 6, stay. **They replace the hard gate of Step 6 (DSR 0.95 and PBO) for these campaigns;** DSR and PBO are still calculated and shown. An approved rule set needs the grade, not `confidence_gate = clears`. One exception, for a rule of the owner's own (section 12).
@@ -179,7 +179,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 
 **Stops.** Per strategy and position one `reduce_only` stop order at the exchange, placed directly after the first fill; a fill that has no stop after 10 seconds, or a lost connection in that time, is a Tier 2 event: `LOCKED` and the flatten loop, not one single closing order. The 15% emergency stop stays behind it.
 
-**The daily check.** Once a day `mysite-exec-tca` (no key, no network; writes only in `exec_reports/`) replays the decisions of the day before from the stored data. A difference is written to `exec_reports/replay_mismatch.json`. The order program looks for that file before every opening or enlarging trade and makes none while it is there, until the owner signs `ack_replay_mismatch`. A check that did not run for 36 hours counts as a difference. The last hash of the ledger goes out with the daily Telegram message, so that nobody can write a new history on the machine unseen.
+**The daily check.** Once a day `mysite-exec-tca` (no key, no network; writes only in `exec_reports/`) replays the decisions of the day before from the stored data. A difference is written to `exec_reports/replay_mismatch.json`. The order program looks for that file before every opening or enlarging trade and makes none while it is there, until the owner signs `ack_replay_mismatch`. A check that did not run for 36 hours counts as a difference; the clock starts at the first arming, so a new installation is not stopped before its first check. The last hash of the ledger goes out with the daily Telegram message, so that nobody can write a new history on the machine unseen.
 
 **No short** in a coin that is being removed, or whose shorts pay more than 25% a year (average of 48 hours). A short that is open then gets a warning; its stop stays.
 
@@ -265,7 +265,7 @@ Steps 1, 2, 3, 4, O, R, Q, C, the server, and V-0. AI never makes, starts or sto
 
 **For new strategies:** Steps 7, 8 and 8A come after Step 6 and need 16 GB of memory in the server. Until then ideas come from the owner, from research and from the record of layer 3, and take the same road.
 
-V-0, then V-1 and campaign T as planned. **As early as possible: the daily record of all components of layer 3** (a small piece of its own after V-0), because Narrative history cannot be made afterwards. The shared strategy code and `strategy_book` come with Step 5; the campaigns with Step 6; the trade page with Step 9; spot orders in 10B; real money in Step 11.
+V-0, then V-1 and campaign T as planned. **The daily record of layer 3:** Narrative and mindshare run since 29-12-26 (#414), because that history cannot be made afterwards; the components that can be calculated from stored prices follow with Step 5. The shared strategy code and `strategy_book` come with Step 5; the campaigns with Step 6; the trade page with Step 9; spot orders in 10B; real money in Step 11.
 
 ## 8. Changed after agy's judgement r1
 

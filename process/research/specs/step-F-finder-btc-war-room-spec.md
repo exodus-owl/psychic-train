@@ -1,9 +1,9 @@
 ---
 name: step-F-finder-btc-war-room-spec
-description: "Step F SPEC, draft r3: how the four pillars (asset selector, BTC war room, direction model, strategies) share one proving road called FINDER; a new BTC war room page with four cycles, synced panes and the owner's own drawings stored as data; an observations notebook that turns a drawing into a testable causal rule; a leg-exit campaign; the data that is still missing; the learning loop. Read after the specs of Steps 3, 5 to 8A, V, 9 to 11, MF and the trading system amendments."
+description: "Step F SPEC, draft r4: how the four pillars (asset selector, BTC war room, direction model, strategies) share one proving road called FINDER; a new BTC war room page with four cycles, synced panes and the owner's own drawings stored as data; an observations notebook that turns a drawing into a testable causal rule; a leg-exit campaign; the data that is still missing; the learning loop. Read after the specs of Steps 3, 5 to 8A, V, 9 to 11, MF and the trading system amendments."
 date: 30-12-26
-revision: r3 (30-12-26: feedback rounds 1 and 2 and two answers of the owner, see section 8)
-status: "DRAFT r3. Waits for the third look of the reviewer and for the owner's answers in 7.6. No PLAN, no code."
+revision: r4 (30-12-26: r3 was approved by the reviewer; r4 holds five answers of the owner and repairs after a full reread, see section 8)
+status: "DRAFT r4. r3 approved by the reviewer on 30-12-26 (96689d8c). Waits for a check of the changes since then and for the owner: D-56 and the open questions of 7.6. No PLAN, no code."
 baseline: main 2b9f88ec (30-12-26); trading-system-amendments r11 (same branch)
 source: "The owner's brief of 30-12-26 (called 'the brief'); two example charts of the owner, daily and weekly, 'bullrun 2022-2025'"
 keywords: finder, war room, btc cycles, legs, base, distribution, rsi, drawings, trendline, observations notebook, vision, playbook per state, leg exit, rotation, dominance, shadow league, cusum, tca, D-56, D-57
@@ -121,7 +121,7 @@ For a candidate `s` on days `t`, with everything on the owner's locked reference
 
 - `net(t) = price(t) + funding(t) - fee(t) - slippage(t) - liquidation(t)`, in whole micro-USDC, with real funding per coin per hour (Step 5 d). A flat average funding is refused.
 - **Score for comparing two candidates:** the difference in Sharpe ratio after both are scaled to the same volatility (Ledoit-Wolf standard error, Newey-West over 20 days; Step 6 addendum of Step V).
-- **Score for deciding whether it is worth money:** yearly growth of the account after costs at the owner's size, inside the common-shock limit, with no liquidation in the replay at the 2x cost cell.
+- **Score for deciding whether it is worth money:** yearly growth of the account after costs at the owner's size, inside the common-shock limit for perpetuals, with no liquidation in the replay at the 2x cost cell.
 - Always shown beside it: deepest fall, worst month, turnover, funding share, time in the market, and the same for the yardsticks: always long, and a constant mix with the same average exposure.
 
 **Why not simply the highest profit:** at a higher leverage the same rule earns more on almost any past that ended well. That choice would be about the past price, not about the rule.
@@ -134,7 +134,7 @@ Cost cells: taker and maker, each at 1x, 1.5x and 2x (Step 5). Pass means: posit
 |---|---|---|---|---|---|
 | 1 Idea | Reason, who pays, what would refute it, `human_prior_cutoff` (4.6) | Written down first | Source with a reason (Step V (f) 4) | Locked settings | Family and rule in the language |
 | 2 Open past | Replay; the return row stands in `experiments.sqlite3` **before** any number is shown | Recorded days only | Step 7 screener, association only | Own campaign | Zone 1 |
-| 3 and 4 Closed past | Step 6 tests; ledger counts all tries | 180 days, 30 trades, both halves | With and without, one at a time | Grade 1 | Zone 2, then Zone 3: DSR ≥ 0.95, PBO ≤ 0.25, and Step 8's Romano-Wolf report in the dossier |
+| 3 and 4 Closed past (a rule from an observation: only days after its cutoff count, 4.6) | Step 6 tests; ledger counts all tries | 180 days, 30 trades, both halves | With and without, one at a time | Grade 1 | Zone 2, then Zone 3: DSR ≥ 0.95, PBO ≤ 0.25, and Step 8's Romano-Wolf report in the dossier |
 | 5 Pretend trading | At least 42 days on live prices | Inside its strategy | Beside the confirmed reading | Costs as tested, no unexplained difference | Becomes a strategy first |
 | 6 Small real money | By itself, after the owner's signature | - | - | Signed share and loss budget | same |
 | 7 Full share | By itself | - | - | A new signature | same |
@@ -212,7 +212,7 @@ Built on Step 3's `SyncedStack` (at most 8 panes; shared crosshair; markers on e
 
 | Pane | Content | Notes |
 |---|---|---|
-| 1 Price | Candles; the owner's drawings; optional lines: averages of 20 and 50 days, middle of the 20 and 60 day channel, highest close minus 3 x ATR22 | Lines are data. No votes, no exposure (K15) |
+| 1 Price | Candles; the owner's drawings; optional lines: averages of 20 and 50 days, middle of the 20 and 60 day channel, highest close of the last 22 days minus 3 x ATR22 | Lines are data. No votes, no exposure (K15) |
 | 2 RSI 14 | Wilder's RSI; guide lines at 30, 50, 70; the owner's drawings | Checked: stored prices give 44.1 (day) and 30.5 (week) on 29-12-26 against 44.7 and 30.7 on the owner's chart, which was taken at another minute |
 | 3 Bitcoin against the rest | One at a time: share of Bitcoin in the covered coins without stablecoins; ETH/BTC; SOL/BTC; share of liquid perpetuals above their level of 30 or 90 days ago; spread between strong and weak coins; change of the stablecoin supply over 14 days | 2.7 |
 | 4 Context | One at a time, table below | Never two at once by default: the first screen stays readable |
@@ -235,7 +235,7 @@ Pane 4, one row per series. "Now" = already stored.
 
 Every pane carries `ChartStatus` (source, as of, age). Missing days stay empty.
 
-**One source for the whole Bitcoin chart: Bitstamp BTC/USD, daily, 2015 to today** (5.2, 2b). With Bitstamp until 2017 and Binance after it, RSI, averages and channels would cross from one market into another in the middle of the 2017 rise. One long series has no seam at all, so averages, RSI, drawings and events run through. The bar of today and the hourly data stay Binance's, named as such. If spike S1 fails, the fallback is the seam: indicators may warm up across 17-08-2017 on the chart only, with a line and a note, and an event test uses one side only.
+**One source for the whole Bitcoin chart: Bitstamp BTC/USD, daily, stored from 2014, shown from 2015** (5.2, 2b). The year before is the run-up: without it the RSI by week and the averages would be missing exactly at the low of January 2015, where cycle 1 begins. With Bitstamp until 2017 and Binance after it, RSI, averages and channels would cross from one market into another in the middle of the 2017 rise. One long series has no seam at all, so averages, RSI, drawings and events run through. The bar of today and the hourly data stay Binance's, named as such. If spike S1 fails, the fallback is the seam: indicators may warm up across 17-08-2017 on the chart only, with a line and a note, and an event test uses one side only.
 
 ### 2.4 The owner's drawings are data `[NEW]`
 
@@ -260,7 +260,7 @@ Step 3 lists drawing tools as a non-goal; this spec adds them for `SyncedStack` 
 | `study` | name of the set, e.g. "bullrun 2022-2025" |
 
 - A price line drawn on the daily chart also shows on the weekly chart and the other way round. An RSI line belongs to its own timeframe, because the two RSIs are different numbers.
-- Store: `<SCREENER_DATA_ROOT>/observations/drawings/<study>.jsonl`, written with `cache._atomic_write_bytes`, revision check by the helper of `chart_markers.py`, moved to one shared place and not copied; at most 500 drawings, 64 KB per study. The page loads the open study only. Outside Git. In the backup of the server. `chart_markers.py` stays for the other pages; on the war room a date line is a drawing, and existing user markers are shown read-only.
+- Store: `<SCREENER_DATA_ROOT>/observations/drawings/<study>.jsonl`, written with `cache._atomic_write_bytes`, revision check by the helper of `chart_markers.py`, moved to one shared place and not copied; at most 500 current drawings and 2 MB per study (one version is about 670 bytes, so about 3,000 versions; at 80 % the page says so, and nothing is ever thrown away by itself). The page loads the open study only, and of each drawing only the newest version. Outside Git. In the backup of the server. `chart_markers.py` stays for the other pages; on the war room a date line is a drawing, and existing user markers are shown read-only.
 - **D-2:** these are the owner's words, shown as "your notes". The page never derives a label from them.
 
 **The seven marks of the owner** become the first study, `retrospective_reference = true`. They were made with the whole cycle in view, so they are a reference to compare with, and never a training set or a target.
@@ -271,7 +271,9 @@ There are two different questions, and r1 mixed them:
 
 **(a) Do the owner's own lines work? `owner_line_break`** `[NEW]`. A line with `extend_right`, not marked `retrospective_reference`, is a fixed object from the moment it is saved, on the scale it was drawn on. Its side is fixed by the last closed bar at or before `created_utc`: the price or RSI is above or below it; exactly on it, the count starts at the first closed bar clearly on one side. The first **closed** bar on the other side is the event. Nothing has to be translated, and nobody could have known the outcome.
 
-A line that is moved is a new line, **and the old one stays in the count as "withdrawn", with what would have happened**; a deleted line likewise. Otherwise the failures would quietly disappear. Moving within ten minutes after drawing is still drawing, as long as no bar has closed in between. This is the only honest test of his eye, and it can start on the day the page is live.
+A line that is moved is a new line, **and the old one stays in the count as "withdrawn", with what would have happened**; a deleted line likewise. Otherwise the failures would quietly disappear. Moving within ten minutes after the **first** save is still drawing, as long as no bar has closed in between; a second move does not start new ten minutes.
+
+One trap: the page also shows the bar that is still running. When that bar already stands across the line at the moment of drawing, the owner has seen the break. Such an event is kept apart as `already_visible` and does not count for his eye. This is the only honest test of it, and it can start on the day the page is live.
 
 **(b) Does a mechanical line work? `falling_line_break(x, k, span)`** `[NEW]`. It does not copy the owner's eye: it draws a line whenever the geometry allows it, a person does so a few times per cycle.
 
@@ -298,7 +300,7 @@ It uses closed bars only and passes the prefix test of Step 2 by design. The set
 - Of the daily RSI lines, 44 of 114 were `already_above` when they became known: a mechanical line often comes too late.
 - Another value of `k` or `span` is a counted try.
 
-**Causal events offered in r1** (closed list, each a Step 2 `feature` op with its prefix test `[STEP-2 SYNC]`): `owner_line_break`; `falling_line_break` and its mirror on price and RSI; close above the highest close of the last 20 or 60 days; RSI back below 50 after 70 or more. New plain ops needed: `rsi`, `ema`, `atr`, `channel_mid`; those and the events join `MONITORING_OPS` in `api/analytics/transform_scope.py` under neutral names, or a monitoring page may not ask for them. RSI already has code in `api/analytics/indicators`; it is moved behind the registry, not written again.
+**Causal events offered in r1** (closed list, each a Step 2 `feature` op with its prefix test `[STEP-2 SYNC]`): `owner_line_break` (takes the drawing as its setting and gives nothing before `created_utc`); `falling_line_break` and its mirror on price and RSI; close above the highest close of the last 20 or 60 days; RSI back below 50 after 70 or more. New plain ops needed: `rsi`, `ema`, `atr`, `channel_mid`; those and the events join `MONITORING_OPS` in `api/analytics/transform_scope.py` under neutral names, or a monitoring page may not ask for them. RSI already has code in `api/analytics/indicators`; it is moved behind the registry, not written again.
 
 **On the war room** such an event is a small neutral mark on the time axis with a sentence of fact: "RSI (day) closed above its falling line." No colour for good or bad, no phase name, no count of agreeing events. Off by default.
 
@@ -337,14 +339,14 @@ Entry, coins, stop at the exchange and size are the same in every trial. Exposur
 | Family | Trial | Rule |
 |---|---|---|
 | both | X0, base | Leave at once when the close is below the middle of the 20-day channel |
-| X-A: how to leave | X1 | Three votes: close below the average of 20 days; of 50 days; below highest close minus 3 x ATR22. Exposure 100, 67, 33, 0 % by the number of votes |
+| X-A: how to leave | X1 | Three votes: close below the average of 20 days; of 50 days; below the highest close since the entry minus 3 x ATR22. Exposure 100, 67, 33, 0 % by the number of votes |
 | X-A | X2 | The same with three channel middles: 20, 50, 100 days |
 | X-A | X3 | The same with weekly averages of 8, 12, 20 weeks, decided once a week |
 | X-B: around the exit | X4 | X0, plus return: full size again when the close is above its highest close of 20 days |
 | X-B | X5 | X0, plus: when funding averages more than 35 % a year over 72 hours, new room x 0.6; existing positions follow the exit rule only |
 | yardsticks | Y1, Y2 | Always long; constant mix with the average exposure of the trial. Not candidates |
 
-- Holm's correction over all five long trials together (X1 to X5: they use the same days), and apart over the three of X-S; judged at equal risk. If one of each passes, their combination is **a new, counted trial** on new days, not an automatic winner.
+- Holm's correction over all five long trials together (X1 to X5: they use the same days), and apart over the three of X-S; judged at equal risk. If more than one passes, their combination is **a new, counted trial** on new days, not an automatic winner.
 - `carried_looks`: 1 (E4, E8 of Step V) plus every element of campaign C that was read before.
 - The brief's zero room in RG6 is not a trial here: it is a reduction of table 1.5, and depends on Step V's map.
 - The brief's RSI return rule is not used: 2.5 shows that its daily version misses the marked break.
@@ -417,11 +419,11 @@ What a person saw, in a form that can be tested:
 | Missing data | A proposal in words. It changes no registry and fetches nothing |
 | Origin | `code`, `owner` or `ai`, with model and prompt version |
 
-**First card for the owner's example** (made by code from the drawing, no AI):
+**First card for the owner's example** (made by code from his daily drawing, no AI):
 
-> Thesis: after a long quiet base, momentum breaks out before the price does. Rule: `falling_line_break` on RSI 14, weekly, with price inside its base. Seen on 16-10-2023 (weekly bar, so known only after its close on 22-10-2023). Refuted when: the break comes no more often before a rise of 20 % within 90 days than on days chosen at random within a base. Not translatable: "base" as the owner sees it; the rising lower line of the wedge.
+> Thesis: after a long quiet base, momentum breaks out before the price does. Rule: `falling_line_break` on RSI 14 by day, with the price inside its base. The owner marked 17-10-2023; the rule fires at the close of 19-10-2023. Refuted when: a rise of 20 % within 90 days follows the event no more often than it follows days chosen at random within a base. Not translatable: "base" as the owner sees it; the rising lower line of the wedge on his weekly chart; **the break he circled on the weekly RSI, which the rule does not find** (2.5).
 
-The date in it matters: the owner's weekly line stands at Monday 16 October, but that bar was only complete a week later. A replay that acts on the Monday would know the future.
+**A date is not the moment of knowing.** On his weekly chart the break stands at Monday 16 October, but that bar was complete only at Monday 23-10-2023, 00:00 UTC: the RSI by week was 50 before it and 60 after it. A replay that acts on 16 October would know the future.
 
 ### 4.3 Who makes the card
 
@@ -484,7 +486,7 @@ Every new series goes through an adapter, the audit of Step R, and `catalog_stor
 |---|---|---|---|
 | 1 | Hyperliquid bars, funding, hourly contexts | Live since 21-12-26, write-once files. The exchange keeps 5,000 candles (208 days at 1 hour) and no history of open interest | Nothing to build. **Gap:** hours in which the PC is off are lost. The server (Step ops) is the repair |
 | 2a | BTC price per day since 18-07-2010 | Stored (CoinMetrics, closing value) | - |
-| 2b | BTC candles 2015 to 08-2017 | **Missing** | Bitstamp BTC/USD, **the whole period from 2015 to today as one series** (about 4,400 days, then one small request a day). The source is already approved for Pair Trading's dollar conversion, collect, retain and display (17-11-26); its use here is added to that record. Compared with 2a and with Binance: more than 1 % apart is shown, not repaired `[SPIKE]` |
+| 2b | BTC candles 2014 to 08-2017 | **Missing** | Bitstamp BTC/USD, **the whole period from 01-01-2014 to today as one series** (4,747 days on 30-12-26, then one small request a day; 2014 is run-up and not shown). The source is already approved for Pair Trading's dollar conversion, collect, retain and display (17-11-26); its use here is added to that record. Compared with 2a and with Binance: more than 1 % apart is shown, not repaired `[SPIKE]` |
 | 2c | ETH candles before 08-2017 | Missing | Same, only if the rotation pane needs it |
 | 3 | Bitcoin's share of the covered coins | **Missing** | Market value per coin from CoinMetrics Community, fixed list; stablecoins from DefiLlama. Licence CC BY-NC 4.0, "noncommercial purpose only", name the source. So: shown on private pages, **never in a rule that trades**. That is fixed and does not wait for an answer |
 | 4a | Binance perpetuals, hourly, BTC ETH SOL since 2020 | In, checked 29-12-26: no price hour missing | - |
@@ -555,7 +557,7 @@ Each slice is useful by itself, has its own PLAN and PR, and holds up no step th
 
 | Slice | Content | Needs | May start |
 |---|---|---|---|
-| F-0 | Spikes S1 to S6; decision texts D-56 and D-57 | - | After the owner's answers |
+| F-0 | Spikes S1 to S6; decision texts D-56 and D-57 (written, in the governance file) | - | After the owner's yes to D-56 |
 | F-1 | Data 2b, 3, 5, 6, 7 of 5.2 | Step 1 (merged), Step R1 | Beside Step 3 |
 | F-2 | Store and API for drawings and observations | D-56 | Beside Step 3 |
 | F-3 | War room: price, RSI, context pane, timeline and cycles, **drawing** | Step 3 | Directly after Step 3 |
@@ -586,8 +588,8 @@ F-3 gives the owner the page he asked for soonest: its data is almost all there.
 | Number | Text in short | State |
 |---|---|---|
 | D-40 | Checked: `/research/btc-cycles` and `/research/finder` are sub-pages of an approved route. No amendment | - |
-| **D-56** (proposed) | One page `/btc-war-room` may exist as a charts page (exception to the North Star non-goal). D-2 holds in full: the owner's own drawings and words, plain series and neutral events; no computed phase, vote, score, level or exposure. Drawings are owner data outside the repository | Waits for the owner |
-| **D-57** (proposed) | **Amends D-41 and D-46:** the research agent may read pictures and notes that the owner releases one by one, by Batch, within the same 5 USD and at most 0.50 of it. It returns an interpretation card and nothing else. No card is tested before the owner confirms it | Waits; only needed for F-9 |
+| **D-56** (proposed; full text in `governance-d39-d42-draft.md`) | One page `/btc-war-room` may exist as a charts page (exception to the North Star non-goal). D-2 holds in full: the owner's own drawings and words, plain series and neutral events; no computed phase, vote, score, level or exposure. Drawings are owner data outside the repository | Waits for the owner |
+| **D-57** (proposed; full text there too) | **Amends D-41 and D-46:** the research agent may read pictures and notes that the owner releases one by one, by Batch, within the same 5 USD and at most 0.50 of it. It returns an interpretation card and nothing else. No card is tested before the owner confirms it | Waits; only needed for F-9 |
 | D-55 | Not changed by this spec. The owner's answers O-1 and O-2 are worked into its text (amendments r11) | Proposed since 28-12-26 |
 
 The brief suggests D-52 for new decisions; that number is taken. D-55 is reserved; the next free ones are D-56 and D-57.
@@ -596,7 +598,7 @@ The brief suggests D-52 for new decisions; that number is taken. D-55 is reserve
 
 | # | Question | Passes when | Else |
 |---|---|---|---|
-| S1 | Does Bitstamp give daily BTC/USD candles from 01-2015 **to today** (about 4,400) without a key? How many per request, which limit, which terms? | Every day there, or the gap explained; closing price within 1 % of CoinMetrics (to 08-2017) and of Binance (after) on 99 % of days | Only the early years: the seam of 2.3. Nothing: closing-price line before 08-2017, no candles |
+| S1 | Does Bitstamp give daily BTC/USD candles from 01-01-2014 **to today** (4,747) without a key? How many per request, which limit, which terms? | Every day there, or the gap explained; closing price within 1 % of CoinMetrics (to 08-2017) and of Binance (after) on 99 % of days | Only the early years: the seam of 2.3. Nothing: closing-price line before 08-2017, no candles |
 | S2 | Which coins and from when does CoinMetrics Community give `CapMrktCurUSD`? | At least 30 coins from 2018 | Shorter list or later start, stated on the page |
 | S3 | Does Bitview serve the realized price and SOPR of short-term holders, from which year, raw? | Daily from 2015 | BGeometrics: allowance, terms, start year; else leave the series out |
 | S4 | Treasury bills: which free series, how late, revised? | One daily or weekly series with a known publication moment | Leave out |
@@ -610,12 +612,12 @@ S1 to S4 and the picture price are outside facts: a Gemini research prompt comes
 | Gate | Slice | Proof |
 |---|---|---|
 | F-G1 | F-1 | Each new series: first and last day, gaps listed, no 0 for a missing value, source and terms recorded; two sources never in one series (planted mix fails) |
-| F-G2 | F-2 | 1,000 random saves with a killed process in between: no lost and no half drawing; two browsers at once: the second gets a conflict, not a silent overwrite; HTML in a note is shown as text |
+| F-G2 | F-2 | A study with 500 drawings and 3,000 versions stays under 2 MB and opens; 1,000 random saves with a killed process in between: no lost and no half drawing; two browsers at once: the second gets a conflict, not a silent overwrite; HTML in a note is shown as text |
 | F-G3 | F-3 | A line saved on the log scale returns to within 1 px after reload, on daily and weekly; the same two points on the linear scale give a different, correct line |
 | F-G4 | F-3 | The owner's daily example is redrawn on the page: 7 dates, 4 lines, 1 circle, 7 words; he says it is right |
 | F-G5 | F-3 | RSI equals a recorded reference to 0.1 on 100 days; an unfinished week is marked as unfinished |
 | F-G6 | F-3, F-4 | `no_verdict` word lists and colour check over all responses and rendered text of the page; owner text is on a closed exception list; a planted computed "distribution" fails |
-| F-G7 | F-5 | Every event passes the prefix test with difference 0.0; a planted version that uses a top before it is `k` bars old fails; **a running week or day never gives an event:** fed with a week up to Wednesday, nothing appears before Monday 00:00 UTC; planted version fails |
+| F-G7 | F-5 | Every event passes the prefix test with difference 0.0; a planted version that uses a top before it is `k` bars old fails; **a running week or day never gives an event:** fed with a week up to Wednesday, nothing appears before Monday 00:00 UTC; planted version fails; `owner_line_break` gives nothing before its line was saved, and a line drawn while the running bar is already across it gives `already_visible` |
 | F-G8 | F-5 | The chance of a hit by luck comes from shifting the real event series around the calendar (clusters stay). On 200 made-up series without pattern, with target days drawn independently of the series, the share of hits lies within the 99 % interval of the shown chance; a planted formula that ignores clusters fails |
 | F-G9 | F-6 | No trial starts without a confirmed card; a card changed after confirmation is refused; the ledger row exists before the first number is readable |
 | F-G10 | F-7 | Exactly the locked trials ran; the report names separate episodes; 100 made-up campaigns without pattern (fixed seed, 5 coins, 1,000 days, under 60 seconds) give at most 10 passes |
@@ -652,9 +654,11 @@ S1 to S4 and the picture price are outside facts: a Gemini research prompt comes
 - Read on `main` `2b9f88ec`: the context files, the guards, the adapters named here. Read in the spec set: Step V, trading system amendments, D-39 to D-55 in full where used; Steps 1 to 8A, 9 to 11, MF and ops by section, partly through a scout whose quotes were checked where this spec rests on them.
 - Measured here: the table in 2.5, the RSI comparison in 2.3, the episodes in 3.3, the false alarms in 6.3. Scripts `wr.py`, `wr2.py`, `ep.py` and `arl.py` are on the owner's PC and join the PLAN of F-5 as evidence.
 - **Not checked:** every price, limit and term of an outside source that the brief states (Bitstamp, CoinMetrics, BGeometrics, vision prices, the state of GitHub archives). They are spikes, not facts.
-- The brief names documents that do not exist under that name (K24) and labels without a source (0.3). If the owner has a document with the "CD" rules, it should be read before r2.
+- The brief names documents that do not exist under that name (K24) and labels without a source (0.3). If the owner has a document with the "CD" rules, it should be read before the first PLAN.
 
-## 8. Feedback round 1 (30-12-26, `step-F-spec-review-r1_30-12-26.md`)
+## 8. What the feedback changed
+
+**Round 1** (30-12-26, `step-F-spec-review-r1_30-12-26.md`):
 
 | Finding | Outcome |
 |---|---|
@@ -677,5 +681,17 @@ S1 to S4 and the picture price are outside facts: a Gemini research prompt comes
 |---|---|
 | R2-1 Moving a line erases a failure; side not defined | **Taken.** Added: ten minutes to correct a drawing |
 | R2-2 Spike S1 and the example source not updated | **Taken** |
-| R2-3 The second road (O-10) needs a sentence in D-55 | **Taken,** as soon as the owner says yes |
+| R2-3 The second road (O-10) needs a sentence in D-55 | **Taken;** the owner said yes on 30-12-26 |
 | R2-4 Count short episodes apart; one Holm family | **Taken,** and counted: 42 in stage 1, no fewer than for longs |
+
+**Round 3** (`step-F-spec-review-r3_30-12-26.md`): approved at `96689d8c`, one tip: the ten minutes count from the first save. Taken.
+
+**Full reread by the writer after the approval (r4).** Faults that nobody had seen:
+
+| Fault | Repair |
+|---|---|
+| The example card (4.2) said that the rule finds the owner's weekly break; the measurement in 2.5 says that it does not | The card uses the daily drawing (fires 19-10-2023) and names the weekly break as not found |
+| 500 drawings do not fit in 64 KB: one version is about 670 bytes, so 97 | 2 MB per study, with a test |
+| Bitstamp from 2015 leaves the weekly RSI empty at the low where cycle 1 begins | Stored from 2014, shown from 2015 |
+| A line drawn while the running bar is already across it would count as foresight | Kept apart as `already_visible` |
+| "Highest close" without a period, in the pane and in trial X1 | 22 days in the pane; since the entry in the trial |
