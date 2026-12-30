@@ -1,9 +1,9 @@
 ---
 name: spec:trading-system-amendments
-description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, a selection of coins, spot and perpetuals, first a yes or no per trade, later automatic. Read after those specs; where they differ, this file wins."
-keywords: trading system, strategies, compass, direction model, proposal, yes or no, release, spot, shorts, owner sizes, D-55, amendments
+description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, a selection of coins, spot and perpetuals, automatic after the owner's signature per strategy. Read after those specs; where they differ, this file wins."
+keywords: trading system, strategies, compass, direction model, signed start, spot, shorts, owner sizes, D-55, amendments
 date: 28-12-26
-status: DRAFT r9: r8 was approved by agy (r6, 29-12-26). The owner then asked for more depth and for a road for new strategies. r9 works in seven points from a guide of the owner and two research reports of 29-12-26 (section 10). It waits for agy's judgement and for D-55. No plan, no code.
+status: DRAFT r10 (30-12-26): the owner decided that trades need no yes or no per trade, and confirmed shorts. The yes per trade with its passkey and proposals is taken out; section 11 says what takes its place. r8 was approved by agy, r9 was never judged. Waits for agy's judgement and for D-55. No plan, no code.
 ---
 
 # Trading system: amendments to the specs (28-12-26)
@@ -19,7 +19,7 @@ Rules for signals and their numbers are not in this file. They are locked in the
 5. A coin that itself clearly falls may be shorted, also while the season is up.
 6. The owner sets the sizes.
 7. **The system has three layers: direction model, strategy, asset selection.** The system itself picks the right coins for a trade, from what the site knows: Narrative and mindshare, Screener, momentum and more.
-8. First the system proposes and the owner says yes or no per trade. Later a strategy may trade by itself, when the owner switches that on.
+8. **A strategy trades by itself once the owner has signed it, with its size and limits (owner, 30-12-26).** There is no yes or no per trade. He can stop one strategy or everything at any moment. (On 28-12 he had chosen a yes per trade first; this replaces it.)
 9. **Three strategies are the beginning, not the end (owner, 29-12-26).** With time the system also looks for new ones. Section 3.3 is their road.
 
 ## 2. Names
@@ -30,8 +30,8 @@ Rules for signals and their numbers are not in this file. They are locked in the
 | Strategy | Pure code with a version and locked settings: closed bars, compass, selection and its own book in, wanted positions out. A "sleeve" of Step 9 is one strategy |
 | Selection | The third layer: which coins qualify now, in order, for long and for short, with the reasons |
 | Room | How much of the owner's size a strategy may use at this moment, 0 to 1, in both directions, given the compass |
-| Proposal | One opening or enlarging trade that the order program itself has made and checked, waiting for a yes |
-| Release | The owner's yes to one proposal |
+| Signed start | The owner's signature under one strategy: version, coins, size, loss budget. From then on it trades by itself |
+| Trade card | What the page shows of one trade: coin, side, reasons, size, stop, largest loss, result |
 
 ## 3. Three layers
 
@@ -67,8 +67,8 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 - **No making up of days.** Data without an honest history (Narrative counts, spread and depth, unlocks, open interest) carries the moment it was written. A replay refuses a row that was written more than a day after its day.
 - A label or text made by an AI is no component. Counts are, and only from the stores of coins and narratives that the owner approved.
 - Different rules for long and for short are separate tries.
-- The proposal shows the reasons: place on the list and the number per component, with its age. Components without a voice are shown too, marked as "watched".
-- The selection is made on the site side, stored first, then sent as a dated list with the decision data. The order program checks itself that the coin is tradable, liquid and fresh, and never imports Narrative code.
+- The trade card shows the reasons: place on the list and the number per component, with its age. Components without a voice are shown too, marked as "watched".
+- The selection is made on the site side, stored first, then sent as a dated list with the decision data. **The order program works out the same list itself** from the exchange's own prices, which it can do because the first version orders by price strength alone. A difference means no new trade and an alarm. It checks itself that the coin is tradable, liquid and fresh, and never imports Narrative code. A component from another source gets a voice only with a way for the order program to check it, or with a signed list.
 - **Yardstick:** the same strategy on the most traded coins, without layer 3. That shows what the selection adds.
 
 ### 3.2 The first three strategies (direction confirmed by the owner, 28-12-26)
@@ -84,7 +84,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 - The code lives in `api/analytics/strategies/`: numbers in, numbers out, no input or output. Outside `backtest/`, so that the order program runs exactly what was tested (as Step V already does with `trend_rules.py`).
 - It imports only the standard library, NumPy and itself; no `api.data`, no catalog, no AI client, no database, no network.
 - The lists of a past day hold only what was known on that day, also coins that later disappeared.
-- The compass sets room; it opens and closes nothing by itself. The table compass to room is part of the locked settings of a strategy. **Less room makes a position smaller at once; more room only counts for a new or larger trade, so in the first mode it asks for a yes.**
+- The compass sets room; it opens and closes nothing by itself. The table compass to room is part of the locked settings of a strategy. **Less room makes a position smaller at once; more room only counts for a new or larger trade.**
 
 ### 3.3 The road of a new strategy
 
@@ -97,8 +97,8 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 | 3. Past, closed part (Zone 2) | A second AI checks for errors; at most 2 a week are nominated. The agent never sees this result | The same | The owner starts it, in rounds of four; at most 12 per half year for all sources together |
 | 4. Sealed part (Zone 3) | Once | Once | The owner, from the dossier |
 | 5. Pretend trading | At least 42 days beside the others, on live prices. **Here the rule becomes a strategy:** with exits, stops, room and coins, in `api/analytics/strategies/` | The same | The owner starts it, the report judges |
-| 6. Small real money | In `ask`, with a signed share and loss budget; at most one new strategy per quarter | The same | The owner signs |
-| 7. By itself | `auto` | The same | The owner signs |
+| 6. Small real money | By itself, with a signed small share and loss budget; at most one new strategy per quarter | The same | The owner signs |
+| 7. Full share | By itself, after at least 30 days and 20 trades at station 6 with costs as tested | The same | The owner signs again |
 
 - The list of strategies is open. A new one uses the same layers 1 and 3 and the same limits; it never adds room for risk.
 - **The rules and settings that go to station 3 are locked before anybody sees a result of stations 3 and 4.** What station 5 adds (exits, size, coins) is tested as one whole on Zone 1 before it is locked, and counts as an attempt.
@@ -113,7 +113,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 
 | Now | Becomes |
 |---|---|
-| A brake may only lower exposure; real money follows confirmed readings (D-52 points 5 and 6) | Unchanged for the brake of campaign T. For the strategies of section 3 the compass sets room between 0 and the owner's size, and calculated readings may be used with real money: in the first mode because the owner releases every trade, later per strategy by his switch (D-55) |
+| A brake may only lower exposure; real money follows confirmed readings (D-52 points 5 and 6) | Unchanged for the brake of campaign T. For the strategies of section 3 the compass sets room between 0 and the owner's size, and calculated readings may be used with real money, for strategies that the owner signed (D-55) |
 | Campaign T | **Not changed.** Its eight trials, order and locks stay. It tests whether the compass knows something. The strategies come in campaigns of their own and never look at the outcome per state before the map is locked |
 | Inputs | Price first, for the profiles of V-1 and V-3. Every other input is added one at a time and stays only when the compass does better with it than without it. The locked inputs of campaign T (`ref-1`) do not change. **Every comparison that looks at returns is an attempt** and is written in the ledger of Step 6 before it runs |
 
@@ -123,21 +123,21 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 - Spot: real spot fees, no funding, no borrowing, no margin.
 - Perpetuals: funding by the hour, isolated margin and liquidation as specified. Stops are followed on hour bars; when the stop and a better price lie in the same bar, the stop comes first; a jump past the stop is filled at the next open. **In an hour in which a coin moves more than 10%, its stop is filled 10% worse than its trigger (BTC and ETH: 3%), and never better than the worst hour price allows.** Hyperliquid itself accepts 10% for a stop order; nobody has published what stops really got on 10 October 2025, so this is an assumption on the safe side, and the report shows the result without it too.
 - **Every book is also put through three fixed shocks** (Step 9, common shock), at every moment of the past. The report names the worst.
-- `release_delay_hours ∈ {0, 8}`: opening and enlarging trades are filled that much later, at the price of that moment. Closing trades and stops never wait.
+- Robustness run `late_hours = 8`: opening and enlarging trades are filled eight hours later. It shows what an outage of the server costs; it is no candidate.
 - A coin that leaves the exchange is closed at its last known settlement price; without one, at the worst price of its last day.
 - Two strategies that want opposite sides of one coin: the rule of Step 9 below, with the same fixed order for a tie. The report names per strategy how often it was blocked and what those trades would have earned. Each strategy by itself is always replayed unblocked.
 - One fixed reference size. Results at other sizes are worked out from it only while the shares between the strategies stay equal and an order stays below 1% of the trade in that hour.
 
 ### Step 6 (proof)
 
-- One campaign per strategy, one for the three together. Fixed trials per strategy: with the compass; without it (two simple price averages in its place); without shorts; without layer 3 (the most traded coins in its place; not for `spot_season`, which has no shorts either). Together also: 8 hours delay. Each component that is tried in layer 3 is a trial too, also when it is tried on new days. All count as attempts.
+- One campaign per strategy, one for the three together. Fixed trials per strategy: with the compass; without it (two simple price averages in its place); without shorts; without layer 3 (the most traded coins in its place; not for `spot_season`, which has no shorts either).  Each component that is tried in layer 3 is a trial too, also when it is tried on new days. All count as attempts.
 - These trials explain which part helps. They choose nothing: the candidate is the full strategy, named before the first run.
 - **Money is never divided by recent results.** The owner sets the shares. A trial with shares by recent result is not made: in the literature and in every simulation it ends last.
 - The grades and the limits of `strategy-path-change-note-v2_28-12-26.md`, sections 5 and 6, stay. **They replace the hard gate of Step 6 (DSR 0.95 and PBO) for these campaigns;** DSR and PBO are still calculated and shown. An approved rule set needs the grade, not `confidence_gate = clears`.
 
 ### Momentum spec
 
-- D-44 point 3 (no factor output feeds an order rule) gets one exception: layer 3 may use the same measure, in the shared code. Its warning stays: strength continues in large coins and tends to turn around in small ones, so the limits of step A matter as much as the order. Ranks still appear only on research pages and, as the reason of a proposal, on the page of section 5.
+- D-44 point 3 (no factor output feeds an order rule) gets one exception: layer 3 may use the same measure, in the shared code. Its warning stays: strength continues in large coins and tends to turn around in small ones, so the limits of step A matter as much as the order. Ranks still appear only on research pages and, as the reason of a trade, on the page of section 5.
 
 ### Step 9 (order core)
 
@@ -148,30 +148,25 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 | Net and gross bounds from the Cycle lane | The owner's largest total long, short and gross, in the signed rule set. The Cycle table is not used in this mode |
 | Half the gap per day (`trade_rate`) | Not for the strategies: an entry or exit goes in one order, or in chunks when it is large |
 | Opposite wishes in one coin are netted | **One side per coin.** Hyperliquid keeps one position per coin, and with opposite books a stop would close the wrong part. The strategy that is in the coin first keeps the side. When both want in at the same decision, the fixed order in the signed rule set decides, chosen before the test. An opposite wish is recorded as `blocked-opposite` and shown. Two strategies on the same side add up, each with its own book. Each has its own stop order; the exchange allows several stops of a fixed size on one position (section 9, tested on the practice network before use). If that test fails: one strategy per coin. A replay of all strategies together follows the same rule |
-| No limit for coins that fall together | **Common shock.** Before every opening or enlarging trade the program works out what the whole perpetual book **and** the spot would lose in three shocks: (a) crash: BTC -20%, ETH -25%, every other coin -50%, and half of the shorts taken away by the exchange; (b) rise: BTC +15%, ETH +20%, others +40%; (c) one single coin against us by 100%. Stops do not count. Above the owner's limit the trade becomes smaller or is not proposed. The limit is one number that the owner signs; advice 15% of the account. Correlation, groups of coins and volatility are shown, and limit nothing |
+| No limit for coins that fall together | **Common shock.** Before every opening or enlarging trade the program works out what the whole perpetual book **and** the spot would lose in three shocks: (a) crash: BTC -20%, ETH -25%, every other coin -50%, and half of the shorts taken away by the exchange; (b) rise: BTC +15%, ETH +20%, others +40%; (c) one single coin against us by 100%. Stops do not count. Above the owner's limit the trade becomes smaller or is not made. The limit is one number that the owner signs; advice 15% of the account. Correlation, groups of coins and volatility are shown, and limit nothing |
 | One brake for all, when one strategy looks dead | **A loss budget per strategy**, from its own top, in the money it was given: message at 20%, pause at 30% (`paused`). A paused strategy opens nothing; its positions end under their own rules; the others go on. The alarm of Step 11 (d) does the same for its own strategy only. Spot has no budget: its season rule decides |
 | Room comes from the compass alone | **One brake on the fall.** At half of the fall that closes everything, every strategy gets half its room, until half of that fall is made up. Never more than the owner's size, also not after a loss |
 | A new size counts at once | **A larger size or limit starts 24 hours after the signature; a smaller one at once.** While the account is more than 10% below its top, the page says so beside the field |
-| An approved rule set trades by itself | New per strategy: `entry_mode ∈ {ask, auto}`, first `ask` |
+| An approved rule set trades by itself | **Unchanged.** It now holds several strategies, each with its own signed start, pause and stop |
 
-**The yes per trade (`ask`)**
+**How a trade starts**
 
-1. In `ARMED` the order program makes the decision and checks it with the firewall as today. For an opening or enlarging trade it writes a row `proposals` (id, digest, strategy, coin, side, size, price band, stop, largest loss, expected funding, `valid_until`) and sends nothing.
-2. The site shows it. **The yes is signed on the owner's own device with a passkey** (fingerprint, face or PIN), over the digest of the proposal. The site only passes it on: a file in the inbox with `{"action": "release", "proposal_id", "digest", "authenticatorData", "clientDataJSON", "signature"}`.
-3. The order program knows the public part of the passkey; the owner registers it once with a signed command. It accepts a release only when the signature over `authenticatorData` and the hash of `clientDataJSON` is right, the challenge in it equals the digest, the type is `webauthn.get`, the address and its hash are the expected ones, and the device says that the owner was there and proved who he is (flags UP and UV); and only when **it made that proposal itself**, the digest is equal, the proposal waits, the time is not over, and the state is `ARMED`. It then takes fresh prices, runs the firewall again, and sends the order. **The limit price never leaves the price band of the proposal.** Anything else is refused and recorded.
-4. One release per proposal, guarded by a unique key like the stop button. A second yes, a late yes and a yes after a restart do nothing. A restart ends all waiting proposals; the next decision makes new ones. A release that was recorded but never reached the exchange becomes `aborted-on-restart` after the comparison with the exchange, and is never sent again.
-5. A proposal also ends when the price leaves its band, when a new decision replaces it, or when the program leaves `ARMED`.
-6. Partly filled: the stop always has the size that was really filled; the rest is cancelled, not chased. Entries are immediate-or-cancel; the stop is an order of its own, never attached to the entry, because an attached stop disappears with the cancelled rest.
-7. **Smaller, closing, stops and the loss limits never ask.**
+1. In `ARMED` the order program makes the decision, works out the size inside the signed limits, checks it with the firewall, takes fresh prices, and sends the order. Entries are immediate-or-cancel, with a limit price that never leaves the price band of the decision.
+2. One decision gives at most one order per strategy and coin, guarded by a unique id made from the decision. A second run of the same decision does nothing.
+3. A restart sends nothing from before. An order that was recorded but never reached the exchange becomes `aborted-on-restart` after the comparison with the exchange; the next decision starts anew.
+4. Partly filled: the stop always has the size that was really filled; the rest is cancelled, not chased. The stop is an order of its own, never attached to the entry, because an attached stop disappears with the cancelled rest.
+5. Stale data, a difference in the list of coins, a balance that cannot be explained, or a failed daily check: nothing new. Smaller, closing and stops always go on.
 
-- So a hacked site can hide a proposal or show it wrongly, but it cannot say yes. The unsigned stop button stays the only unsigned action, as Step 11 a5 says. A text on the device cannot be trusted when the site is hacked; that is why the size, stop and total of every proposal lie inside limits that the order program checks itself.
-- A passkey needs a secure (https) address inside the Tailscale network. That is open question 6. Until it works there is no `ask` with real money.
-- The site still cannot place an order, change a size, or switch the program on (D-42 stays): it can only say yes to what the order program proposed, inside limits that the owner signed. Rule sets, sizes, `auto` and arming still need the owner's signature.
-- A hacked site could also change the order of the coins of layer 3. In `ask` the owner sees the coin and its reasons; the limits of step A are checked by the order program itself. The list, its inputs (hash) and its version are written in the ledger of every decision. Before a strategy may go to `auto`, the plan of Step 11 decides whether the list must be signed too.
-- Replay: a release is a recorded input of the decision, so the same record gives the same orders.
-- The record holds two results per strategy: every proposal as if released at once, and what was really traded. The first judges the strategy.
-- **What a no is for.** Studies agree that a person who says yes or no to a tested model mostly makes the result worse: 59% against 84% over two years with the same list of shares; he skips what feels bad, and that is often what wins. A no does help when he knows a **fact** the model cannot know. So a no asks for one of five reasons: the coin is being removed, a hack, wrong or old data, I need the money, or "I do not trust it". The page shows per strategy, without a judgement: what the trades with a yes earned, and what the refused ones would have earned. After 30 answered proposals it asks whether the strategy may go to `auto`.
-- **No AI opinion on a proposal,** not as a warning and not as a veto (owner: the research decides; 29-12-26). There is no proof that it helps. A veto that is wrongly given in more than one of ten trades costs more than it saves, and proving that it works would take 2.5 to 40 years. Facts such as a removal, an unlock or a halt are read by code from the exchange and the timetable.
+- **What the site can and cannot do.** It can show, and it can stop: the unsigned stop button stays the only unsigned action (Step 11 a5). It cannot start a trade, change a size, change a limit or switch the program on (D-42). A hacked site can therefore stop the trading, and nothing more. This is simpler and safer than a yes that travels through the site.
+- **What the owner signs,** with his own key and not in the browser: the start of a strategy, its size and budget, the common limits, going on after a pause, and arming. A larger size counts after 24 hours.
+- **What he sees at once:** a Telegram message for every opened and closed trade, with coin, side, size, stop and result, and for every pause, refusal and alarm.
+- **No AI opinion on a trade,** not as a warning and not as a veto. There is no proof that it helps. A veto that is wrongly given in more than one of ten trades costs more than it saves, and proving that it works would take 2.5 to 40 years. Facts such as a removal, an unlock or a halt are read by code from the exchange and the timetable.
+- Replay: the same record gives the same orders.
 
 **Stops.** Per strategy and position one `reduce_only` stop order at the exchange, placed directly after the first fill; a fill that has no stop after 10 seconds, or a lost connection in that time, is a Tier 2 event: `LOCKED` and the flatten loop, not one single closing order. The 15% emergency stop stays behind it.
 
@@ -200,7 +195,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 
 - Out of the non-goals: spot orders. They are a phase of their own (10B) after perpetuals work, on Hyperliquid, through the same gateway (section 9). The practice network has spot, but with other numbers for coins and pairs and with thin books. So 10B ends with one real order of 10 to 15 dollars for BTC and for ETH, bought and sold again, with the owner present. This is real money and needs his yes for that moment.
 - The number of a spot pair is looked up by name **and** by the fixed token id, never by name alone: anybody can make a coin with the same name. A pair that does not match exactly is refused.
-- New drills on the practice network: yes, late yes, double yes, yes after a restart, partly filled, stop missing, coin removed, two strategies in one coin.
+- New drills on the practice network: the same decision twice, a restart between recording and sending, partly filled, stop missing, coin removed, two strategies in one coin, a list of coins that differs from the program's own, one strategy stopped while the others go on.
 - New drills for r9: the common shock with a stale price, a paused strategy with an open position, a larger size within 24 hours, a changed ledger found by the daily check.
 - The 42 days of shadow are measured **per strategy**. A new strategy does not restart the clock of the others.
 
@@ -212,7 +207,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 - **Starting again after a pause:** at least 30 days and 10 signals in pretend trading, costs within the tested ones, and a signature. Then half the size, until a new top.
 - The fixed amounts per phase (b3) become `owner_limits`: signed by the owner, not changed by code. **Borrowing stays at most 1.0.** Higher needs a decision of its own by the owner, after the first period with real money. The loss limits stay in force at every size.
 - The allowlist `{BTC, ETH}` of the feed becomes the dated list of layer 3 plus every coin with an open position.
-- Order of real money: `ask` first. `auto` is a signed setting per strategy; the program refuses it below 30 answered proposals of that strategy, or while a technical fault of the last 30 days is open.
+- Order of real money: the 42 days of pretend trading, then the signed small share, then the full share. The program refuses a signed start without a passing report of the 42 days for exactly that version, or while a technical fault of the last 30 days is open.
 
 ### Step 12 (portfolio)
 
@@ -235,16 +230,17 @@ Everything in them stays: the schedule, the separation between the part that sea
 
 ### Not changed
 
-Steps 1, 2, 3, 4, O, R, Q, C, the server, and V-0. AI never makes or releases a proposal (D-41, D-42).
+Steps 1, 2, 3, 4, O, R, Q, C, the server, and V-0. AI never makes, starts or stops a trade (D-41, D-42).
 
 ## 5. One new page
 
-- The page is a proposals page, not a monitoring page: D-52 point 4 stays for all monitoring pages.
-- One page for proposals and settings (working name `/trade`; name with the owner). It answers: "What does the system propose, and what is open?"
-- It may show side, size, stop, largest loss in dollars and expected funding. No other page may (D-33 stays there). It shows no probability, no confidence and no promise.
-- Every proposal gives its reason in facts: what the coin did, what the compass says, how old the data is. Stale data means no proposal.
-- **One line above the proposals:** "If everything crashes today: -$X (limit $Y)", from the common shock. Beside it, small: the coins together count as N separate bets.
-- Telegram only tells that a proposal waits. A yes by Telegram is not possible in the first version.
+- Not a monitoring page: D-52 point 4 stays for all monitoring pages.
+- One page for trades and settings (working name `/trade`; name with the owner). It answers: "What is the system doing, and why?"
+- It may show side, size, stop, largest loss in dollars, funding and result. No other page may (D-33 stays there). It shows no probability, no confidence and no promise.
+- Every trade gives its reason in facts: what the coin did, what the compass says, where it stands on the list, how old the data is.
+- **One line above it:** "If everything crashes today: -$X (limit $Y)", from the common shock. Beside it, small: the coins together count as N separate bets.
+- Also: what was not traded and why (limit, blocked side, stale data), and one stop button per strategy beside the one for everything.
+- Settings are prepared on the page and signed outside it.
 
 ## 6. Open questions
 
@@ -253,8 +249,6 @@ Steps 1, 2, 3, 4, O, R, Q, C, the server, and V-0. AI never makes or releases a 
 | 1 | What happens to a stop when several together are larger than the position, and when the position shrinks or turns? Not in the documents | Test on the practice network |
 | 2 | How much trade UBTC and UETH have at the size of the owner. **The fee is known (documents of Hyperliquid, read 29-12-26): spot 0.070%, perpetuals 0.045% for an order that takes** | Claude measures it before 10B |
 | 3 | How large may the spot part become before a part goes to the owner's own wallet? | The owner, before real money |
-| 5 | How long a proposal is valid | The owner, when the page is drawn |
-| 6 | A secure address inside Tailscale for the passkey. Known: the certificate puts the name of the machine and of the network in a public register; the site itself stays closed. So choose a neutral name, or make an own certificate | Claude looks it up in the documents of Tailscale when Step 9 is planned |
 | 8 | **Margin per position or shared?** The research advises shared margin: on 10 October 2025 the exchange took 37 percentage points more from shorts with their own margin. This draft keeps own margin for every coin except BTC and ETH: with shared margin one coin that rises 400% (JELLY, March 2025) can take the whole account, while a short that the exchange closes early was a winning one. For BTC and ETH shared margin | agy judges; test on the practice network |
 | 9 | The limit of the common shock (advice 15%) and the budgets per strategy (advice 20% and 30%) | The owner, on the page, before the trial |
 | 7 | Narrative data and the terms of its sources: may they feed a private trading decision? | Gemini, before a Narrative component gets a voice |
@@ -263,7 +257,7 @@ Steps 1, 2, 3, 4, O, R, Q, C, the server, and V-0. AI never makes or releases a 
 
 **For new strategies:** Steps 7, 8 and 8A come after Step 6 and need 16 GB of memory in the server. Until then ideas come from the owner, from research and from the record of layer 3, and take the same road.
 
-V-0, then V-1 and campaign T as planned. **As early as possible: the daily record of all components of layer 3** (a small piece of its own after V-0), because Narrative history cannot be made afterwards. The shared strategy code and `strategy_book` come with Step 5; the campaigns with Step 6; the proposals with Step 9; spot orders in 10B; real money in `ask` in Step 11.
+V-0, then V-1 and campaign T as planned. **As early as possible: the daily record of all components of layer 3** (a small piece of its own after V-0), because Narrative history cannot be made afterwards. The shared strategy code and `strategy_book` come with Step 5; the campaigns with Step 6; the trade page with Step 9; spot orders in 10B; real money in Step 11.
 
 ## 8. Changed after agy's judgement r1
 
@@ -329,3 +323,17 @@ Sources: a guide of the owner (8 pages, its advertising left out), and two repor
 | Strong against weak | Not calculated: strategies on real prices wait for the locked rules | `strong_weak` starts without money |
 
 **Not taken over from the reports:** fixed shares of 50/50 and 40/40/20 and at most 10% per coin (the owner sets the sizes; the page shows what the common shock says); shared margin for all coins (question 8); a pause at 12% of the account (would be reached by luck too often with a small share).
+
+## 11. No yes per trade (owner, 30-12-26)
+
+| Went out | Takes its place |
+|---|---|
+| Proposals, passkey, price band of a proposal, five reasons for a no, 30 answered proposals before `auto` | The signed start per strategy, after its 42 days |
+| The owner's eye before every order | The firewall of the order program, the common shock, the loss budget per strategy, the daily recalculation, a Telegram message per trade, a stop button per strategy |
+| "In `ask` the owner sees the coin and its reasons" as protection against a changed list | The order program works out the list itself (3.1) |
+| A secure (https) address as a condition for real money | Not needed any more. `/trade` works on the address of today |
+| Test of 8 hours delay as a trial | A robustness run |
+
+**What is lost, said plainly:** nobody stops a trade that is technically right and still a bad idea because of news. The studies say that such a no mostly makes a tested strategy worse; it helps when somebody knows a fact. For facts there are the pause button and the checks on removal, halt and unlock.
+
+Tables in sections 8 to 10 describe how earlier drafts came about. Where they speak of `ask`, proposals or a passkey, this section wins.
