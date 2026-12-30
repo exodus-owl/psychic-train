@@ -36,14 +36,15 @@ class NoBars(RuntimeError):
     """The research store has no hourly prices of BTC and ETH."""
 
 
-def read(until: pd.Timestamp) -> dict[str, pd.Series]:
-    """Every hourly series there is up to `until`, by its series id. The part that opens the store."""
+def read() -> dict[str, pd.Series]:
+    """Every hourly series there is now, by its series id. The part that opens the store. An hour comes in some minutes after
+    it closed, so asking for what was known at the last moment would leave out its last hours; `evaluations` cuts at each moment."""
     wanted = {*CLOSES.values(), *direction_fast_bars.SERIES.values()}
     with cs.reader() as con:
         there = {r[0] for r in con.execute('SELECT series_id FROM lake.series_registry').fetchall()}
     if not set(CLOSES.values()) <= there:
         raise NoBars
-    rows = cs.as_of(sorted(wanted & there), until, start=BARS_FROM, availability='exchange_close')
+    rows = cs.as_of(sorted(wanted & there), pd.Timestamp.now('UTC'), start=BARS_FROM, availability='exchange_close')
     rows = rows[rows['value'].notna()]
     return {sid: pd.Series(part['value'].to_numpy('float64'), index=pd.DatetimeIndex(part['event_ts_utc']).tz_convert('UTC'))
             for sid, part in rows.groupby('series_id')}
@@ -141,7 +142,7 @@ def run(params: Mapping[str, Any]) -> dict[str, Any]:
     """The whole job: `{profile, end}` in, a table and a short answer in `folder()`."""
     profile = DirectionProfile.model_validate(params['profile'])
     end = pd.Timestamp(params['end']).tz_convert('UTC').floor(STEP)
-    rows, inputs = evaluations(profile, read(end + pd.Timedelta(minutes=2)), FIRST, end)
+    rows, inputs = evaluations(profile, read(), FIRST, end)
     answer = summary(profile, rows, inputs) | {'calculated_at_utc': datetime.now(tz=end.tzinfo).isoformat(timespec='seconds')}
     name = f'{profile.profile_id}_{end:%Y-%m-%dT%H}'
     folder().mkdir(parents=True, exist_ok=True)
