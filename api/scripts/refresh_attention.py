@@ -422,6 +422,16 @@ def _run_trends(symbols, client, today, sleep):
         store.write_pull_archive("trends", today, series)
     except Exception as exc:  # the archive must not cost the live series
         print(f"trends archive: not written {trends.error_class(exc)}", file=sys.stderr)
+    # 29-12-26: every checked pull, whatever its interest verdict, feeds our own stitched history (Google fades the
+    # older days of little-searched terms to 0, so one pull only knows its last two weeks).
+    try:
+        from api.data.attention import trends_history
+        raw = [SourceSeries(trends_history.RAW_SOURCE, s, metas[s]["stats"]["points"], "ok")
+               for s in dict.fromkeys(x.upper() for x in symbols) if (metas[s].get("stats") or {}).get("points")]
+        store.write_pull_archive(trends_history.RAW_SOURCE, today, raw)
+        print(f"trends history: {trends_history.rebuild([s.symbol for s in series], today)} coins")
+    except Exception as exc:  # noqa: BLE001 - evidence only: the live series stays
+        print(f"trends history: not written {trends.error_class(exc)}", file=sys.stderr)
     coins = {s.symbol: _run_coin_record(s, metas[s.symbol]) for s in series}
     retried = sum(1 for c in coins.values() if c["retried"])
     recovered = sum(1 for c in coins.values() if c["retried"] and c["outcome"] == "ok")
