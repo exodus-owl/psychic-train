@@ -66,7 +66,7 @@ def evaluations(profile: DirectionProfile, series: Mapping[str, pd.Series], star
     """One row per four hours from `start` up to and including `end`; and per input its first day and how often it was missing."""
     bars = {symbol: days_of(series[sid]) for symbol, sid in CLOSES.items()}
     config, fast = profile.config.model_dump(), profile.fast and profile.fast.model_dump()
-    hours = {name: series[sid] for name, sid in direction_fast_bars.SERIES.items() if sid in series}
+    hours = {name: direction_fast_bars.by_moment(name, series[sid]) for name, sid in direction_fast_bars.SERIES.items() if sid in series}
     asked = {i['source_id'] for i in config['inputs']}
     fine: dict[str, list[pd.Timestamp]] = {i['id']: [] for i in (*config['inputs'], *(fast or {'inputs': ()})['inputs'])}
     out, before = [], dict.fromkeys(RULES)
