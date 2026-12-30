@@ -1,0 +1,1305 @@
+{
+  "components": {
+    "schemas": {
+      "CatalogMarker": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "user",
+              "change_point",
+              "event"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "op": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Op"
+          },
+          "ref_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Id"
+          },
+          "timestamp_ms": {
+            "title": "Timestamp Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timestamp_ms",
+          "kind",
+          "label",
+          "ref_id",
+          "op"
+        ],
+        "title": "CatalogMarker",
+        "type": "object"
+      },
+      "CatalogQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of_ms": {
+            "anyOf": [
+              {
+                "maximum": 4102444800000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "As Of Ms"
+          },
+          "from_ms": {
+            "maximum": 4102444800000,
+            "minimum": 0,
+            "title": "From Ms",
+            "type": "integer"
+          },
+          "ingest_cutoff": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ingest Cutoff"
+          },
+          "panes": {
+            "items": {
+              "$ref": "#/components/schemas/PaneQuestion"
+            },
+            "maxItems": 8,
+            "title": "Panes",
+            "type": "array"
+          },
+          "scope": {
+            "default": "monitoring",
+            "enum": [
+              "monitoring",
+              "research"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "to_ms": {
+            "maximum": 4102444800000,
+            "minimum": 0,
+            "title": "To Ms",
+            "type": "integer"
+          },
+          "viewport_px": {
+            "maximum": 4096,
+            "minimum": 50,
+            "title": "Viewport Px",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from_ms",
+          "to_ms",
+          "viewport_px",
+          "panes"
+        ],
+        "title": "CatalogQuery",
+        "type": "object"
+      },
+      "CatalogQueryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of_mode": {
+            "enum": [
+              "as_of",
+              "latest"
+            ],
+            "title": "As Of Mode",
+            "type": "string"
+          },
+          "as_of_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Ms"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "ingest_cutoff": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingest Cutoff"
+          },
+          "markers": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogMarker"
+            },
+            "title": "Markers",
+            "type": "array"
+          },
+          "panes": {
+            "items": {
+              "$ref": "#/components/schemas/PaneAnswer"
+            },
+            "title": "Panes",
+            "type": "array"
+          },
+          "problems": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Problems",
+            "type": "object"
+          },
+          "request_sha256": {
+            "title": "Request Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "generated_at",
+          "request_sha256",
+          "as_of_mode",
+          "as_of_ms",
+          "ingest_cutoff",
+          "panes",
+          "markers"
+        ],
+        "title": "CatalogQueryResponse",
+        "type": "object"
+      },
+      "CatalogSeriesList": {
+        "additionalProperties": false,
+        "properties": {
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "missing": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "problems": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Problems",
+            "type": "object"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesMeta"
+            },
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "generated_at",
+          "series"
+        ],
+        "title": "CatalogSeriesList",
+        "type": "object"
+      },
+      "ChartHealth": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          },
+          "next_attempt_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt Utc"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "state": {
+            "default": "unavailable",
+            "enum": [
+              "current",
+              "warning",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "upstream_dataset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstream Dataset"
+          }
+        },
+        "title": "ChartHealth",
+        "type": "object"
+      },
+      "Decimation": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bucket Ms"
+          },
+          "loaded_from_ms": {
+            "title": "Loaded From Ms",
+            "type": "integer"
+          },
+          "loaded_to_ms": {
+            "title": "Loaded To Ms",
+            "type": "integer"
+          },
+          "method": {
+            "enum": [
+              "none",
+              "ohlc",
+              "minmax",
+              "lttb"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "native_points": {
+            "title": "Native Points",
+            "type": "integer"
+          },
+          "output_points": {
+            "title": "Output Points",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "method",
+          "bucket_ms",
+          "native_points",
+          "output_points",
+          "loaded_from_ms",
+          "loaded_to_ms"
+        ],
+        "title": "Decimation",
+        "type": "object"
+      },
+      "DoneStep": {
+        "additionalProperties": false,
+        "properties": {
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "op": {
+            "title": "Op",
+            "type": "string"
+          },
+          "op_class": {
+            "title": "Op Class",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "op",
+          "version",
+          "op_class",
+          "inputs",
+          "params"
+        ],
+        "title": "DoneStep",
+        "type": "object"
+      },
+      "Extras": {
+        "additionalProperties": false,
+        "properties": {
+          "aligned": {
+            "additionalProperties": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Aligned",
+            "type": "object"
+          },
+          "static": {
+            "additionalProperties": true,
+            "title": "Static",
+            "type": "object"
+          }
+        },
+        "required": [
+          "aligned",
+          "static"
+        ],
+        "title": "Extras",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "OhlcValues": {
+        "additionalProperties": false,
+        "properties": {
+          "close": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Close",
+            "type": "array"
+          },
+          "high": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "High",
+            "type": "array"
+          },
+          "low": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Low",
+            "type": "array"
+          },
+          "open": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Open",
+            "type": "array"
+          },
+          "volume": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Volume",
+            "type": "array"
+          }
+        },
+        "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+        ],
+        "title": "OhlcValues",
+        "type": "object"
+      },
+      "PaneAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "pane_id": {
+            "title": "Pane Id",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesAnswer"
+            },
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pane_id",
+          "series"
+        ],
+        "title": "PaneAnswer",
+        "type": "object"
+      },
+      "PaneQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "pane_id": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Pane Id",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesQuestion"
+            },
+            "maxItems": 6,
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pane_id",
+          "series"
+        ],
+        "title": "PaneQuestion",
+        "type": "object"
+      },
+      "SeriesAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Ms"
+          },
+          "as_of_dates": {
+            "default": [],
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "As Of Dates",
+            "type": "array"
+          },
+          "badge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Badge"
+          },
+          "cadence": {
+            "title": "Cadence",
+            "type": "string"
+          },
+          "causal": {
+            "default": true,
+            "title": "Causal",
+            "type": "boolean"
+          },
+          "chart_health": {
+            "$ref": "#/components/schemas/ChartHealth"
+          },
+          "decimation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Decimation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "extras": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Extras"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gap_flags": {
+            "default": [],
+            "items": {
+              "type": "boolean"
+            },
+            "title": "Gap Flags",
+            "type": "array"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "kind": {
+            "enum": [
+              "line",
+              "ohlc"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "native_step_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Native Step Ms"
+          },
+          "ohlc": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OhlcValues"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ohlc_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ohlc Group"
+          },
+          "ref_id": {
+            "title": "Ref Id",
+            "type": "string"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "empty",
+              "unavailable",
+              "refused_mutable",
+              "queued",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "timestamps_ms": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Timestamps Ms",
+            "type": "array"
+          },
+          "transform_chain": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DoneStep"
+            },
+            "title": "Transform Chain",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Values"
+          }
+        },
+        "required": [
+          "ref_id",
+          "series_id",
+          "ohlc_group",
+          "kind",
+          "cadence",
+          "native_step_ms",
+          "state",
+          "chart_health"
+        ],
+        "title": "SeriesAnswer",
+        "type": "object"
+      },
+      "SeriesMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "cadence": {
+            "title": "Cadence",
+            "type": "string"
+          },
+          "causal_availability_rule": {
+            "enum": [
+              "as_of_knowledge_ts",
+              "exchange_close_backfill_opt_in",
+              "not_causal_mutable"
+            ],
+            "title": "Causal Availability Rule",
+            "type": "string"
+          },
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "default_scale": {
+            "enum": [
+              "linear",
+              "log",
+              "percent",
+              "bps",
+              "zscore",
+              "rank_0_100"
+            ],
+            "title": "Default Scale",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "first_event_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Event Ms"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/ChartHealth"
+          },
+          "last_event_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Event Ms"
+          },
+          "native_step_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Native Step Ms"
+          },
+          "ohlc_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ohlc Group"
+          },
+          "series_id": {
+            "title": "Series Id",
+            "type": "string"
+          },
+          "source_kind": {
+            "enum": [
+              "lake",
+              "cache",
+              "page_analytics"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "vintage_class": {
+            "enum": [
+              "bitemporal_alfred",
+              "immutable_snapshot",
+              "raw_exchange",
+              "mutable_warning"
+            ],
+            "title": "Vintage Class",
+            "type": "string"
+          }
+        },
+        "required": [
+          "series_id",
+          "domain",
+          "display_name",
+          "unit",
+          "cadence",
+          "native_step_ms",
+          "default_scale",
+          "vintage_class",
+          "causal_availability_rule",
+          "first_event_ms",
+          "last_event_ms",
+          "dataset_id",
+          "freshness",
+          "source_kind",
+          "ohlc_group"
+        ],
+        "title": "SeriesMeta",
+        "type": "object"
+      },
+      "SeriesQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "availability": {
+            "default": "observed",
+            "enum": [
+              "observed",
+              "exchange_close"
+            ],
+            "title": "Availability",
+            "type": "string"
+          },
+          "decimation": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "minmax",
+              "ohlc",
+              "lttb",
+              "none"
+            ],
+            "title": "Decimation",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "line",
+              "ohlc"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ohlc_group": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ohlc Group"
+          },
+          "ref_id": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Ref Id",
+            "type": "string"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Series Id"
+          },
+          "transforms": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TransformStep"
+            },
+            "maxItems": 6,
+            "title": "Transforms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ref_id",
+          "kind"
+        ],
+        "title": "SeriesQuestion",
+        "type": "object"
+      },
+      "TransformStep": {
+        "additionalProperties": true,
+        "description": "One operation. Everything besides `op` and `inputs` is a setting of the operation and is checked by it.",
+        "properties": {
+          "inputs": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "maxLength": 20
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Inputs"
+          },
+          "op": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "title": "TransformStep",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "paths": {
+    "/api/catalog/query": {
+      "post": {
+        "operationId": "post_query_api_catalog_query_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogQueryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Post Query",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/catalog/series": {
+      "get": {
+        "operationId": "get_series_api_catalog_series_get",
+        "parameters": [
+          {
+            "description": "Part of an id or a name",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Part of an id or a name",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "domain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Domain"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vintage_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "bitemporal_alfred",
+                    "immutable_snapshot",
+                    "raw_exchange",
+                    "mutable_warning"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vintage Class"
+            }
+          },
+          {
+            "in": "query",
+            "name": "family",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z0-9_]{1,32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Family"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Ids, separated by commas; answered in this order",
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 8000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Ids, separated by commas; answered in this order",
+              "title": "Ids"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogSeriesList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Series",
+        "tags": [
+          "catalog"
+        ]
+      }
+    }
+  }
+}
