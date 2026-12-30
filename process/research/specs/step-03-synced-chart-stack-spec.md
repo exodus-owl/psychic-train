@@ -18,6 +18,8 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 | (g) Non-goals: "drawing tools (trend lines, Fibonacci)" | **Trend lines, date lines, text, circles and price ranges come in,** for `/btc-war-room` (SF 2.4, slice F-3, directly after this step). Fibonacci stays out |
 | (b) `SyncedStack` | The PLAN of this step runs spike S5 of SF (draw, select and drag 200 objects on a log and a linear scale) together with its own spikes, and leaves a place for a drawing layer per pane. Otherwise the stack has to be opened again a few weeks later |
 | (b) time axis | Weekly bars start on Monday 00:00 UTC; an unfinished week is marked. The war room uses the log scale by default |
+| (b) Lightweight Charts 5.4.0, as tested in the browser on 30-12-26 | A pane goes away by removing its last series, never with `removePane` (alone it leaves times behind, afterwards it deletes the next pane). `minBarSpacing: 0.05`, else half of a long period is not shown. Faults in `setData` are caught there, not by an ErrorBoundary. No `setVisibleRange` on a log price scale. A dragged drawing has its own canvas. Details: the plan of Step 3, C1 to C10 |
+| (d) LayerChart islands | The gain is `ChartCore` in all eleven islands plus real minifying (209 to 139 KB), not the imports per layer alone (209 to 205 KB). Plan C11 and C12 |
 
 **STATUS: VALIDATED-DRAFT r1.2.** Owner decisions S34-Q1..Q5 taken 22-12-26 (all A). No PLAN, no code. Written now so the frontend contract locks Step 2's catalog API before Step 2
 PLAN (owner decision 11, 21-12-26). Section (f) lists what Step 2 must provide; Step 2 carries them as addendum S34.
@@ -110,8 +112,10 @@ stack has a minimum height at which 8 panes stay readable. To remove a pane, rem
   unsnapped arrays. `[SPIKE: whitespace grid of 16k slots keeps S3-G9]`
 - **Mixed cadences on one time scale.** The library's time scale is the union of all series' times (all on the grid). Lines from slower
   series are drawn with `LineType.WithSteps` by default (a value holds until the next observation; nothing is
-  interpolated between observations). A point with `gap_flags[i] = true` is preceded by a whitespace item, so the line
-  breaks at a gap and never bridges it.
+  interpolated between observations). The last point before a `gap_flags[i] = true` has
+  a transparent colour of its own, so the line breaks at a gap and never bridges it; a point alone between two gaps gets a
+  dot. `[CORRECTED 30-12-26: a whitespace item does not break a line in Lightweight Charts 5.4.0, tested in the browser; plan
+  of Step 3, C1]`
 - **OHLC.** `kind="ohlc"` → candlestick series from the `ohlc` arrays; a null bar is whitespace. Volume, when shown, is
   a histogram in its own pane.
 - **Scales.** Each pane gets its own right price scale; `default_scale` from `SeriesMeta` picks the mode
