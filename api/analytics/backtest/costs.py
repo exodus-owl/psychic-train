@@ -1,0 +1,60 @@
+"""What a trade costs (Step 5 spec (d1)): fees, spread, the six cost cells, breakeven."""
+from __future__ import annotations
+
+from collections.abc import Sequence
+import json
+import math
+from pathlib import Path
+from typing import NamedTuple
+
+# Hyperliquid, lowest tier, without discounts. Read at the source on 30-12-26.
+FEES = {("perp", "taker"): 0.00045, ("perp", "maker"): 0.00015, ("spot", "taker"): 0.0007, ("spot", "maker"): 0.0004}
+IMPACT_NOTIONAL = {"BTC": 20_000.0, "ETH": 20_000.0}                 # the size for which the exchange measures the spread
+IMPACT_NOTIONAL_OTHERS = 6_000.0
+PRIOR_PATH = Path(__file__).with_name("spread_prior.json")
+PRIOR = json.loads(PRIOR_PATH.read_text(encoding="utf-8"))
+
+
+class Cell(NamedTuple):
+    """`times` multiplies the measured spread. A maker order is taken to fill at the reference price: it pays no spread, so
+    its three cells are equal. Whether it would have been filled is not modelled."""
+    role: str
+    times: float
+
+    def fee(self, market: str = "perp") -> float:
+        return FEES[market, self.role]
+
+    def slip(self, spread_bps: float) -> float:
+        """Half the spread, as a share of the price."""
+        return 0.0 if self.role == "maker" else self.times * spread_bps / 2 / 10_000
+
+
+CELLS = tuple(Cell(role, times) for role in ("taker", "maker") for times in (1.0, 1.5, 2.0))
+HEADLINE = CELLS[0]
+
+
+def prior_spread_bps(daily_notional: float) -> float:
+    """For a day without a measured spread: a careful guess by how much a coin trades a day (mark `assumed-spread`)."""
+    if not math.isfinite(daily_notional) or daily_notional < 0:
+        raise ValueError("The daily notional must be a number from zero on")
+    return 2 * next(row["half_spread_bps"] for row in PRIOR["table"] if daily_notional >= row["from_usd_a_day"])
+
+
+def day_spread_bps(hours: Sequence[float]) -> float | None:
+    """The middle value of the hours of one closed day, None without any."""
+    good = sorted(v for v in hours if v is not None and math.isfinite(v))
+    if not good:
+        return None
+    half = len(good) // 2
+    return good[half] if len(good) % 2 else (good[half - 1] + good[half]) / 2
+
+
+def over_impact(coin: str, notional: float) -> bool:
+    """The trade is larger than the size the spread was measured for; it is counted, not calculated further."""
+    return abs(notional) > IMPACT_NOTIONAL.get(coin, IMPACT_NOTIONAL_OTHERS)
+
+
+def breakeven_bps(price_micro: int, funding_micro: int, traded_usd: float) -> float | None:
+    """Costs of a round trip at which nothing would be left, with the fills as they are. First order: with a growing
+    account other costs would also change every later size. None when nothing was traded."""
+    return None if not traded_usd else 10_000 * (price_micro + funding_micro) / 1_000_000 / (traded_usd / 2)

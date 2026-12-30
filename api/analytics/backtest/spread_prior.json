@@ -1,0 +1,27 @@
+{
+ "source": "Momentum factor spec 8.7",
+ "frozen": false,
+ "note": "Compared on 30-12-26 with nine days of hourly contexts: the middle coin of every group stands well below its row, single coins stand above it. Frozen after 30 days of contexts (20-01-27).",
+ "table": [
+  {
+   "from_usd_a_day": 500000000,
+   "half_spread_bps": 1.0
+  },
+  {
+   "from_usd_a_day": 100000000,
+   "half_spread_bps": 3.0
+  },
+  {
+   "from_usd_a_day": 25000000,
+   "half_spread_bps": 8.0
+  },
+  {
+   "from_usd_a_day": 5000000,
+   "half_spread_bps": 20.0
+  },
+  {
+   "from_usd_a_day": 0,
+   "half_spread_bps": 50.0
+  }
+ ]
+}

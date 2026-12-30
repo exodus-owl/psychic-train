@@ -26,6 +26,7 @@ import pandas as pd
 from api.analytics.perp.volatility import impact_price_spread
 from api.data import cache, catalog_store as cs, hl_archive, hl_archive_reader as reader, lake_ingest
 from api.data.freshness_supervisor import DatasetRunResult, JobContext
+from api.data.hl_funding_cap import CAP_BEFORE, CAP_LAST_ABOVE, CAP_LOWERED, CAP_NOW
 
 BARS, FUNDING, CONTEXTS = "lake_hl_perp_bars", "lake_hl_funding_all", "lake_hl_ctx_hourly"
 FUNDING_BACKFILL = "lake_hl_funding_backfill"
@@ -38,9 +39,6 @@ HOUR = pd.Timedelta(hours=1)
 MARGIN = pd.Timedelta(seconds=60)                               # a bar counts as closed, a payment as on time
 # BTC was paid at 00, 08 and 16 UTC up to and including this payment, and every hour after it (read live 27-12-26).
 EIGHT_HOURLY_UNTIL = pd.Timestamp("2023-06-08T00:00:00Z")
-# Hyperliquid's cap per hour. IP was paid -0.0055 at the first instant, PNUT stopped at exactly 0.005 at the second.
-CAP_LAST_ABOVE, CAP_LOWERED = pd.Timestamp("2026-06-29T08:00:00Z"), pd.Timestamp("2026-12-16T18:00:00Z")
-CAP_BEFORE, CAP_NOW = 0.04, 0.005
 
 BAR_KEYS = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}
 
