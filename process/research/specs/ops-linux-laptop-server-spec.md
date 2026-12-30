@@ -39,7 +39,7 @@ Bought: HP ProDesk 600 G5 SFF, i5-9500 (6 cores, 6 threads), 8 GB, 256 GB SSD, n
 | (d8) | `mysite-power` comes with (d7) |
 | (g2) | The local set leaves out exchange prices that can be fetched again; the list in the script names them. The copy on the PC follows the same list |
 | Q1 = B (live trading on this machine) | The owner confirms it again before Step 11, because the battery is gone |
-| Memory | 16 GB before Step 6 |
+| Memory | Measured first with the site running; then the owner decides about 8 GB more, before Step 6 |
 | Network chip | Intel I219: TSO and GSO off only after "Hardware Unit Hang" in the log |
 
 **Found while planning S1, checked against main `01b39476`. Four points where this spec did not fit the code:**

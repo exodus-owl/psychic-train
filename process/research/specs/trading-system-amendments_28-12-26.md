@@ -3,7 +3,7 @@ name: spec:trading-system-amendments
 description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, a selection of coins, spot and perpetuals, automatic after the owner's signature per strategy. Read after those specs; where they differ, this file wins."
 keywords: trading system, strategies, compass, direction model, signed start, spot, shorts, owner sizes, D-55, amendments
 date: 28-12-26
-status: r14, APPROVED by the owner on 30-12-26 with D-55 ("make sure the whole upgrade adopts this new change"). r11 was approved by agy (96689d8c); the changes after it are checked by agy before the first PLAN. No plan, no code.
+status: r15, APPROVED by the owner on 30-12-26 with D-55 ("make sure the whole upgrade adopts this new change"). r11 was approved by agy (96689d8c); the changes after it are checked by agy before the first PLAN. No plan, no code.
 ---
 
 # Trading system: amendments to the specs (28-12-26)
@@ -206,7 +206,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 
 **Guard.** The import test of `api/execution/` allows `api.analytics.strategies` by name, and a second test keeps that folder pure (section 3). Each with a planted violation.
 
-**Sources with a licence for non-commercial use** (CoinMetrics, CC BY-NC 4.0) may be shown, but not decide about money: the licence looks at the purpose, and a rule that trades is made to earn. So a signed strategy refuses a compass that uses such an input (`source-not-for-trading`). The catalogue marks these sources. It concerns the evidence of Bitcoin Context as an input of the direction model; the starting model uses prices only and is not touched. *(r14, after the research of 30-12-26)*
+**Sources with a licence for non-commercial use** (today CoinMetrics, CC BY-NC 4.0) may be shown, but not decide about money: the licence looks at the purpose, and a rule that trades is made to earn. **Every series in the catalogue and every source of the direction model carries the mark `trading_allowed`** (`false` for these, among them the evidence of Bitcoin Context and `onchain:coinmetrics:*`). Steps 6, 7 and 8A take no candidate further that uses a series with `false`, and the agent does not get to see them. Step 9 refuses a strategy whose rules, layer 3 or compass use one: at the signature, at arming and at every decision (`source-not-for-trading`). The mark travels with the profile in the decision data, because the order program opens no file of the site. The starting model uses prices only and is not touched. *(r15, after the research of 30-12-26 and agy's check)*
 
 ### Step 10 (practice)
 
@@ -282,7 +282,7 @@ Steps 1, 2, 3, 4, O, R, Q, C, the server, and V-0. AI never makes, starts or sto
 
 ## 7. Order of work
 
-**For new strategies:** Steps 7, 8 and 8A come after Step 6 and need 16 GB of memory in the server. Until then ideas come from the owner, from research and from the record of layer 3, and take the same road.
+**For new strategies:** Steps 7, 8 and 8A come after Step 6; whether the server needs 8 GB more is decided after its free memory is measured. Until then ideas come from the owner, from research and from the record of layer 3, and take the same road.
 
 V-0, then V-1 and campaign T as planned. **The daily record of layer 3:** Narrative and mindshare run since 29-12-26 (#414), because that history cannot be made afterwards; the components that can be calculated from stored prices follow with Step 5. The shared strategy code and `strategy_book` come with Step 5; the campaigns with Step 6; the trade page with Step 9; spot orders in 10B; real money in Step 11.
 

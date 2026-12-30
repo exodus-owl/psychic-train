@@ -25,6 +25,7 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 | Spot | Two pockets: separate balances for spot and perpetuals, else arming is refused. Spot never backs a perpetual and stands outside the common shock, the loss limits of the perpetuals and the emergency close. Balance against ledger before every order; at most two orders per coin per day and a largest turnover per week (TS 4) |
 | (c) stops, orders, margin | Own margin for every perpetual, BTC and ETH too; shared margin refuses to arm. One `reduce_only` stop per strategy and position, a separate order right after the first fill. **No stop after 10 seconds, or a lost connection in that time: Tier 2.** After a restart unsent orders become `aborted-on-restart` (TS 4) |
 | When no new trade is allowed | A larger size or limit counts 24 hours after the signature. A waiting time per coin after a stop. No short in a coin that is being removed or whose shorts pay more than 25 % a year; no new long when its funding costs more than 50 % a year. Nothing new while `replay_mismatch.json` is there, or after 36 hours without a check (TS 4) |
+| Sources for the eye only | A strategy whose rules, layer 3 or compass use a series with `trading_allowed = false` (CoinMetrics) is refused at the signature, at arming and at every decision: `source-not-for-trading` (TS 4, Step 9) |
 | Rule set | Gets `StatePlaybook`: one default for all states, and reductions signed by the owner (SF 1.5) |
 | Page | `/trade`: what the system does and why (TS 5). D-55 is recorded with its first PR |
 

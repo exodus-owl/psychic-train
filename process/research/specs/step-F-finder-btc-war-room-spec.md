@@ -4,7 +4,7 @@ description: "Step F SPEC, r5: how the four pillars (asset selector, BTC war roo
 date: 30-12-26
 revision: r6 (30-12-26: r6 works in Gemini's report on the sources and our own check of it; r3 was approved by the reviewer; r4 holds five answers of the owner and repairs after a full reread; r5 is the adoption into the whole upgrade, see section 8)
 status: "r6, APPROVED by the owner on 30-12-26 with D-56. r3 was approved by the reviewer (96689d8c); the changes after it are checked before the first PLAN. Open questions: 7.6. No PLAN, no code."
-baseline: main 2b9f88ec (30-12-26); trading-system-amendments r14 (same branch)
+baseline: main 2b9f88ec (30-12-26); trading-system-amendments r15 (same branch)
 source: "The owner's brief of 30-12-26 (called 'the brief'); two example charts of the owner, daily and weekly, 'bullrun 2022-2025'"
 keywords: finder, war room, btc cycles, legs, base, distribution, rsi, drawings, trendline, observations notebook, vision, playbook per state, leg exit, rotation, dominance, shadow league, cusum, tca, D-56, D-57
 ---
@@ -59,13 +59,13 @@ Order as in the brief: (1) code on `main`, (2) context files and guards, (3) app
 | K9 | CUSUM k = 0.50, warning 2.5 to 3.0, alarm 4.0 to 5.0 | Step 11 (d): `k = theta0 / 2`, limit solved for one false alarm in ten years | Step 11. Measured: with the brief's numbers a healthy strategy gives a false warning every 69 to 117 days and a false alarm every 341 to 925 days (6.3) |
 | K10 | A warning halves the exposure; an alarm "queues FINDER re-search" | Amendments, Steps 9 and 11: pause for that strategy alone; 8A (h): what happened with real money never reaches the agent | Pause; no message to the agent |
 | K11 | NautilusTrader for shadow and Interactive Brokers | Amendments, section 9 (D-55 point 9): own thin gateway; 1.231.0 gets no repairs, 2.0 is a test version | Own gateway. |
-| K12 | 24/7 Debian 13 laptop | Ops spec r3: HP ProDesk 600 G5 SFF, i5-9500, **8 GB**, bought 28-12-26 | That machine; 16 GB before Step 6 |
+| K12 | 24/7 Debian 13 laptop | Ops spec r3: HP ProDesk 600 G5 SFF, i5-9500, **8 GB**, bought 28-12-26 | That machine. Its free memory is measured with the site running; then the owner decides about 8 GB more, before Step 6 |
 | K13 | `/btc-war-room` is simply a D-2 monitoring page | North Star: "a standalone charts/indicators page" is a non-goal; D-40 lifts that for research routes only | Needs a decision: D-56 (7.3) |
 | K14 | Causal phase markers (Base, Leg 1..3, Distribution) on that page | D-2 (no state labels, no trend tags), D-52 point 4 (no name of a state on a monitoring page); the only leg-label exception is D-14, for one chart | The **owner's own** words may stand on the page. Computed phase names only on `/research/btc-cycles` (owner, 30-12-26: O-3) |
 | K15 | An "active leg-exit overlay" on the page | D-2, D-33 (no exit levels) | The averages, channel and range lines as plain data; votes and exposure steps only under `/research` |
 | K16 | Hyperliquid archiver with a spool is urgent | Live since 21-12-26 (#338, #340): `api/data/hl_archive.py`, bars, funding, hourly contexts. Write-once files, no spool needed | Nothing to build. Its weak spot is the PC being off (5.2) |
 | K17 | BTC history to be fetched from Bitstamp for 2015 to 2026 | `coinmetrics_adapter.py` holds `PriceUSD` since 18-07-2010; Binance daily candles since 17-08-2017. **Bitstamp's terms of 15-10-2026 forbid it** (5.2) | One series from Kraken, which offers its whole history as a download (2.3, 5.2) |
-| K18 | MVRV, realized price from BGeometrics | `bitview_adapter.py` already delivers `mvrv`, `realized_cap`, `lth_supply_in_loss_share` and seven more, without a key | Bitview first; BGeometrics only if Bitview lacks the short-term-holder series `[SPIKE]` |
+| K18 | MVRV, realized price from BGeometrics | `bitview_adapter.py` already delivers `mvrv`, `realized_cap`, `lth_supply_in_loss_share` and seven more, without a key | Bitview, with `sth_realized_price` and `sth_sopr_24h` (5.2). Not BGeometrics |
 | K19 | High-yield spread `BAMLH0A0HYM2` | Step V X8: FRED shows only three years since April 2026 | `BAA10Y` (daily since 1986) for anything longer; the ICE series is collected from now on (V-0) |
 | K20 | Deribit volatility index and skew | Step V X7: terms forbid automated collection | Not used. Own option marks every 4 hours since 25-12-26; Binance's `BVOLIndex` from 20-06-2023 (X4) |
 | K21 | Narrative gap in `youtube_tiktok` and `farcaster_builders`; social weights at 0 | Closed: v4, live since 20-12-26, uses `youtube_channels`, `tiktok_rotated`, `farcaster`. The owner set those weights | Page weights stay. For **trading**, Narrative has no voice until it passes amendments 3.1 |
@@ -221,17 +221,19 @@ Pane 4, one row per series. "Now" = already stored.
 
 | Series | State | Rule |
 |---|---|---|
-| MVRV | Now (Bitview) | No fixed trigger. Shown with its place among all **earlier** values |
-| MVRV Z | `[NEW]`, computed here from stored values (market value = `mvrv` x `realized_cap`, no new request) | `(market value - realized value) / standard deviation of market value`, with the deviation over data **up to that day**. The usual web version uses the whole history and so knows the future |
+| MVRV | Now (Bitview) | No fixed trigger. Shown with its place among all **earlier** values. `mutable_warning`, as every Bitview series: see below the table |
+| MVRV Z | `[NEW]`, computed here from stored values (market value = `mvrv` x `realized_cap`, no new request) | `(market value - realized value) / standard deviation of market value`, with the deviation over data **up to that day**. The usual web version uses the whole history and so knows the future. `mutable_warning` too |
 | NUPL | Left out | It is `1 - 1/MVRV`: the same information |
-| Price paid by short-term holders, their SOPR | `[NEW]`, Bitview: `sth_realized_price`, `sth_sopr_24h` | Daily since August 2010 (checked 30-12-26), so every cycle has it. **Its past values are revised** (its terms say so): `vintage_class = mutable_warning` (Step 1), shown, never tested |
+| Price paid by short-term holders, their SOPR | `[NEW]`, Bitview: `sth_realized_price`, `sth_sopr_24h` | Daily since August 2010 (checked 30-12-26), so every cycle has it. `mutable_warning`: see below the table |
 | Stablecoin supply | Now (DefiLlama) | Without double-counted coins `[REPO SYNC VERIFY]` |
 | ETF flows, 5 and 14 days | Now (Farside) | `issuers_reported_count` and `is_provisional` `[NEW]`. A dash is "not reported" (the adapter already does this for a whole row), never 0. No single day is highlighted |
 | Net liquidity, broad dollar (`DTWEXBGS`), `BAA10Y`, VIX against 3 months | Now (FRED, with vintages) | |
-| US Treasury bills: issued minus repaid, sum of 4 and 13 weeks | `[NEW]`, US Treasury (5.2, row 7) | Every business day since 03-10-2005, known one business day later. No past versions: our own copy with its time of arrival counts from the first day |
+| US Treasury bills: issued minus repaid, sum of 4 and 13 weeks | `[NEW]`, US Treasury (5.2, row 7) | Every business day since 03-10-2005. Published at 16:00 New York time on the next business day, so Friday's value on Monday. **The past up to our first day is `mutable_warning`:** nobody can say afterwards when a value was known. From then on every day is kept with its real time of arrival and may be tested |
 | Option skew and volatility | Now, since 25-12-26; volatility index from 06-2023 | "Too short for a comparison between cycles" stands beside it |
 | Open interest | Now, in coins | Divided by the coins in circulation; in dollars it mostly repeats the price |
 | World money supply | Left out of r1 | Read-only context in the brief; adds nothing after price in our reports |
+
+**Bitview changes old values of all its series** (its terms, 23-12-2026). So they carry a badge "changes its history, for the eye only", no test reads them, and **a card (4.2) cannot be confirmed with such a series as a condition;** it says why.
 
 Every pane carries `ChartStatus` (source, as of, age). Missing days stay empty.
 
@@ -318,7 +320,7 @@ A rule may reach the AI's language as one leaf `line_break_distance` (distance t
 
 ### 2.7 Bitcoin against the rest: the rotation question
 
-- **ETH/BTC carries this pane,** daily since 07-08-2015 without a missing day (Kraken, 5.2). **No own "share of the covered coins"** (r6): measured on 30-12-26, CoinMetrics has no market value of SOL, TRX, HYPE and the whole of AVAX, stopped with BNB in 2019 and with DOT in 2022. On 20-09-2026 its share says 71.8 % where the whole market says 58.9 %; it would jump whenever a coin drops out. Free history of the real share does not exist (checked: CoinMarketCap, CoinGecko, CoinPaprika, CoinGlass, BGeometrics). The real `btc_dom` of LiqTide is shown from its own start and grows a day at a time. "TOTAL3" is not rebuilt.
+- **ETH/BTC carries the long view of this pane,** daily since 07-08-2015 without a missing day (Kraken, 5.2). **Its limit is said beside it:** it is one coin against Bitcoin, not all of them; from 2023 to 2026 ETH fell against Bitcoin while others rose. SOL/BTC (since 2021) and the breadth (since 2020) stand beside it for the wider question. **No own "share of the covered coins"** (r6): measured on 30-12-26, CoinMetrics has no market value of SOL, TRX, HYPE and the whole of AVAX, stopped with BNB in 2019 and with DOT in 2022. On 20-09-2026 its share says 71.8 % where the whole market says 58.9 %; it would jump whenever a coin drops out. Free history of the real share does not exist (checked: CoinMarketCap, CoinGecko, CoinPaprika, CoinGlass, BGeometrics). The real `btc_dom` of LiqTide is shown from its own start and grows a day at a time. "TOTAL3" is not rebuilt.
 - **Breadth** uses the coins that were listed on **that** day, delisted ones included (`binance-usdm` archive from 2020, Hyperliquid from 2023).
 - **The test,** one campaign on `/research/btc-cycles`, five fixed trials: hold 50/50; more alts when their 30-day breadth is above 50 %; the same with 90 days; more alts when ETH/BTC is above its 60-day average; the two breadths together. Weekly decisions, real costs, coins from amendments 3.1 step A. Yardsticks: only Bitcoin, only alts, constant mix with the same average.
 - Expected: weak. Coins outside Bitcoin move about 1.3 times Bitcoin, and five of them are only 1.5 separate bets (amendments, section 10). The campaign says honestly "not shown" when that is so.
@@ -489,18 +491,18 @@ Every new series goes through an adapter, the audit of Step R, and `catalog_stor
 |---|---|---|---|
 | 1 | Hyperliquid bars, funding, hourly contexts | Live since 21-12-26, write-once files. The exchange keeps 5,000 candles (208 days at 1 hour) and no history of open interest | Nothing to build. **Gap:** hours in which the PC is off are lost. The server (Step ops) is the repair |
 | 2a | BTC price per day since 18-07-2010 | Stored (CoinMetrics, closing value) | - |
-| 2b | BTC candles before 08-2017 | **Missing** | **Kraken BTC/USD, one series from 06-10-2013 to today.** The past from the file that Kraken offers for download (all pairs, to 30-09-2026, 9.5 GB); only the wanted files are read out of it, about 5 MB, checksum of the list stored. From there on its API, which gives the last 720 days, one request a day. Checked 30-12-26: 4,731 days, **none missing since 2015** (12 days without a trade in 2013 and 2014). Against CoinMetrics' closing value: within 3 % on 97 % of the days from 2015 to 08-2017, on 99.8 % after it. `kraken-spot` is approved since 20-11-26 for the dollar conversion; its use here is added to that record. Terms (EEA, 16-12-2026, section 11): price data is theirs, use only for your own benefit, no passing on, no harvesting by programs; so only the offered file and the documented API |
+| 2b | BTC candles before 08-2017 | **Missing** | **Kraken BTC/USD, one series from 06-10-2013 to today.** The past from the file that Kraken offers for download (all pairs, to 30-09-2026, 9.5 GB); only the wanted files are read out of its five parts, about 5 MB. Kraken's published checksums are of the whole parts and cannot be checked that way: the check per file inside the archive is used, and the SHA-256 of every file we took is stored. From there on its API, which gives the last 720 days, one request a day. Checked 30-12-26: 4,731 days, **none missing since 2015** (12 days without a trade in 2013 and 2014). Against CoinMetrics' closing value: within 3 % on 97 % of the days from 2015 to 08-2017, on 99.8 % after it. `kraken-spot` is approved since 20-11-26 for the dollar conversion; its use here is added to that record. Terms (EEA, 16-12-2026, section 11): price data is theirs, use only for your own benefit, no passing on, no harvesting by programs; so only the offered file and the documented API; its help page says that the files may be "used in code" and "imported into a graphical charting application". The permission can be withdrawn at any time: the page then keeps what it has and says so |
 | 2c | ETH/BTC and SOL/USD | Missing before 08-2017 and 2020 | **From the same Kraken file, no extra data set:** ETH/BTC since 07-08-2015 (no day missing), SOL/USD since 17-06-2021 |
 | 3 | Bitcoin's share of the covered coins | **Dropped (r6)** | Not honest without SOL, BNB, TRX and AVAX (2.7). CoinMetrics stays what it is today: the closing price since 2010 and chain activity. Its licence (CC BY-NC 4.0) decides by the **purpose** of the use, not by who uses it, so: **shown, never in a rule that trades** |
 | 4a | Binance perpetuals, hourly, BTC ETH SOL since 2020 | In, checked 29-12-26: no price hour missing | - |
 | 4b | Binance perpetuals, daily, all coins since 2020 | Built (`binance_usdm_xv_adapter.py`), switched off | Switch on after measuring the size; the owner's yes. Needed for campaign X and breadth |
 | 5 | Price paid by short-term holders, their SOPR | **Missing** | Bitview (`sth_realized_price`, `sth_sopr_24h`), checked 30-12-26: daily since 21-08-2010 and 16-08-2010. No key, data under CC BY 4.0, automatic use allowed. The bare `sth_sopr` was retired: the adapter must say "retired" and not "empty". Not BGeometrics: key, 15 requests a day, four years |
 | 6 | ETF flows | Stored (Farside), once a day after the American close | Two fields: how many issuers reported, provisional or not |
-| 7 | US Treasury bills, issued and repaid | **Missing** | **US Treasury, Fiscal Data, `dts/public_debt_transactions`** (no key, free to use), checked 30-12-26: rows `security_type = Bills`, `Issues` and `Redemptions`, daily from 03-10-2005 to 28-12-2026. FRED has no such series by day or week: `WSHOBL` is what the Fed owns. There are no old versions, so every day is stored with its time of arrival. The auction list is not used: it announces dates in the future |
+| 7 | US Treasury bills, issued and repaid | **Missing** | **US Treasury, Fiscal Data, `dts/public_debt_transactions`** (no key, free to use), checked 30-12-26: `security_market = Marketable`, `security_type = Bills`; a day is `Issues` of the `Regular Series` **plus** `Issues` of the `Cash Management Series` minus `Redemptions`, in millions, daily from 03-10-2005 to 28-12-2026. A small negative number in `Issues` is a correction and is right (-13 on 28-12-2026). FRED has no such series by day or week: `WSHOBL` is what the Fed owns. There are no old versions, so every day is stored with its time of arrival. The auction list is not used: it announces dates in the future |
 | 8 | Option prices | Since 25-12-26, every 4 hours | - |
 | 9 | Observations and drawings | **Missing** | Sections 2.4 and 4 |
 
-**Not taken from the brief:** `coinmetrics/data` on GitHub (the brief itself calls it stalled; we use the API), **Bitstamp** (its terms of 15-10-2026, section 26, forbid to download, store, test with or combine its prices without a contract, also when they are public; the site does not collect from it today, and its old approval is withdrawn), CBOE (VIX and its 3-month index come from FRED), Alpaca (no share strategy), Deribit (K20), a spool folder (K16).
+**Not taken from the brief:** `coinmetrics/data` on GitHub (the brief itself calls it stalled; we use the API), **Bitstamp** (its terms of 15-10-2026, section 26, forbid to download, store, test with or combine its prices without a contract, also when they are public; the site does not collect from it today; its old approval in `sources.json` is withdrawn in a small PR before F-1), CBOE (VIX and its 3-month index come from FRED), Alpaca (no share strategy), Deribit (K20), a spool folder (K16).
 
 ### 5.3 Registry
 
@@ -512,7 +514,7 @@ Checked on 30-12-26 against all 44 data sets on main and every series the steps 
 
 | Question | The one data set | What Step F does |
 |---|---|---|
-| Price paid by short-term holders, SOPR | `htf_evidence` (Bitview; MVRV, realized cap and five more are already in it) | **Adds metrics to the same feed, no data set of its own.** Display only: they do not enter the evidence calculation of Bitcoin Context |
+| Price paid by short-term holders, SOPR | `htf_evidence` (Bitview; MVRV, realized cap and eight more are already in it) | **Adds two series to the same adapter, no data set of its own.** Fetched beside the evidence of Bitcoin Context, not as a part of it: that evidence is one whole, and a retired series (`404 series_retired`, seen on 30-12-26 for `sth_sopr`) would stop it. Now it marks only itself as unavailable |
 | Treasury bills issued and repaid | None: `fred_liquidity` holds the Treasury's cash and what the Fed owns, not this | **A data set of its own** (US Treasury). It uses the adapter that Step R plans for the Treasury |
 | MVRV, exchange holdings, ETF flows, stablecoins, net liquidity, funding, open interest | What `/bitcoin-context`, `/regime` and `/direction` read today | **Reads the same stored values** through the catalog. Never a fetch of its own |
 | RSI, EMA, ATR, breadth, ETH/BTC, SOL/BTC | Stored prices | Calculated when read, not stored |
@@ -538,7 +540,7 @@ Checked on 30-12-26 against all 44 data sets on main and every series the steps 
 
 ### 6.1 On which machine
 
-HP ProDesk 600 G5 SFF, 8 GB, Debian 13. The site comes first; heavy calculations run in `mysite-research-worker` inside `research-batch.slice` (at most 3 GB). Steps 6 to 8A need 16 GB. Step F adds no program: drawings and notebook live in the API, tests in the worker, pictures in the agent.
+HP ProDesk 600 G5 SFF, 8 GB, Debian 13. The site comes first; heavy calculations run in `mysite-research-worker` inside `research-batch.slice` (at most 3 GB). Its free memory is measured with the site running, before Step 6; then the owner decides about 8 GB more. Step F adds no program: drawings and notebook live in the API, tests in the worker, pictures in the agent.
 
 ### 6.2 The league
 
@@ -607,7 +609,7 @@ F-3 gives the owner the page he asked for soonest: its data is almost all there.
 
 ### 7.2 Files
 
-**New:** `web/app/btc-war-room/page.tsx`; `web/components/war-room/` (`WarRoom.tsx`, `CycleCompareChart.tsx`, `DrawingLayer.tsx`, `NotesDrawer.tsx`); `web/lib/quant/stack/drawings.ts`; `web/app/research/btc-cycles/`, `web/app/research/finder/`; `api/routers/war_room.py`, `api/routers/observations.py`; `api/models/{war_room,observations}.py`; `api/data/observations_store.py`; `api/data/btc_cycles.json` (owner file); `api/analytics/war_room/` (`lines.py`, `cards.py`, `rotation.py`); adapters `kraken_history_adapter.py` (reads single files out of the offered archive by byte range, then the daily API through the client that Pair Trading has), `treasury_bills_adapter.py`; `coinmetrics_adapter.py` and `bitview_adapter.py` get metrics, not copies. All paths `[REPO SYNC VERIFY]`.
+**New:** `web/app/btc-war-room/page.tsx`; `web/components/war-room/` (`WarRoom.tsx`, `CycleCompareChart.tsx`, `DrawingLayer.tsx`, `NotesDrawer.tsx`); `web/lib/quant/stack/drawings.ts`; `web/app/research/btc-cycles/`, `web/app/research/finder/`; `api/routers/war_room.py`, `api/routers/observations.py`; `api/models/{war_room,observations}.py`; `api/data/observations_store.py`; `api/data/btc_cycles.json` (owner file); `api/analytics/war_room/` (`lines.py`, `cards.py`, `rotation.py`); adapters `kraken_history_adapter.py` (reads single files out of the offered archive by byte range, then the daily API through the client that Pair Trading has), `treasury_bills_adapter.py`; `bitview_adapter.py` gets two series, not a copy. All paths `[REPO SYNC VERIFY]`.
 
 **Changed by addendum:** Step 2 registry (ops of 2.5); Step 3 (drawing layer leaves the non-goals); Step 4 (keys for drawing); Step 7 (one leaf); Step 8A (picture job, 0.50 USD limit); Step 9 (`StatePlaybook` in the rule set); `deploy/linux/layout.py` and its guard (folder `observations`, with F-2); `api/analytics/transform_scope.py` (neutral names for the ops of 2.5); `chart_markers.py` (its revision helper moves to a shared place); `web/e2e/route-inventory.ts`, `PAGE_ROUTER_CONTRACTS`, `UTILITY_ROUTERS`, `CHART_COMPONENT_FILES`.
 
@@ -740,4 +742,5 @@ S1 to S4 were outside facts: Gemini's report of 30-12-26 and our own check of th
 | Short-term holders | Bitview; first year unknown | Daily since August 2010 | In, shown only |
 | Treasury bills | Not at FRED; the Treasury has them | Daily since 03-10-2005, field names confirmed | A data set of its own |
 | CoinMetrics' licence | Grey, leaning to no for trading rules | Not needed: the rule was there | "Never in a rule that trades" now also binds the compass (amendments, Step 9) |
+| (agy's check of r6) | - | Six findings, all worked in; one part refused: Kraken's archive does run to 30-09-2026 (its help page of 02-11-2026 says so, and our file ended on that day) | Two rows of the Treasury added up, licence mark for every series, Bitview's badge |
 | Reading pictures | 0.0005 to 0.025 USD each; 33 to 75 % errors on values | Prices confirmed on Anthropic's page | Haiku first; no number from a picture, as it was |

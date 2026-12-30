@@ -17,6 +17,7 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 |---|---|
 | (b) leaves | One leaf may be added: `line_break_distance` (SF 2.6), as a change of its own |
 | Zones | Unchanged. A rule that comes from an observation of the owner is not proven by Zone 2 or 3, only rejected (SF 4.6) |
+| (b) leaves | A series with `trading_allowed = false` (CoinMetrics) is no leaf (TS 4, Step 9) |
 
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26).** No PLAN, no code. Narrative and Pair Trading facts are
 synced to main 40987387 (22-12-26); `[STEP-n SYNC]` tags against that step's merged code;

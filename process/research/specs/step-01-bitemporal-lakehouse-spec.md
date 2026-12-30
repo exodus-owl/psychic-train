@@ -15,8 +15,8 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 
 | In this spec | Now |
 |---|---|
-| (b) data sets, who opens what | Two new data sets, off by default: long price history (Kraken: BTC/USD from 2013, ETH/BTC, SOL/USD) and US Treasury bills (US Treasury). **One question, one data set** (SF 5.4). No change of columns or of `quality_flag` |
-| (b1) licence line | CoinMetrics (CC BY-NC) is for the eye only: its series never enters a rule that trades (SF 5.2). The catalog must be able to say so per series |
+| (b) data sets, who opens what | Two new data sets, off by default: long price history (Kraken: BTC/USD from 2013, ETH/BTC, SOL/USD) and US Treasury bills (US Treasury). **One question, one data set** (SF 5.4). No change of the observation columns or of `quality_flag` |
+| (b1) licence line | CoinMetrics (CC BY-NC) is for the eye only: its series never enters a rule that trades (SF 5.2). `series_registry` gets a mark `trading_allowed` (default true), with the first PR that adds a series that needs it, so that Steps 2, 6, 7 and 9 read it from one place |
 
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26)** — validator r2 PASS (0 CRITICAL, 0 HIGH); owner decisions
 1–6 applied (09-12-26). Addendum A1 (r4) adds `lake_perp_mirror` (b5, gate G6b); addendum A2 (r5) adds the
