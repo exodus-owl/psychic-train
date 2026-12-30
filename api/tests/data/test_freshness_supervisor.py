@@ -20,7 +20,7 @@ from api.data import (
     supervisor_adapters,
 )
 from api.data.dataset_registry import DatasetRegistry, DatasetSpec
-from api.data.freshness_supervisor import DatasetRunResult, FreshnessSupervisor
+from api.data.freshness_supervisor import DatasetRunResult, FreshnessSupervisor, JobContext
 from api.data.perp import paths as perp_paths
 from api.data.staging_quarantine import quarantine_payload
 from api.data.supervisor_store import SupervisorStore
@@ -491,6 +491,55 @@ def test_gh_snapshot_sync_rejects_redirects_oversize_and_merges_valid(isolated_c
     assert r_ok == {"synced": True, "reason": None, "merged": 2}
     assert len(cache.read_onchain_series("growthepie", "arbitrum", "transactions")) == 2
     assert len(cache.read_narrative_series("coingecko-narrative", "ai")) == 1
+
+
+def test_a_job_that_only_waited_does_not_keep_its_source_shut(isolated_cache):
+    """30-12-26: the one try after a failure of FRED ended in `heavy_job_busy`, and nobody asked FRED again for hours."""
+    clock = FakeClock(datetime(2026, 12, 8, 8, 0, tzinfo=timezone.utc))
+    store = SupervisorStore()
+    broken = DatasetRunResult(status="unavailable", reason="network_error", error_code="network_error")
+    waits = DatasetRunResult(status="warning", reason="heavy_job_busy", skip_breaker=True, updated=False)
+    answers = [broken, broken, broken, waits, DatasetRunResult(status="current", updated=True)]
+    seen = []
+
+    def job(ctx):
+        seen.append(answers[len(seen)])
+        return seen[-1]
+
+    spec = DatasetSpec(dataset_id="series", domain="regime", provider="fred_api", recovery_mode="backfillable",
+                       calendar_profile="macro_lag_2bd", freshness_ttl_seconds=21600, stale_after_seconds=432000,
+                       proactive_lead_seconds=600, priority=2)
+    sup = FreshnessSupervisor(store=store, registry=DatasetRegistry((spec,)), utc_clock=clock.utc, mono_clock=clock.mono,
+                              priority_stagger_seconds=0.0, handlers={spec.dataset_id: job})
+    sup.initialize()
+    for _ in range(60):
+        sup.step(wait=True)
+        if len(seen) == len(answers):
+            break
+        clock.advance(600)
+    assert len(seen) == len(answers)
+    assert sup.breaker.get_state(spec.provider)["state"] == "closed"
+
+
+def test_an_older_job_does_not_give_away_the_try_of_another(isolated_cache):
+    """B began while the source was fine; A failed, waited and has the one try. B ends first, A after it."""
+    clock = FakeClock(datetime(2026, 12, 8, 8, 0, tzinfo=timezone.utc))
+    store = SupervisorStore()
+    a, b = (DatasetSpec(dataset_id=name, domain="regime", provider="fred_api", recovery_mode="backfillable",
+                        calendar_profile="macro_lag_2bd", freshness_ttl_seconds=21600, stale_after_seconds=432000,
+                        proactive_lead_seconds=600, priority=2) for name in ("a", "b"))
+    sup = FreshnessSupervisor(store=store, registry=DatasetRegistry((a, b)), utc_clock=clock.utc, mono_clock=clock.mono, handlers={})
+    for _ in range(3):
+        sup.breaker.record_failure("fred_api", "network_error", now_utc=clock.utc(), now_mono=clock.mono())
+    clock.advance(901)
+    assert sup.breaker.allow_request("fred_api", now_utc=clock.utc(), now_mono=clock.mono())
+    sup._in_flight.update({"a", "b"})
+    waited = DatasetRunResult(status="warning", reason="heavy_job_busy", skip_breaker=True, updated=False)
+    held = []
+    for spec in (b, a):
+        sup._finish_job(JobContext(dataset_id=spec.dataset_id, spec=spec, store=store, now_utc=clock.utc()), waited)
+        held.append(sup.breaker.get_state("fred_api")["probe_in_flight"])
+    assert held == [1, 0]
 
 
 def test_venue_wide_unavailable_takes_the_backoff_path_not_the_breaker(isolated_cache):

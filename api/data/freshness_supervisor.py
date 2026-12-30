@@ -1091,6 +1091,12 @@ class FreshnessSupervisor:
                 self._in_flight.discard(spec.dataset_id)
                 started_mono = self._job_started_mono.pop(spec.dataset_id, None)
                 duration_ms = max(0, int(round((now_mono - started_mono) * 1000))) if started_mono is not None else None
+                # Not while another job of the source runs: that one may be the single try. The last one gives it back.
+                if spec.recovery_mode != "derived" and not any(
+                    other.provider == spec.provider and other.recovery_mode != "derived"
+                    for other in map(self.registry.get, self._in_flight)
+                ):
+                    self.breaker.release_probe(spec.provider, now_utc=now)
                 existing = self.store.get_dataset_state(spec.dataset_id)
                 prev_failures = int(existing.get("consecutive_failures") or 0) if existing else 0
                 prev_healed = int(existing.get("auto_healed_count_24h") or 0) if existing else 0

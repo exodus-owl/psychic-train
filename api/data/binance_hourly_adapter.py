@@ -256,7 +256,9 @@ def _slot(now: pd.Timestamp) -> pd.Timestamp:
 
 
 def run(ctx: JobContext, *, client: Client | None = None, mono: Callable[[], float] = time.monotonic) -> DatasetRunResult:
-    return lake_ingest.guarded(ctx, lambda c: _run(c, client or Client(caller=ctx.dataset_id), mono))
+    # The compass waits for the last hours, at the same times as the longest Hyperliquid download. With its history in, this
+    # job is a few seconds of small requests and does not queue behind that.
+    return lake_ingest.guarded(ctx, lambda c: _run(c, client or Client(caller=ctx.dataset_id), mono), heavy=not _read_progress()["complete"])
 
 
 def _run(ctx: JobContext, client: Client, mono: Callable[[], float]) -> DatasetRunResult:

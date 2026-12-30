@@ -203,6 +203,7 @@ def test_a_job_waits_for_disk_memory_and_locks_without_opening_the_store(world, 
     monkeypatch.setattr(hl_archive, "available_memory_bytes", lambda: None)
     with hl_archive.HEAVY_LOCK:
         got = lake_ingest.guarded(ctx, work)
+        assert lake_ingest.guarded(ctx, lambda c: "ran", heavy=False) == "ran" and hl_archive.HEAVY_LOCK.locked()
     assert (got.reason, got.skip_breaker, ran) == ("heavy_job_busy", True, [])
 
     def busy(_):

@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from api.data import binance_hourly_adapter as job, catalog_store as cs, hl_archive
+from api.data import binance_hourly_adapter as job, catalog_store as cs, hl_archive, lake_ingest
 from api.data.dataset_registry import REGISTRY
 from api.data.freshness_supervisor import JobContext
 
@@ -163,6 +163,17 @@ def test_the_open_interest_of_an_hour_is_that_of_its_end(pairs, wanted):
 
 
 # --- the job --------------------------------------------------------------------------------------------------------------
+
+def test_the_last_hours_do_not_queue_behind_a_download_once_the_history_is_in(world, monkeypatch):
+    """The compass waits for them at the hour at which the Hyperliquid download begins."""
+    monkeypatch.setattr(lake_ingest, "LOCK_WAIT_SECONDS", 0.01)
+    with hl_archive.HEAVY_LOCK:
+        assert world.run().reason == "heavy_job_busy"
+    world.run()
+    with hl_archive.HEAVY_LOCK:
+        assert world.run("2026-12-28T16:05:00Z").status == "current"
+    assert table(CLOSE)["event_ts_utc"].max() == pd.Timestamp("2026-12-28T15:00:00Z")
+
 
 def test_history_and_live_hours_meet_without_a_hole_and_every_value_is_its_own_hour(world):
     s = world.run()
