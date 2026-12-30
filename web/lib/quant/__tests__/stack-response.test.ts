@@ -111,16 +111,18 @@ describe("stack/response (S3-G2, R1, C1, C9)", () => {
         }
       }
 
-      // F3: include a Thursday-aligned weekly series and a bar whose bucket starts before fromMs
-      const thursdayBase = Date.UTC(2022, 0, 6); // Thursday
-      const weeklyTs = [thursdayBase, thursdayBase + 7 * dayMs];
+      // F3 + R2-1: place a Thursday-aligned weekly series INSIDE [fromMs, toMs] so the grid stays bounded
+      const thursdayEpochMs = Date.UTC(1970, 0, 1); // 1970-01-01 was a Thursday
+      const weekMs = 7 * dayMs;
+      const firstThu = Math.ceil((fromMs - thursdayEpochMs) / weekMs) * weekMs + thursdayEpochMs;
+      const weeklyTs = firstThu + weekMs <= toMs ? [firstThu, firstThu + weekMs] : [firstThu];
       const weeklySeries = makeLineSeries({
         ref_id: "w_thu",
         cadence: "1w",
-        native_step_ms: 7 * dayMs,
+        native_step_ms: weekMs,
         timestamps_ms: weeklyTs,
-        values: [10, 20],
-        gap_flags: [false, false],
+        values: weeklyTs.map((_, idx) => 10 + idx * 10),
+        gap_flags: weeklyTs.map(() => false),
       });
 
       const s = makeLineSeries({
@@ -138,9 +140,10 @@ describe("stack/response (S3-G2, R1, C1, C9)", () => {
         seriesColors: { s1: "#2463a0", w_thu: "#a34221" },
       });
 
-      // 1. Grid slots are whole seconds, equally spaced from Monday 1970-01-05 00:00 UTC
+      // 1. Grid slots are whole seconds, equally spaced from Monday 1970-01-05 00:00 UTC, and bounded (R1 + R2-1)
       expect(Number.isInteger(plot.gridStepSec)).toBe(true);
       expect(plot.gridStepSec).toBeGreaterThanOrEqual(1);
+      expect(plot.gridTimesSec.length).toBeLessThanOrEqual(4 * viewportPx + 8);
       if (plot.gridTimesSec.length > 0) {
         expect((plot.gridTimesSec[0] - GRID_ORIGIN_SEC) % plot.gridStepSec).toBe(0);
       }
