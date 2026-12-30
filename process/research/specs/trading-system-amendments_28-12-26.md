@@ -3,7 +3,7 @@ name: spec:trading-system-amendments
 description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, a selection of coins, spot and perpetuals, automatic after the owner's signature per strategy. Read after those specs; where they differ, this file wins."
 keywords: trading system, strategies, compass, direction model, signed start, spot, shorts, owner sizes, D-55, amendments
 date: 28-12-26
-status: r13, APPROVED by the owner on 30-12-26 with D-55 ("make sure the whole upgrade adopts this new change"). r11 was approved by agy (96689d8c); the changes after it are checked by agy before the first PLAN. No plan, no code.
+status: r14, APPROVED by the owner on 30-12-26 with D-55 ("make sure the whole upgrade adopts this new change"). r11 was approved by agy (96689d8c); the changes after it are checked by agy before the first PLAN. No plan, no code.
 ---
 
 # Trading system: amendments to the specs (28-12-26)
@@ -205,6 +205,8 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 - **Spot has its own technical brake:** at most two orders per coin per day, a largest turnover per week, and the price margin of the firewall. Past that the strategy stops and reports. A fall of the market does not trip it; an error in the program does.
 
 **Guard.** The import test of `api/execution/` allows `api.analytics.strategies` by name, and a second test keeps that folder pure (section 3). Each with a planted violation.
+
+**Sources with a licence for non-commercial use** (CoinMetrics, CC BY-NC 4.0) may be shown, but not decide about money: the licence looks at the purpose, and a rule that trades is made to earn. So a signed strategy refuses a compass that uses such an input (`source-not-for-trading`). The catalogue marks these sources. It concerns the evidence of Bitcoin Context as an input of the direction model; the starting model uses prices only and is not touched. *(r14, after the research of 30-12-26)*
 
 ### Step 10 (practice)
 

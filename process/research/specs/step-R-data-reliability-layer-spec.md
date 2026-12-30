@@ -15,7 +15,7 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 
 | In this spec | Now |
 |---|---|
-| (b2) classes and the feed list | The new series of SF 5.2 need a class: early Bitcoin candles, share of covered coins, and the extra ones in the Bitview and FRED feeds. A guard refuses a second data set for the same question without a written reason (SF 5.4). Drawings and notes of the owner are no feed |
+| (b2) classes and the feed list | The new series of SF 5.2 need a class: long price history (Kraken), US Treasury bills, and the extra ones in the Bitview feed. A guard refuses a second data set for the same question without a written reason (SF 5.4). Drawings and notes of the owner are no feed. **Bitstamp is no source any more, also not as a reserve** (terms of 15-10-2026) |
 
 ## Summary
 

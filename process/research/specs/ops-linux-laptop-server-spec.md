@@ -17,7 +17,7 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 |---|---|
 | (c4) folders | `/var/lib/my_site/observations` (`mysite:mysite 2750`), in the backup by the rule "all, minus one short list"; `layout.py` and its guard get it with slice F-2. `/var/lib/my_site_exec/state/hl_candles`: own candles of the order program |
 | (e) keys of the order program | `LoadCredential=` |
-| Memory | 16 GB before Step 6, as r3 says; the strategy finder and the campaigns need it |
+| Memory | **Measure first (owner, 30-12-26):** free memory with the site running, then the owner decides about 8 GB more before Step 6. 16 GB was an estimate. The SFF takes DDR4 DIMM (not SO-DIMM) |
 
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26; spikes run on the real laptop)** — owner reviews r1 and r2 PASS WITH PATCHES; all 12 patches applied (r2, r2.1); Q1–Q5 decided. Spec only: requirements, contracts and acceptance
 gates; no implementation plan, no production code. Tags: `[STEP-n SYNC]` an amendment to an earlier quant spec that

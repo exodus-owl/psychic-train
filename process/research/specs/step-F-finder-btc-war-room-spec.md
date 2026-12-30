@@ -2,9 +2,9 @@
 name: step-F-finder-btc-war-room-spec
 description: "Step F SPEC, r5: how the four pillars (asset selector, BTC war room, direction model, strategies) share one proving road called FINDER; a new BTC war room page with four cycles, synced panes and the owner's own drawings stored as data; an observations notebook that turns a drawing into a testable causal rule; a leg-exit campaign; the data that is still missing; the learning loop. Read after the specs of Steps 3, 5 to 8A, V, 9 to 11, MF and the trading system amendments."
 date: 30-12-26
-revision: r5 (30-12-26: r3 was approved by the reviewer; r4 holds five answers of the owner and repairs after a full reread; r5 is the adoption into the whole upgrade, see section 8)
-status: "r5, APPROVED by the owner on 30-12-26 with D-56. r3 was approved by the reviewer (96689d8c); the changes after it are checked before the first PLAN. Open questions: 7.6. No PLAN, no code."
-baseline: main 2b9f88ec (30-12-26); trading-system-amendments r13 (same branch)
+revision: r6 (30-12-26: r6 works in Gemini's report on the sources and our own check of it; r3 was approved by the reviewer; r4 holds five answers of the owner and repairs after a full reread; r5 is the adoption into the whole upgrade, see section 8)
+status: "r6, APPROVED by the owner on 30-12-26 with D-56. r3 was approved by the reviewer (96689d8c); the changes after it are checked before the first PLAN. Open questions: 7.6. No PLAN, no code."
+baseline: main 2b9f88ec (30-12-26); trading-system-amendments r14 (same branch)
 source: "The owner's brief of 30-12-26 (called 'the brief'); two example charts of the owner, daily and weekly, 'bullrun 2022-2025'"
 keywords: finder, war room, btc cycles, legs, base, distribution, rsi, drawings, trendline, observations notebook, vision, playbook per state, leg exit, rotation, dominance, shadow league, cusum, tca, D-56, D-57
 ---
@@ -64,7 +64,7 @@ Order as in the brief: (1) code on `main`, (2) context files and guards, (3) app
 | K14 | Causal phase markers (Base, Leg 1..3, Distribution) on that page | D-2 (no state labels, no trend tags), D-52 point 4 (no name of a state on a monitoring page); the only leg-label exception is D-14, for one chart | The **owner's own** words may stand on the page. Computed phase names only on `/research/btc-cycles` (owner, 30-12-26: O-3) |
 | K15 | An "active leg-exit overlay" on the page | D-2, D-33 (no exit levels) | The averages, channel and range lines as plain data; votes and exposure steps only under `/research` |
 | K16 | Hyperliquid archiver with a spool is urgent | Live since 21-12-26 (#338, #340): `api/data/hl_archive.py`, bars, funding, hourly contexts. Write-once files, no spool needed | Nothing to build. Its weak spot is the PC being off (5.2) |
-| K17 | BTC history to be fetched from Bitstamp for 2015 to 2026 | `coinmetrics_adapter.py` holds `PriceUSD` since 18-07-2010; Binance daily candles since 17-08-2017; hourly since 2020 | Only candles from 2014 to August 2017 are missing (2014 is run-up, shown from 2015). The chart still takes Bitstamp for the whole period, so that it has one source (2.3) |
+| K17 | BTC history to be fetched from Bitstamp for 2015 to 2026 | `coinmetrics_adapter.py` holds `PriceUSD` since 18-07-2010; Binance daily candles since 17-08-2017. **Bitstamp's terms of 15-10-2026 forbid it** (5.2) | One series from Kraken, which offers its whole history as a download (2.3, 5.2) |
 | K18 | MVRV, realized price from BGeometrics | `bitview_adapter.py` already delivers `mvrv`, `realized_cap`, `lth_supply_in_loss_share` and seven more, without a key | Bitview first; BGeometrics only if Bitview lacks the short-term-holder series `[SPIKE]` |
 | K19 | High-yield spread `BAMLH0A0HYM2` | Step V X8: FRED shows only three years since April 2026 | `BAA10Y` (daily since 1986) for anything longer; the ICE series is collected from now on (V-0) |
 | K20 | Deribit volatility index and skew | Step V X7: terms forbid automated collection | Not used. Own option marks every 4 hours since 25-12-26; Binance's `BVOLIndex` from 20-06-2023 (X4) |
@@ -214,7 +214,7 @@ Built on Step 3's `SyncedStack` (at most 8 panes; shared crosshair; markers on e
 |---|---|---|
 | 1 Price | Candles; the owner's drawings; optional lines: averages of 20 and 50 days, middle of the 20 and 60 day channel, highest close of the last 22 days minus 3 x ATR22 | Lines are data. No votes, no exposure (K15) |
 | 2 RSI 14 | Wilder's RSI; guide lines at 30, 50, 70; the owner's drawings | Checked: stored prices give 44.1 (day) and 30.5 (week) on 29-12-26 against 44.7 and 30.7 on the owner's chart, which was taken at another minute |
-| 3 Bitcoin against the rest | One at a time: share of Bitcoin in the covered coins without stablecoins; ETH/BTC; SOL/BTC; share of liquid perpetuals above their level of 30 or 90 days ago; spread between strong and weak coins; change of the stablecoin supply over 14 days | 2.7 |
+| 3 Bitcoin against the rest | One at a time: ETH/BTC (since 08-2015); SOL/BTC (since 2021); Bitcoin's share of the whole market (`btc_dom`, recent past only); share of liquid perpetuals above their level of 30 or 90 days ago; spread between strong and weak coins; change of the stablecoin supply over 14 days | 2.7 |
 | 4 Context | One at a time, table below | Never two at once by default: the first screen stays readable |
 
 Pane 4, one row per series. "Now" = already stored.
@@ -224,18 +224,18 @@ Pane 4, one row per series. "Now" = already stored.
 | MVRV | Now (Bitview) | No fixed trigger. Shown with its place among all **earlier** values |
 | MVRV Z | `[NEW]`, computed here from stored values (market value = `mvrv` x `realized_cap`, no new request) | `(market value - realized value) / standard deviation of market value`, with the deviation over data **up to that day**. The usual web version uses the whole history and so knows the future |
 | NUPL | Left out | It is `1 - 1/MVRV`: the same information |
-| Price paid by short-term holders, their SOPR | `[SPIKE]` Bitview, else BGeometrics | Raw coins (UTXO) only. An entity-adjusted version is revised afterwards: `vintage_class = mutable_warning` (Step 1), shown, never tested |
+| Price paid by short-term holders, their SOPR | `[NEW]`, Bitview: `sth_realized_price`, `sth_sopr_24h` | Daily since August 2010 (checked 30-12-26), so every cycle has it. **Its past values are revised** (its terms say so): `vintage_class = mutable_warning` (Step 1), shown, never tested |
 | Stablecoin supply | Now (DefiLlama) | Without double-counted coins `[REPO SYNC VERIFY]` |
 | ETF flows, 5 and 14 days | Now (Farside) | `issuers_reported_count` and `is_provisional` `[NEW]`. A dash is "not reported" (the adapter already does this for a whole row), never 0. No single day is highlighted |
 | Net liquidity, broad dollar (`DTWEXBGS`), `BAA10Y`, VIX against 3 months | Now (FRED, with vintages) | |
-| Issuance of US Treasury bills | `[SPIKE]` | Which free series, how late, revised or not |
+| US Treasury bills: issued minus repaid, sum of 4 and 13 weeks | `[NEW]`, US Treasury (5.2, row 7) | Every business day since 03-10-2005, known one business day later. No past versions: our own copy with its time of arrival counts from the first day |
 | Option skew and volatility | Now, since 25-12-26; volatility index from 06-2023 | "Too short for a comparison between cycles" stands beside it |
 | Open interest | Now, in coins | Divided by the coins in circulation; in dollars it mostly repeats the price |
 | World money supply | Left out of r1 | Read-only context in the brief; adds nothing after price in our reports |
 
 Every pane carries `ChartStatus` (source, as of, age). Missing days stay empty.
 
-**One source for the whole Bitcoin chart: Bitstamp BTC/USD, daily, stored from 2014, shown from 2015** (5.2, 2b). The year before is the run-up: without it the RSI by week and the averages would be missing exactly at the low of January 2015, where cycle 1 begins. With Bitstamp until 2017 and Binance after it, RSI, averages and channels would cross from one market into another in the middle of the 2017 rise. One long series has no seam at all, so averages, RSI, drawings and events run through. The bar of today and the hourly data stay Binance's, named as such. If spike S1 fails, the fallback is the seam: indicators may warm up across 17-08-2017 on the chart only, with a line and a note, and an event test uses one side only.
+**One source for the whole Bitcoin chart: Kraken BTC/USD, daily, stored from 06-10-2013, shown from 2015** (5.2, 2b). The time before is the run-up: without it the RSI by week and the averages would be missing exactly at the low of January 2015, where cycle 1 begins. With one exchange until 2017 and another after it, RSI, averages and channels would cross from one market into another in the middle of the 2017 rise. One long series has no seam at all, so averages, RSI, drawings and events run through. The bar of today and the hourly data stay Binance's, named as such. **Known limit:** in 2015 and 2016 Kraken was a smaller market than others, so a high or low can differ from the owner's own chart (14-01-2015: low 175 dollars here). The page says which exchange it shows.
 
 ### 2.4 The owner's drawings are data `[NEW]`
 
@@ -252,7 +252,7 @@ Step 3 lists drawing tools as a non-goal; this spec adds them for `SyncedStack` 
 | `drawing_id`, `rev`, `prev_sha256`, `sha256` | Never changed in place; a change is a new version, a removal is a version `deleted` |
 | `created_utc`, `chart_max_date_seen` | When it was made, and the last bar that was **visible or loaded** then |
 | `running_bar_at_save` | The bar that is still running on that `timeframe` and `target` at `created_utc`: its current value, and for `price` also its high and low so far. Read by the server from the live bar, never taken from the browser; `null` when there is none. It cannot be added afterwards, so it is there from the first drawing (F-2) |
-| `instrument`, `source_id`, `timeframe` | e.g. BTC, `bitstamp-spot` BTC/USD (fallback `binance-spot` BTCUSDT), `1d` or `1w` |
+| `instrument`, `source_id`, `timeframe` | e.g. BTC, `kraken-spot` BTC/USD (fallback `binance-spot` BTCUSDT), `1d` or `1w` |
 | `target` | `price` or `rsi14` |
 | `scale` | `log` or `linear`. **A straight line on one scale is a curve on the other**, so the break can fall on another day |
 | `kind`, `points[]`, `extend_right` | time in UTC and value, 1 or 2 points; whether the line runs on into the future |
@@ -318,7 +318,7 @@ A rule may reach the AI's language as one leaf `line_break_distance` (distance t
 
 ### 2.7 Bitcoin against the rest: the rotation question
 
-- **Name.** Without the full market there is no honest "dominance". The series is `btc_share_of_covered_assets`: Bitcoin divided by the total value of a fixed, dated list of coins from CoinMetrics, without stablecoins. The list, its share of the market and its first year stand beside it. Because of the licence (5.2) it is **for the eye only and never part of a rule**; the test below uses exchange data. "TOTAL3" is not rebuilt. The real `btc_dom` of LiqTide runs on from its own start and is a separate line.
+- **ETH/BTC carries this pane,** daily since 07-08-2015 without a missing day (Kraken, 5.2). **No own "share of the covered coins"** (r6): measured on 30-12-26, CoinMetrics has no market value of SOL, TRX, HYPE and the whole of AVAX, stopped with BNB in 2019 and with DOT in 2022. On 20-09-2026 its share says 71.8 % where the whole market says 58.9 %; it would jump whenever a coin drops out. Free history of the real share does not exist (checked: CoinMarketCap, CoinGecko, CoinPaprika, CoinGlass, BGeometrics). The real `btc_dom` of LiqTide is shown from its own start and grows a day at a time. "TOTAL3" is not rebuilt.
 - **Breadth** uses the coins that were listed on **that** day, delisted ones included (`binance-usdm` archive from 2020, Hyperliquid from 2023).
 - **The test,** one campaign on `/research/btc-cycles`, five fixed trials: hold 50/50; more alts when their 30-day breadth is above 50 %; the same with 90 days; more alts when ETH/BTC is above its 60-day average; the two breadths together. Weekly decisions, real costs, coins from amendments 3.1 step A. Yardsticks: only Bitcoin, only alts, constant mix with the same average.
 - Expected: weak. Coins outside Bitcoin move about 1.3 times Bitcoin, and five of them are only 1.5 separate bets (amendments, section 10). The campaign says honestly "not shown" when that is so.
@@ -440,7 +440,9 @@ The brief makes the vision model the centre. This spec puts it last, because the
 - It gets the picture, the owner's note, the list of series and the closed list of rules. It returns the card, checked against a strict schema. It gives **no numbers read from the picture**, no code, no addresses. Anything else: refused, with the reason stored.
 - **Text inside a picture is not an instruction.** A screenshot from the internet can hold any sentence. The answer can only be a card, and a card does nothing until the owner confirms it.
 - Pictures marked private, and pictures without the owner's tick "may be sent to the AI", never leave the machine.
-- **Money.** The cap of D-46 stays 5.00 USD a month and 0.50 a day, for everything together. Step 8A's worst case is 4.34 (4.85 with 30 % more tokens). So reading pictures gets its own limit of 0.50 a month inside the same meter; when the total reaches the cap, pictures wait first. The brief's 0.37 USD for 50 pictures is not confirmed: it depends on how many tokens a picture costs at that size `[SPIKE]`.
+- **Money.** The cap of D-46 stays 5.00 USD a month and 0.50 a day, for everything together. Step 8A's worst case is 4.34 (4.85 with 30 % more tokens). So reading pictures gets its own limit of 0.50 a month inside the same meter; when the total reaches the cap, pictures wait first. **Price, from Anthropic's own pages (30-12-26):** a picture costs one token per 28 x 28 pixels, at most 4,784. With 3,000 tokens of text and 1,000 of answer, by Batch: 0.0005 to 0.0006 USD with Haiku 5.5, 0.010 to 0.012 with Sonnet 5.6, 0.019 to 0.025 with Opus 5.6. Thinking cannot be switched off on the last two and can double that. So: **Haiku 5.5 with thinking off first**; a better model only when spike S6 shows that it is needed.
+- **What the tests say about reading charts:** in published tests such models read values that are not printed on the chart wrong in 33 to 75 % of the cases, are sure of themselves when wrong, and often recognise a famous Bitcoin chart instead of reading it. That confirms the rule above: **no number, date or price from a picture is ever used.** The card names an idea; the owner checks it; the numbers come from our own data. And a drawing on our own chart (2.4) always wins over a picture of it.
+- Pictures sent by API are not used for training and are deleted within 30 days. The page says so beside the tick.
 
 ### 4.5 Confirmation
 
@@ -479,7 +481,7 @@ The owner draws on a chart whose ending he has seen. So does an AI: it knows how
 
 ### 5.1 Rules
 
-Every new series goes through an adapter, the audit of Step R, and `catalog_store.py`, the only writer of the lake (D-39). **One question, one data set** (owner, 30-12-26): 5.4 lists what we already have, and a new data set needs a reason there. The size of every history download is measured first, and a big one needs the owner's yes. Nothing here needs an account at an exchange.
+Every new series goes through an adapter, the audit of Step R, and `catalog_store.py`, the only writer of the lake (D-39). **One question, one data set** (owner, 30-12-26): 5.4 lists what we already have, and a new data set needs a reason there. **The terms of a source are read at the source before its first request,** and their date is stored; "public" and "no key" do not mean allowed. The size of every history download is measured first, and a big one needs the owner's yes. Nothing here needs an account at an exchange.
 
 ### 5.2 What exists and what is missing
 
@@ -487,22 +489,22 @@ Every new series goes through an adapter, the audit of Step R, and `catalog_stor
 |---|---|---|---|
 | 1 | Hyperliquid bars, funding, hourly contexts | Live since 21-12-26, write-once files. The exchange keeps 5,000 candles (208 days at 1 hour) and no history of open interest | Nothing to build. **Gap:** hours in which the PC is off are lost. The server (Step ops) is the repair |
 | 2a | BTC price per day since 18-07-2010 | Stored (CoinMetrics, closing value) | - |
-| 2b | BTC candles 2014 to 08-2017 | **Missing** | Bitstamp BTC/USD, **the whole period from 01-01-2014 to today as one series** (4,747 days on 30-12-26, then one small request a day; 2014 is run-up and not shown). The source is already approved for Pair Trading's dollar conversion, collect, retain and display (17-11-26); its use here is added to that record. Compared with 2a and with Binance: more than 1 % apart is shown, not repaired `[SPIKE]` |
-| 2c | ETH candles before 08-2017 | Missing | Same, only if the rotation pane needs it |
-| 3 | Bitcoin's share of the covered coins | **Missing** | Market value per coin from CoinMetrics Community, fixed list; stablecoins from DefiLlama. Licence CC BY-NC 4.0, "noncommercial purpose only", name the source. So: shown on private pages, **never in a rule that trades**. That is fixed and does not wait for an answer |
+| 2b | BTC candles before 08-2017 | **Missing** | **Kraken BTC/USD, one series from 06-10-2013 to today.** The past from the file that Kraken offers for download (all pairs, to 30-09-2026, 9.5 GB); only the wanted files are read out of it, about 5 MB, checksum of the list stored. From there on its API, which gives the last 720 days, one request a day. Checked 30-12-26: 4,731 days, **none missing since 2015** (12 days without a trade in 2013 and 2014). Against CoinMetrics' closing value: within 3 % on 97 % of the days from 2015 to 08-2017, on 99.8 % after it. `kraken-spot` is approved since 20-11-26 for the dollar conversion; its use here is added to that record. Terms (EEA, 16-12-2026, section 11): price data is theirs, use only for your own benefit, no passing on, no harvesting by programs; so only the offered file and the documented API |
+| 2c | ETH/BTC and SOL/USD | Missing before 08-2017 and 2020 | **From the same Kraken file, no extra data set:** ETH/BTC since 07-08-2015 (no day missing), SOL/USD since 17-06-2021 |
+| 3 | Bitcoin's share of the covered coins | **Dropped (r6)** | Not honest without SOL, BNB, TRX and AVAX (2.7). CoinMetrics stays what it is today: the closing price since 2010 and chain activity. Its licence (CC BY-NC 4.0) decides by the **purpose** of the use, not by who uses it, so: **shown, never in a rule that trades** |
 | 4a | Binance perpetuals, hourly, BTC ETH SOL since 2020 | In, checked 29-12-26: no price hour missing | - |
 | 4b | Binance perpetuals, daily, all coins since 2020 | Built (`binance_usdm_xv_adapter.py`), switched off | Switch on after measuring the size; the owner's yes. Needed for campaign X and breadth |
-| 5 | Price paid by short-term holders, their SOPR | **Missing** | Bitview, the source we have, first `[SPIKE]`. Else BGeometrics: at most 4 calls a day |
+| 5 | Price paid by short-term holders, their SOPR | **Missing** | Bitview (`sth_realized_price`, `sth_sopr_24h`), checked 30-12-26: daily since 21-08-2010 and 16-08-2010. No key, data under CC BY 4.0, automatic use allowed. The bare `sth_sopr` was retired: the adapter must say "retired" and not "empty". Not BGeometrics: key, 15 requests a day, four years |
 | 6 | ETF flows | Stored (Farside), once a day after the American close | Two fields: how many issuers reported, provisional or not |
-| 7 | Treasury bill issuance | **Missing** | `[SPIKE]` FRED or the US Treasury's own data |
+| 7 | US Treasury bills, issued and repaid | **Missing** | **US Treasury, Fiscal Data, `dts/public_debt_transactions`** (no key, free to use), checked 30-12-26: rows `security_type = Bills`, `Issues` and `Redemptions`, daily from 03-10-2005 to 28-12-2026. FRED has no such series by day or week: `WSHOBL` is what the Fed owns. There are no old versions, so every day is stored with its time of arrival. The auction list is not used: it announces dates in the future |
 | 8 | Option prices | Since 25-12-26, every 4 hours | - |
 | 9 | Observations and drawings | **Missing** | Sections 2.4 and 4 |
 
-**Not taken from the brief:** `coinmetrics/data` on GitHub (the brief itself calls it stalled; we use the API), Kraken's history file (a second check of the same years; 2a does that already), CBOE (VIX and its 3-month index come from FRED), Alpaca (no share strategy), Deribit (K20), a spool folder (K16).
+**Not taken from the brief:** `coinmetrics/data` on GitHub (the brief itself calls it stalled; we use the API), **Bitstamp** (its terms of 15-10-2026, section 26, forbid to download, store, test with or combine its prices without a contract, also when they are public; the site does not collect from it today, and its old approval is withdrawn), CBOE (VIX and its 3-month index come from FRED), Alpaca (no share strategy), Deribit (K20), a spool folder (K16).
 
 ### 5.3 Registry
 
-**Two** new `DatasetSpec` rows, plain-English names, off by default: early BTC candles; Bitcoin's share of covered coins. Short-term holders and Treasury bills are extra series in data sets that exist (5.4). Observations are owner data and no data set: they are never fetched, never "late", and their router joins `UTILITY_ROUTERS`. `/btc-war-room` joins `PAGE_ROUTER_CONTRACTS`; its page mounts `FreshnessStrip`, each `*Chart.tsx` a `ChartStatus`.
+**Two** new `DatasetSpec` rows, plain-English names, off by default: long price history (Kraken: BTC/USD, ETH/BTC, SOL/USD); US Treasury bills. Short-term holders are extra series in a data set that exists (5.4). Observations are owner data and no data set: they are never fetched, never "late", and their router joins `UTILITY_ROUTERS`. `/btc-war-room` joins `PAGE_ROUTER_CONTRACTS`; its page mounts `FreshnessStrip`, each `*Chart.tsx` a `ChartStatus`.
 
 ### 5.4 No double data
 
@@ -511,11 +513,11 @@ Checked on 30-12-26 against all 44 data sets on main and every series the steps 
 | Question | The one data set | What Step F does |
 |---|---|---|
 | Price paid by short-term holders, SOPR | `htf_evidence` (Bitview; MVRV, realized cap and five more are already in it) | **Adds metrics to the same feed, no data set of its own.** Display only: they do not enter the evidence calculation of Bitcoin Context |
-| Issuance of Treasury bills | `lake_fred_alfred` when FRED has it | **Adds one id.** Only if S4 finds it nowhere but at the US Treasury does it get its own data set |
+| Treasury bills issued and repaid | None: `fred_liquidity` holds the Treasury's cash and what the Fed owns, not this | **A data set of its own** (US Treasury). It uses the adapter that Step R plans for the Treasury |
 | MVRV, exchange holdings, ETF flows, stablecoins, net liquidity, funding, open interest | What `/bitcoin-context`, `/regime` and `/direction` read today | **Reads the same stored values** through the catalog. Never a fetch of its own |
 | RSI, EMA, ATR, breadth, ETH/BTC, SOL/BTC | Stored prices | Calculated when read, not stored |
-| BTC price per day | `btc_1d` (pages), CoinMetrics in `htf_evidence` (one closing value a day since 2010), and the bars of Hyperliquid, Binance and Pair Trading, all from August 2017 or later | **Early BTC candles is added on purpose:** none of these has highs and lows before 17-08-2017, and joining two exchanges in 2017 puts a seam through RSI, ATR and every line. Read by the war room and its research page only |
-| Bitcoin's share | `liqtide` (`btc_dom`: the whole market, only a recent past) | **A second, on purpose:** another quantity (a fixed list of coins) with the past that the comparison of cycles needs. A data set of its own because of its licence (display only) and because it may not hold up the feed of Bitcoin Context. It reads the stored `defillama_stablecoins`, no second fetch. The war room shows only this one; Regime and Direction keep `btc_dom`. Never the same name, never on one page |
+| BTC price per day | `btc_1d` (pages), CoinMetrics in `htf_evidence` (one closing value a day since 2010), and the bars of Hyperliquid, Binance and Pair Trading, all from August 2017 or later | **Long price history (Kraken) is added on purpose:** none of these has highs and lows before 17-08-2017, and joining two exchanges in 2017 puts a seam through RSI, ATR and every line. Read by the war room and its research page only |
+| Bitcoin's share | `liqtide` (`btc_dom`: the whole market, only a recent past) | **Nothing of its own (r6).** The war room shows the same `btc_dom` from its start, and ETH/BTC for the long view |
 | Hyperliquid candles | `lake_hl_perp_bars` for research; `screener_ohlcv`, `btc_1d`, `eth_1d` for the pages | The order program keeps its own copy **on purpose**: real money may not depend on the files of the site (amendments, 3.1) |
 
 **Doubles that exist today, outside Step F.** The first two go on the list of Step C; the owner decides, nothing is removed here. The others have a reason and stay:
@@ -528,7 +530,7 @@ Checked on 30-12-26 against all 44 data sets on main and every series the steps 
 | Funding and open interest | `perp_positioning` with its copy `lake_perp_mirror`; `lake_hl_funding_all`, `lake_hl_ctx_hourly`; the two Binance sets; `attention_perp_oi` (off) | Live page against full history |
 | Net liquidity, dollar, stablecoins | `liqtide` beside `fred_liquidity` and `defillama_stablecoins` | They come inside LiqTide's one daily answer; no extra fetch |
 
-**Reserve sources of Step R (R2)** are a second source inside an existing data set, never a data set of their own. If the bills come from the US Treasury, they use the adapter that R2 plans for it.
+**Reserve sources of Step R (R2)** are a second source inside an existing data set, never a data set of their own.
 
 **Guard, with F-1:** a test holds the list "question, data set, reason for a second one" for **every** registered data set. One that is not on the list, or a second one without a reason, turns CI red.
 
@@ -605,7 +607,7 @@ F-3 gives the owner the page he asked for soonest: its data is almost all there.
 
 ### 7.2 Files
 
-**New:** `web/app/btc-war-room/page.tsx`; `web/components/war-room/` (`WarRoom.tsx`, `CycleCompareChart.tsx`, `DrawingLayer.tsx`, `NotesDrawer.tsx`); `web/lib/quant/stack/drawings.ts`; `web/app/research/btc-cycles/`, `web/app/research/finder/`; `api/routers/war_room.py`, `api/routers/observations.py`; `api/models/{war_room,observations}.py`; `api/data/observations_store.py`; `api/data/btc_cycles.json` (owner file); `api/analytics/war_room/` (`lines.py`, `cards.py`, `rotation.py`); adapters `bitstamp_candles_adapter.py`, `treasury_bills_adapter.py`; `coinmetrics_adapter.py` and `bitview_adapter.py` get metrics, not copies. All paths `[REPO SYNC VERIFY]`.
+**New:** `web/app/btc-war-room/page.tsx`; `web/components/war-room/` (`WarRoom.tsx`, `CycleCompareChart.tsx`, `DrawingLayer.tsx`, `NotesDrawer.tsx`); `web/lib/quant/stack/drawings.ts`; `web/app/research/btc-cycles/`, `web/app/research/finder/`; `api/routers/war_room.py`, `api/routers/observations.py`; `api/models/{war_room,observations}.py`; `api/data/observations_store.py`; `api/data/btc_cycles.json` (owner file); `api/analytics/war_room/` (`lines.py`, `cards.py`, `rotation.py`); adapters `kraken_history_adapter.py` (reads single files out of the offered archive by byte range, then the daily API through the client that Pair Trading has), `treasury_bills_adapter.py`; `coinmetrics_adapter.py` and `bitview_adapter.py` get metrics, not copies. All paths `[REPO SYNC VERIFY]`.
 
 **Changed by addendum:** Step 2 registry (ops of 2.5); Step 3 (drawing layer leaves the non-goals); Step 4 (keys for drawing); Step 7 (one leaf); Step 8A (picture job, 0.50 USD limit); Step 9 (`StatePlaybook` in the rule set); `deploy/linux/layout.py` and its guard (folder `observations`, with F-2); `api/analytics/transform_scope.py` (neutral names for the ops of 2.5); `chart_markers.py` (its revision helper moves to a shared place); `web/e2e/route-inventory.ts`, `PAGE_ROUTER_CONTRACTS`, `UTILITY_ROUTERS`, `CHART_COMPONENT_FILES`.
 
@@ -628,14 +630,14 @@ The brief suggests D-52 for new decisions; that number is taken. D-55, D-56 and 
 
 | # | Question | Passes when | Else |
 |---|---|---|---|
-| S1 | Does Bitstamp give daily BTC/USD candles from 01-01-2014 **to today** (4,747) without a key? How many per request, which limit, which terms? | Every day there, or the gap explained; closing price within 1 % of CoinMetrics (to 08-2017) and of Binance (after) on 99 % of days | Only the early years: the seam of 2.3. Nothing: closing-price line before 08-2017, no candles |
-| S2 | Which coins and from when does CoinMetrics Community give `CapMrktCurUSD`? | At least 30 coins from 2018 | Shorter list or later start, stated on the page |
-| S3 | Does Bitview serve the realized price and SOPR of short-term holders, from which year, raw? | Daily from 2015 | BGeometrics: allowance, terms, start year; else leave the series out |
-| S4 | Treasury bills: which free series, how late, revised? | One daily or weekly series with a known publication moment | Leave out |
+| S1 | ~~Early BTC candles~~ | **Done 30-12-26:** Kraken's file, 06-10-2013 to 30-09-2026, no day missing since 2015; Bitstamp refused for its terms | Left for the PLAN: join the file and the API on 90 shared days, difference 0 |
+| S2 | ~~Coins of CoinMetrics~~ | **Done 30-12-26:** 135 coins, but no SOL, TRX, AVAX; BNB only to 2019, DOT to 2022. Not used (2.7) | - |
+| S3 | ~~Short-term holders~~ | **Done 30-12-26:** Bitview, daily since August 2010, revised afterwards | Bitview stops: the series is left out |
+| S4 | ~~Treasury bills~~ | **Done 30-12-26:** US Treasury, daily since 03-10-2005, one business day later, no old versions | - |
 | S5 | Lightweight Charts v5: can a pane primitive draw, select and drag 200 objects smoothly, on log and linear scale? | S3-G9 limits hold | Fewer objects; dragging only of the selected one |
 | S6 | What does one picture cost in tokens at the size the owner uses, and does a cheap model fill in the card correctly for 10 of his pictures? | At most 0.01 USD each; 9 of 10 cards right in the owner's eyes | F-9 is not built |
 
-S1 to S4 and the picture price are outside facts: a Gemini research prompt comes first (owner rule), then the measurement.
+S1 to S4 were outside facts: Gemini's report of 30-12-26 and our own check of the same day answer them (section 8). Open: S5, and S6 with ten of the owner's pictures.
 
 ### 7.5 Hard exit gates
 
@@ -683,7 +685,7 @@ S1 to S4 and the picture price are outside facts: a Gemini research prompt comes
 
 - Read on `main` `2b9f88ec`: the context files, the guards, the adapters named here. Read in the spec set: Step V, trading system amendments, D-39 to D-55 in full where used; Steps 1 to 8A, 9 to 11, MF and ops by section, partly through a scout whose quotes were checked where this spec rests on them.
 - Measured here: the table in 2.5, the RSI comparison in 2.3, the episodes in 3.3, the false alarms in 6.3. Scripts `wr.py`, `wr2.py`, `ep.py` and `arl.py` are on the owner's PC and join the PLAN of F-5 as evidence.
-- **Not checked:** every price, limit and term of an outside source that the brief states (Bitstamp, CoinMetrics, BGeometrics, vision prices, the state of GitHub archives). They are spikes, not facts.
+- **Not checked:** every price, limit and term of an outside source that the brief states (the state of GitHub archives; Bitstamp, CoinMetrics, BGeometrics, Bitview and the vision prices were checked on 30-12-26, r6). They are spikes, not facts.
 - The brief names documents that do not exist under that name (K24) and labels without a source (0.3). If the owner has a document with the "CD" rules, it should be read before the first PLAN.
 
 ## 8. What the feedback changed
@@ -727,3 +729,15 @@ S1 to S4 and the picture price are outside facts: a Gemini research prompt comes
 | "Highest close" without a period, in the pane and in trial X1 | 22 days in the pane; since the entry in the trial |
 
 **Adoption (r5, 30-12-26).** The owner: "make sure the whole upgrade adopts this new change." Every spec that changes now says so in a block at its top, because a builder reads only the spec of his own step. The agreed limits of 28-12-26 stood in a note outside the repository and are now in the amendments. agy's four findings on r4 are in: the running bar is stored with every drawing (it could never be added later), the conditions for unproven rules are the same in all three texts, D-57 is kept apart from the scheduled search, and small corrections. The owner also asked for no double data sets: four new ones became two (5.4), with a guard. Corrected here: the old legs chart is protected by Step C and does not go on its list. The order in which everything is built: handover, section 20.
+
+**The sources (r6, 30-12-26).** Gemini's report ("Free Data Sources for a Private Bitcoin Cycle Page and Vision-Model Chart-Reading Economics", 30-12-26), read in full. What it marked UNVERIFIED was checked by us at the source the same day:
+
+| Point | Gemini | Our check | What changed |
+|---|---|---|---|
+| Bitstamp | Free, no key; terms not found | **Terms found (15-10-2026, section 26): no storing, no back-testing, no combining without a contract** | Dropped. Kraken instead |
+| Kraken | Not asked | Whole history offered as a download; BTC/USD complete since 2015, ETH/BTC since 08-2015 | The long price history |
+| Bitcoin's share | No free history anywhere; a list of coins is misleading | Measured: 71.8 % against 58.9 % | Own share dropped, ETH/BTC instead |
+| Short-term holders | Bitview; first year unknown | Daily since August 2010 | In, shown only |
+| Treasury bills | Not at FRED; the Treasury has them | Daily since 03-10-2005, field names confirmed | A data set of its own |
+| CoinMetrics' licence | Grey, leaning to no for trading rules | Not needed: the rule was there | "Never in a rule that trades" now also binds the compass (amendments, Step 9) |
+| Reading pictures | 0.0005 to 0.025 USD each; 33 to 75 % errors on values | Prices confirmed on Anthropic's page | Haiku first; no number from a picture, as it was |
