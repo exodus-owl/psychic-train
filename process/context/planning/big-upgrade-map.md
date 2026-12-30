@@ -26,19 +26,19 @@ Two files are never needed for a build: `momentum-factor-research-source_14-12-2
 
 ## Build order
 
-| # | Main line | Beside it | First PR records |
+| # | Main line | Beside it, from left to right | First PR records |
 |---|---|---|---|
-| 1 | Step R, phase R1 | nothing | D-48 |
-| 2 | Step 1 + MF-1b | R2, R3, O-0, MF-2a, V-0 | D-39; D-44 (MF-2a); D-49 (Step O) |
-| 3 | Step 2 + MF-3 + S34 | O-1, then R4a; MF-2b | - |
-| early Q | Step Q, E-1 and E-2, at the latest before Step 3 | any earlier row; F-2 (drawings and notes) | D-51; D-56 (F-2) |
-| 4 | Step 5 + MF-4 | Step 3 (with spike S5 of Step F), then F-3 (war room), then 4; F-1 (missing series), F-4, F-5; O-2 | D-40 |
-| 5 | Step 6 + MF-5, MF-6 | O-3, V-1; F-6 (page of the finder) | D-52 (V-1) |
-| 6 | Step 7 + MF-7a | Step 9 with F-8, V-2 | D-41 before Step 7 EXECUTE; D-42 (Step 9); D-55 (the `/trade` page) |
-| 7 | Step 8 + MF-7b | Step 10 (own order gateway, no NautilusTrader), then 10B (spot) with F-10; V-3 to V-5 after a second go; F-7 after V-4 | - |
-| 8 | Move to the home server (ops), may be earlier | - | D-43, D-45 |
-| 9 | Step 8A | F-9 (notes to rules); R4b, R5, O-4 | D-46; D-57 if the owner approves it |
-| 10 | Step 11, then 12C | - | - |
+| 1 | Step R, phase R1 (done) | nothing | D-48 |
+| 2 | Step 1 + MF-1b (done) | R2, R3, O-0, MF-2a, V-0 (V-0 done) | D-39; D-44 (MF-2a); D-49 (Step O) |
+| 3 | Step 2 + MF-3 + S34 (done) | O-1, then R4a; MF-2b | - |
+| early Q | Step Q, E-1 and E-2 (done) | V-1 (being built); F-0 (tryouts); F-2 (where drawings and notes are kept) | D-51; D-52 (V-1); D-56 (F-2) |
+| 4 | Step 5 + MF-4 | Step 3 (with the drawing tryout S5), then F-3 (war room; also needs F-2), then F-5 (legs, own lines), then Step 4; F-1 (missing series), then F-4 (needs F-3 too); V-2; O-2 | D-40 |
+| 5 | Move to the home server with 16 GB, may be earlier | - | D-43, D-45 (done with S1) |
+| 6 | Step 6 + MF-5, MF-6, then F-6 (page of the finder; needs F-2 and F-5) | O-3 | - |
+| 7 | Step 7 + MF-7a | Step 9 with F-8, then V-5 | D-41 before Step 7 EXECUTE; D-42 (Step 9); D-55 (`/trade`) |
+| 8 | Step 8 + MF-7b | Step 10 (own order gateway) with F-10a, then 10B (spot); after a second go V-3 (needs Step 7), then V-4 (needs Steps 5 and 6), then F-7 | - |
+| 9 | Step 8A | F-9 (reading pictures with AI, only after a yes to D-57); R4b, R5, O-4 | D-46; D-57 |
+| 10 | Step 11 with F-10b (weekly cost report), then 12C | - | - |
 | 11 | Step Q, the rest | - | - |
 | 12 | Step C | - | - |
 
@@ -54,7 +54,7 @@ Steps 12A and 12B (D-47) wait until the owner trades again. V-0a (option prices)
 | 1, 2, 3, 4 | `step-01-bitemporal-lakehouse`, `step-02-catalog-transforms`, `step-03-synced-chart-stack`, `step-04-quant-mode-workspaces` (each `-spec.md`) |
 | 5, 6, 7 | `step-05-backtest-engine`, `step-06-validation-cpcv-dsr`, `step-07-ai-firewall-dsl` |
 | 8, 8A | `step-08-ai-discovery-dossiers`, `step-08a-research-agent` |
-| 9, 10, 11, 12 | `step-09-execution-core-allocator`, `step-10-nautilus-hyperliquid-paper`, `step-11-live-rollout-tca-decay`, `step-12-portfolio-trade-tracking` |
+| 9, 10, 11, 12 | `step-09-execution-core-allocator`, `step-10-nautilus-hyperliquid-paper` (own gateway, no NautilusTrader; the name stays), `step-11-live-rollout-tca-decay`, `step-12-portfolio-trade-tracking` |
 | V, Q, C | `step-V-direction-model`, `step-Q-ui-craft-and-verification`, `step-C-repository-cleanup` |
 | **F** and the trading system | `step-F-finder-btc-war-room-spec.md`, `trading-system-amendments_28-12-26.md` |
 | ops, MF | `ops-linux-laptop-server-spec.md`, `momentum-factor_SPEC_14-12-26.md` |
