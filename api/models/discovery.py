@@ -697,7 +697,7 @@ class OnboardingCoin(BaseModel):
 
 
 class OnboardingResponse(BaseModel):
-    mode: Literal["shadow", "enforce"]
+    mode: Literal["shadow", "extend", "enforce"]
     as_of: str | None = None
     status: Literal["ok", "no-ledger", "corrupt"]
     probation_days: int

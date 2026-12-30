@@ -56,6 +56,9 @@ export function NewCoinsPanel({ fetchOnboarding = readOnboarding }: {
       {data.universe_count != null && <p data-testid="universe-count" className="text-base font-medium">
         {data.universe_count} coins in the universe now</p>}
       {data.mode === "shadow" && <p data-testid="onboarding-shadow">shadow: the universe is not changed</p>}
+      {data.mode === "extend" && (
+        <p data-testid="onboarding-extend">extend: members ranked 101 to 120 join the top 100</p>
+      )}
       <p className="text-sm text-muted-foreground">{data.probation_days} snapshots in the top 100 to join.
         {" "}Exit after {data.exit_days} snapshots outside rank {data.exit_band_rank}.
         {data.as_of && <> Last snapshot: {data.as_of}.</>}</p>

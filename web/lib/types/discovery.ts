@@ -647,7 +647,7 @@ export interface OnboardingCoin {
 }
 
 export interface OnboardingResponse {
-  mode: "shadow" | "enforce";
+  mode: "shadow" | "extend" | "enforce";
   as_of: string | null;
   status: "ok" | "no-ledger" | "corrupt";
   probation_days: number;

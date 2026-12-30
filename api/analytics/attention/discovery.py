@@ -831,7 +831,7 @@ def eligibility(cfg: dict, rows: list[dict], venues=None, today: date | None = N
     from api.data.attention import coin_class
     rules = cfg["universe_rules"]
     led, mode, probation, band, probation_rank = _onboarding_view(use_ledger, rules)
-    if led and mode == "enforce":
+    if led and mode in ("extend", "enforce"):
         rows = [*rows, *_band_rows(rows, led, band)]
     ov_excl = (
         {s: v for s, (v, k) in coin_class.overlay_classes().items()
