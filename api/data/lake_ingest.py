@@ -35,8 +35,11 @@ VENUES = ("Hyperliquid", "Binance", "Bybit")
 
 # --- shared -----------------------------------------------------------------------------------------------------------
 
-def guarded(ctx: JobContext, work: Callable[[JobContext], DatasetRunResult]) -> DatasetRunResult:
-    """Run one lake job, or say why it waits. Waiting for disk, memory or a lock is our own pacing, not a fault."""
+def guarded(ctx: JobContext, work: Callable[[JobContext], DatasetRunResult], *, heavy: bool = True) -> DatasetRunResult:
+    """Run one lake job, or say why it waits. Waiting for disk, memory or a lock is our own pacing, not a fault.
+
+    `heavy=False` is for a job of a few seconds with a handful of rows that something else waits for: it does not queue
+    behind the downloads. The store's own writer lock still keeps the writers apart."""
 
     def wait(reason: str, after: dt.timedelta = RETRY, action: str | None = None) -> DatasetRunResult:
         return DatasetRunResult(status="warning", reason=reason, next_attempt_utc=ctx.now_utc + after, updated=False,
@@ -50,7 +53,7 @@ def guarded(ctx: JobContext, work: Callable[[JobContext], DatasetRunResult]) -> 
     memory = hl_archive.available_memory_bytes()
     if memory is not None and memory < hl_archive.MIN_AVAILABLE_BYTES:
         return wait("low-memory-deferred")
-    if not hl_archive.HEAVY_LOCK.acquire(timeout=LOCK_WAIT_SECONDS):
+    if heavy and not hl_archive.HEAVY_LOCK.acquire(timeout=LOCK_WAIT_SECONDS):
         return wait("heavy_job_busy")
     try:
         return work(ctx)
@@ -60,7 +63,8 @@ def guarded(ctx: JobContext, work: Callable[[JobContext], DatasetRunResult]) -> 
         return DatasetRunResult(status="unavailable", reason=str(e), error_code="lake_unavailable", updated=False,
                                 action_required="See the research store section of deploy/README.md.")
     finally:
-        hl_archive.HEAVY_LOCK.release()
+        if heavy:
+            hl_archive.HEAVY_LOCK.release()
 
 
 def store(ctx: JobContext, table_class: str, rows: pd.DataFrame, *, meta: Mapping[str, Any] | None = None,

@@ -79,6 +79,23 @@ def test_single_half_open_probe_and_reopen_or_close(isolated_cache):
     assert closed["last_error_code"] is None
 
 
+def test_a_try_without_an_answer_can_be_done_again(isolated_cache):
+    store = SupervisorStore()
+    t0 = datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc)
+    cb = CircuitBreaker(store, failure_threshold=1, cooldown_seconds=60.0)
+    cb.record_failure("lse", "network_error", now_utc=t0, now_mono=10.0)
+    cb.release_probe("lse", now_utc=t0)                             # still open: a release never opens it early
+    assert cb.allow_request("lse", now_utc=t0 + timedelta(seconds=30), now_mono=40.0) is False
+
+    assert cb.allow_request("lse", now_utc=t0 + timedelta(seconds=61), now_mono=71.0) is True
+    cb.release_probe("other", now_utc=t0 + timedelta(seconds=62))
+    assert cb.allow_request("lse", now_utc=t0 + timedelta(seconds=62), now_mono=72.0) is False
+    cb.release_probe("lse", now_utc=t0 + timedelta(seconds=63))
+    assert cb.get_state("lse")["state"] == "half_open"              # nothing is proven: still one try at a time
+    assert cb.allow_request("lse", now_utc=t0 + timedelta(seconds=64), now_mono=74.0) is True
+    assert cb.allow_request("lse", now_utc=t0 + timedelta(seconds=65), now_mono=75.0) is False
+
+
 def test_closed_error_codes_never_persist_secrets_or_raw_exceptions(isolated_cache):
     store = SupervisorStore()
     cb = CircuitBreaker(store, failure_threshold=1, cooldown_seconds=60.0)

@@ -493,6 +493,34 @@ def test_gh_snapshot_sync_rejects_redirects_oversize_and_merges_valid(isolated_c
     assert len(cache.read_narrative_series("coingecko-narrative", "ai")) == 1
 
 
+def test_a_job_that_only_waited_does_not_keep_its_source_shut(isolated_cache):
+    """30-12-26: the one try after a failure of FRED ended in `heavy_job_busy`, and nobody asked FRED again for hours."""
+    clock = FakeClock(datetime(2026, 12, 8, 8, 0, tzinfo=timezone.utc))
+    store = SupervisorStore()
+    broken = DatasetRunResult(status="unavailable", reason="network_error", error_code="network_error")
+    waits = DatasetRunResult(status="warning", reason="heavy_job_busy", skip_breaker=True, updated=False)
+    answers = [broken, broken, broken, waits, DatasetRunResult(status="current", updated=True)]
+    seen = []
+
+    def job(ctx):
+        seen.append(answers[len(seen)])
+        return seen[-1]
+
+    spec = DatasetSpec(dataset_id="series", domain="regime", provider="fred_api", recovery_mode="backfillable",
+                       calendar_profile="macro_lag_2bd", freshness_ttl_seconds=21600, stale_after_seconds=432000,
+                       proactive_lead_seconds=600, priority=2)
+    sup = FreshnessSupervisor(store=store, registry=DatasetRegistry((spec,)), utc_clock=clock.utc, mono_clock=clock.mono,
+                              priority_stagger_seconds=0.0, handlers={spec.dataset_id: job})
+    sup.initialize()
+    for _ in range(60):
+        sup.step(wait=True)
+        if len(seen) == len(answers):
+            break
+        clock.advance(600)
+    assert len(seen) == len(answers)
+    assert sup.breaker.get_state(spec.provider)["state"] == "closed"
+
+
 def test_venue_wide_unavailable_takes_the_backoff_path_not_the_breaker(isolated_cache):
     from api.data.dataset_registry import REGISTRY
 

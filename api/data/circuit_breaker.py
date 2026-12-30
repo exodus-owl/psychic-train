@@ -233,6 +233,16 @@ class CircuitBreaker:
             ).fetchone()
             return dict(saved)
 
+    def release_probe(self, provider: str, *, now_utc: datetime | None = None) -> None:
+        """The job that had the one try is over. A job that only waited reports neither success nor failure; without this
+        the breaker would wait for its answer until the next start of the API."""
+        with self.store.write_tx() as conn:
+            conn.execute(
+                "UPDATE circuit_breakers SET probe_in_flight = 0, updated_at_utc = ? "
+                "WHERE provider = ? AND state = 'half_open' AND probe_in_flight != 0",
+                (iso_z(now_utc), provider),
+            )
+
     def release_orphaned_probes(self, *, now_utc: datetime | None = None) -> int:
         """Clear `probe_in_flight` on startup if a previous process crashed mid-probe."""
         now_str = iso_z(now_utc)
