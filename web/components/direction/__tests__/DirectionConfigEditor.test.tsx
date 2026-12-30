@@ -16,9 +16,9 @@ const snapshot = {
   revision: "empty", config: null, catalogue: config.inputs.map((i) => source(i.source_id, i.lane)),
 } as unknown as DirectionSnapshot;
 
-function open() {
+function open(shown = snapshot) {
   const onSave = vi.fn(async () => true);
-  render(<DirectionConfigEditor snapshot={snapshot} busy={false} onSave={onSave} onCancel={vi.fn()} />);
+  render(<DirectionConfigEditor snapshot={shown} busy={false} onSave={onSave} onCancel={vi.fn()} />);
   return onSave;
 }
 
@@ -44,5 +44,22 @@ describe("DirectionConfigEditor, starting model", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fill in the starting model" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("503");
     expect(screen.getByLabelText("Model name")).toHaveValue("Mine");
+  });
+});
+
+describe("DirectionConfigEditor, reviewed sources", () => {
+  it("says why one could matter and offers a retired one only to a model that has it", () => {
+    const saved = structuredClone(config);
+    saved.inputs[0].source_id = "macro.old";
+    const catalogue = [...snapshot.catalogue,
+      { ...source("macro.old", saved.inputs[0].lane), retired: true, mechanism: "Lenders ask more when they fear losses." }];
+    open({ ...snapshot, config: saved, catalogue } as DirectionSnapshot);
+    expect(screen.getByText("Why it could matter: Lenders ask more when they fear losses.")).toBeInTheDocument();
+    expect(screen.getAllByRole("option", { name: /macro\.old/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Remove input 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add source input" }));
+    const lanes = screen.getAllByLabelText("Temporal lane");
+    fireEvent.change(lanes[lanes.length - 1], { target: { value: saved.inputs[0].lane } });
+    expect(screen.queryByRole("option", { name: /macro\.old/ })).toBeNull();
   });
 });

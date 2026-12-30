@@ -21,6 +21,8 @@ export interface DirectionSource {
   unit: string; transform: string; value: number | null; data_day: string | null;
   source: string; source_version: string; status: "ok" | "stale" | "unavailable";
   staleness_limit_days: number; reason: string | null; token: string;
+  /** Only on the reviewed sources that came after the first 26. A retired one stays in a model that has it. */
+  family?: string; mechanism?: string; retired?: boolean;
 }
 export interface ConfirmedDirectionInput {
   reading: DirectionReading; source: DirectionSource; binding: string;

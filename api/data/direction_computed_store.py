@@ -2,7 +2,7 @@
 
 `<DataRoot>/state/direction_computed/`: `profiles/<id>.json` is written once; `live/<YYYY-MM>.jsonl` gets one line per
 evaluation; `latest.json` is the last line with the inputs of that moment, for the page; `fast_settings/` keeps every saved version
-of the fast lane, and `current.json` there says which one counts. Private rules, so not in the
+of the fast lane, and `current.json` there says which one counts; `sources.json` holds the listed sources. Private rules, so not in the
 checkout, not in the market cache and not in the research store.
 """
 from __future__ import annotations
@@ -74,6 +74,16 @@ def latest() -> dict[str, Any] | None:
         return json.loads((folder() / 'latest.json').read_text(encoding='utf-8'))
     except (FileNotFoundError, ValueError):
         return None
+
+
+def show_sources(sources: dict[str, Any]) -> None:
+    folder().mkdir(parents=True, exist_ok=True)         # this job may run before the calculation ever did
+    cache._atomic_write_json(sources, folder() / 'sources.json')
+
+
+def sources() -> Any:
+    """Raises when there is no readable file."""
+    return json.loads((folder() / 'sources.json').read_text(encoding='utf-8'))
 
 
 def fast_settings() -> tuple[str, dict[str, Any] | None]:

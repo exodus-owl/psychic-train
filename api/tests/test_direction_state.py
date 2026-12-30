@@ -271,13 +271,13 @@ def test_the_starting_model_is_only_a_draft_until_the_owner_saves_it(world):  # 
 
 def test_the_200_day_source_comes_after_the_26_and_changes_none_of_them(world):  # noqa: F811
     listed = direction_sources.build_catalogue(TODAY)
-    assert [s['id'] for s in listed][26:] == ['btc.200d.distance'] and set(direction_sources.LISTED) == {'btc.200d.distance'}
+    assert listed[26]['id'] == 'btc.200d.distance' and {s['id'] for s in listed[26:]} == direction_sources.LISTED
     assert direction_store.digest([[s['id'], s['token']] for s in listed[:26]]) == '992b8be24a5cc2ec33488875f935b4cc2bac70979c016ab7f0056a0a801b77ad'
 
 
 def test_the_200_day_distance_uses_closed_days_only(world):  # noqa: F811
     _, bars = world
-    source = direction_sources.build_catalogue(TODAY)[-1]
+    source = direction_sources.build_catalogue(TODAY)[26]
     closed = bars['close'][bars['timestamp'] < TODAY].iloc[-200:]                     # today's bar still forms
     assert source['value'] == pytest.approx((closed.iloc[-1] / closed.mean() - 1) * 100)
     assert (source['data_day'], source['lanes'], source['status']) == ('2026-11-24', ['cycle', 'htf'], 'ok')
@@ -290,7 +290,7 @@ def test_the_200_day_distance_needs_200_days_without_a_hole(world, keep, status)
     path = cache.ohlcv_path('BTC', '1d')
     path.unlink()
     cache.write_ohlcv('BTC', '1d', bars[bars['timestamp'] != hole], fetched_at=TODAY)
-    source = direction_sources.build_catalogue(TODAY)[-1]
+    source = direction_sources.build_catalogue(TODAY)[26]
     assert source['status'] == status and (source['value'] is None) == (status != 'ok')
 
 
