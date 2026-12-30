@@ -734,6 +734,17 @@ def test_a_coin_inactive_for_less_than_24_hours_is_still_collected(tmp_path, mon
     assert any(cid == "bitcoin" for cid, _, _ in got)
 
 
+def test_an_inactive_coin_back_inside_the_top_200_is_collected_again(tmp_path, monkeypatch, isolated_cache):
+    """Owner 29-12-26: collected until it leaves the top 200; back inside, the ledger resets its outside count."""
+    from api.data.attention import onboarding_store
+
+    install(tmp_path, monkeypatch)
+    entry = {**_ledger_entry("BTC", "inactive", "2026-11-01T00:00:00Z"), "consecutive_outside120": 0}
+    onboarding_store.write_ledger({"rule_version": 2, "coins": {"bitcoin": entry}})
+    got = collector.series("bars", now=datetime(2026, 11, 18, 12, 0, tzinfo=timezone.utc))
+    assert any(cid == "bitcoin" for cid, _, _ in got)
+
+
 def test_a_returned_coin_resumes(tmp_path, monkeypatch, isolated_cache):
     from api.data.attention import onboarding_store
 

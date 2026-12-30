@@ -175,3 +175,28 @@ def test_untrustworthy_snapshot_cannot_seed_or_advance(kind):
     assert cl.seed(snapshot, S).status == "unavailable"
     result = cl.advance(ledger, snapshot, S)
     assert result.status == "unavailable" and result.ledger is ledger
+
+
+# Owner 29-12-26: a coin we started collecting stays (and is collected) until it leaves the top 200 for exit_days.
+
+def test_member_and_watching_coin_at_rank_150_stay_and_only_200_plus_counts_as_outside():
+    led = run([snap(d, {"m": 150, "w": 150}, n=250) for d in range(15, 40)],
+              run([snap(14, {"w": 110})], member_ledger()))
+    assert led["coins"]["m"]["state"] == "member" and led["coins"]["m"]["consecutive_outside120"] == 0
+    assert led["coins"]["w"]["state"] == "watching"   # kept and collected, never joins from rank 150
+    led = run([snap(d, {"m": 230}, n=250) for d in range(40, 46)], led)
+    assert led["coins"]["m"]["state"] == "member" and led["coins"]["m"]["consecutive_outside120"] == 6
+    led = run([snap(46, {"m": 240}, n=250)], led)
+    assert led["coins"]["m"]["state"] == "inactive"
+
+
+def test_an_inactive_coin_back_inside_200_resets_its_outside_count_but_stays_inactive():
+    led = run([snap(d, {"m": None}) for d in range(14, 21)], member_ledger())
+    assert led["coins"]["m"]["state"] == "inactive"
+    led = run([snap(21, {"m": 180}, n=250)], led)
+    assert led["coins"]["m"]["state"] == "inactive" and led["coins"]["m"]["consecutive_outside120"] == 0
+
+
+def test_a_new_coin_at_rank_150_is_not_entered():
+    res = cl.advance(cl.empty(), snap(0, {"new": 150}, n=250), S)
+    assert "new" not in res.ledger["coins"]

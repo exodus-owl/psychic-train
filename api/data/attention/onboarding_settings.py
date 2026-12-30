@@ -26,6 +26,9 @@ OPTIONAL_INT_KEYS = {
     "probation_span_days": (1, 365, 12),
     "class_tries_per_day": (1, 50, 3),
     "enrichment_max_coins_per_run": (0, 50, 5),
+    # owner 29-12-26: a coin we started collecting stays collected (and in the ledger) until it has been outside
+    # this rank for exit_days snapshots in a row; joining and the page keep exit_band_rank.
+    "collect_until_rank": (101, 250, 200),
 }
 FLOAT_KEYS = {"stable_band_pct": (0.0, 50.0), "identity_min_corr": (-1.0, 1.0)}
 MAP_KEYS = ("confirmed_classes", "blocked_sources")
@@ -46,6 +49,7 @@ class Settings:
     classify_max_coins_per_run: int = 15
     class_tries_per_day: int = 3
     enrichment_max_coins_per_run: int = 5
+    collect_until_rank: int = 200
     stable_band_pct: float = 2.0
     price_min_days: int = 14
     identity_min_days: int = 60
@@ -85,6 +89,8 @@ def validate(doc) -> Settings:
         resolved = opt_ints[k]
         if k in ("probation_hits", "probation_span_days") and resolved > doc["probation_days"]:
             raise ValueError(f"coin onboarding settings: {k} must be at most probation_days ({doc['probation_days']})")
+        if k == "collect_until_rank" and resolved < doc["exit_band_rank"]:
+            raise ValueError(f"coin onboarding settings: {k} must be at least exit_band_rank ({doc['exit_band_rank']})")
         if k == "probation_rank" and resolved > doc["exit_band_rank"]:
             raise ValueError(f"coin onboarding settings: {k} must be at most exit_band_rank ({doc['exit_band_rank']})")
     for k, (lo, hi) in FLOAT_KEYS.items():

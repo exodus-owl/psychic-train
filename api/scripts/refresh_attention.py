@@ -153,34 +153,35 @@ def _collect_guarded(symbols, fetch, source: str, *, budget: float | None = None
     return out
 
 
-def _band_tracked_ids() -> set[str]:
-    """Coin ids the onboarding ledger holds as `watching` or `member`; empty when there is no usable ledger."""
+def _band_tracked_ids() -> dict[str, str]:
+    """Coin id -> state for every coin the onboarding ledger holds; empty when there is no usable ledger."""
     led, _ = onboarding_store.read_ledger()
-    return {cid for cid, e in led["coins"].items() if e["state"] in ("watching", "member")} if led else set()
+    return {cid: e["state"] for cid, e in led["coins"].items()} if led else {}
 
 
 def _universe_rows() -> list[dict]:
     """Rows of the latest universe snapshot minus stablecoins and wrapped coins; [] when there is no snapshot.
-    T223/Slice B cap: rank 1-100 plus watching and member coins at rank 101 to the exit band, so the 120-row
-    snapshot does not add 20 untracked coins to every provider call. Rows without a rank are all kept."""
+    T223/Slice B cap: rank 1-100 plus coins we already collect, so the snapshot's lower ranks add no untracked coin
+    to any provider call. Owner 29-12-26: a coin we started collecting stays collected until it leaves the top
+    `collect_until_rank` (200): watching and member coins down to the snapshot's end (their exit_days grace beyond
+    200 included), an inactive coin again while it is back inside 200. Rows without a rank are all kept."""
     snap = universe_store.read_latest()
     rows = snap.get("coins") if snap else None
     if not isinstance(rows, list):
         return []
     skip = coingecko_attention.STABLECOIN_SYMBOLS | coingecko_attention.WRAPPED_SYMBOLS
     settings, _ = onboarding_settings.safe_load()
-    band = settings.exit_band_rank if settings else coin_ledger.TOP
-    tracked: set[str] | None = None
+    keep = settings.collect_until_rank if settings else coin_ledger.TOP
+    tracked: dict[str, str] | None = None
     out = []
     for r in rows:
         if not (isinstance(r, dict) and r.get("symbol") and str(r["symbol"]).upper() not in skip):
             continue
         rank = r.get("rank")
         if isinstance(rank, int) and not isinstance(rank, bool) and rank > coin_ledger.TOP:
-            if rank > band:
-                continue
             tracked = _band_tracked_ids() if tracked is None else tracked
-            if r.get("id") not in tracked:
+            state = tracked.get(r.get("id"))
+            if state is None or (state == "inactive" and rank > keep):
                 continue
         out.append(r)
     return out
@@ -992,9 +993,16 @@ def _universe_counts() -> dict[str, int] | None:
     rows = snap.get("coins")
     if not isinstance(rows, list) or not rows:
         return None
+    # 29-12-26: the snapshot reaches rank 250; a small coin there that we never collect must not switch off a
+    # collected coin with the same ticker, so lower ranks count only when collected.
+    collected = {r.get("id") for r in _universe_rows()}
     counts: dict[str, int] = {}
     for row in rows:
         if not isinstance(row, dict):
+            continue
+        rank = row.get("rank")
+        if (isinstance(rank, int) and not isinstance(rank, bool) and rank > coin_ledger.TOP
+                and row.get("id") not in collected):
             continue
         sym = str(row.get("symbol") or "").strip().upper()
         if sym:
