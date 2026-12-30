@@ -80,10 +80,13 @@ def test_the_payment_of_the_next_hour_is_not_seen():
                                          'suggestion': {'lower': -1.0, 'upper': 1.0, 'higher_is_positive': True}}]}
     rules = profile().model_copy(update={'fast': type(profile().fast).model_validate(fast)})
     cut = pd.Timestamp('2026-11-20T08:00Z')
-    changed = data | {fund: data[fund].where(data[fund].index < cut, 1.0)}                       # from the hour that begins at `cut`
-    before, after = (rows(d, '2026-11-18', rules=rules)[0].set_index('at')['fast_reading'] for d in (data, changed))
-    pd.testing.assert_series_equal(before[:cut], after[:cut])
-    assert before[:cut].notna().all() and after[cut + pd.Timedelta(hours=4)] == 1
+    before = rows(data, '2026-11-18', rules=rules)[0].set_index('at')['fast_reading']
+    assert before[:cut].notna().all()
+    for sign in (1, -1):                                                                         # whatever it said at `cut`
+        changed = data | {fund: data[fund].where(data[fund].index < cut, float(sign))}           # from the hour that begins there
+        after = rows(changed, '2026-11-18', rules=rules)[0].set_index('at')['fast_reading']
+        pd.testing.assert_series_equal(before[:cut], after[:cut])
+        assert after[cut + pd.Timedelta(hours=4)] == sign
 
 
 def test_a_missing_hour_gives_no_day_and_never_a_smaller_one():
