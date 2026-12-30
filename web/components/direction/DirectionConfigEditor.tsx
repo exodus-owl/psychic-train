@@ -34,6 +34,7 @@ export function DirectionConfigEditor({ snapshot, busy, onSave, onCancel }: {
       setInfluence(Object.fromEntries(Object.entries(start.config.cycle_influence).map(([l, value]) => [l, String(value)])));
     } catch (error) { setValidation(`The starting model could not be read: ${error instanceof Error ? error.message : "unknown error"}`); }
   }
+  const mechanisms = Object.fromEntries(snapshot.catalogue.map(s => [s.id, s.mechanism]));
   function change(id: string, patch: Partial<DraftInput>) { setRows(current => current.map(r => r.id === id ? { ...r, ...patch } : r)); }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setValidation("");
@@ -57,9 +58,10 @@ export function DirectionConfigEditor({ snapshot, busy, onSave, onCancel }: {
         {rows.map((row, index) => <fieldset className="direction-input-rule" key={row.id}>
           <legend>Input {index + 1}</legend>
           {reasons[row.id] && <p>{reasons[row.id]}</p>}
+          {mechanisms[row.source_id] && <p>Why it could matter: {mechanisms[row.source_id]}</p>}
           <div className="direction-form-grid">
             <label>Temporal lane<select value={row.lane} onChange={e => change(row.id, { lane: e.target.value as DirectionLane, source_id: "" })}>{LANES.map(l => <option key={l} value={l}>{l.toUpperCase()}</option>)}</select></label>
-            <label>Real source<select required value={row.source_id} onChange={e => change(row.id, { source_id: e.target.value })}><option value="">Choose a cached observation</option>{snapshot.catalogue.filter(s => s.lanes.includes(row.lane)).map(s => <option key={s.id} value={s.id}>{s.label} · {s.period_label} · {s.status}</option>)}</select></label>
+            <label>Real source<select required value={row.source_id} onChange={e => change(row.id, { source_id: e.target.value })}><option value="">Choose a cached observation</option>{snapshot.catalogue.filter(s => s.lanes.includes(row.lane) && (!s.retired || s.id === row.source_id)).map(s => <option key={s.id} value={s.id}>{s.label} · {s.period_label} · {s.status}</option>)}</select></label>
             <label>Weight<input type="number" min="0.000001" max="1000" step="any" required value={row.weight} onChange={e => change(row.id, { weight: e.target.value })} /></label>
           </div>
           <div className="direction-actions"><label className="direction-check"><input type="checkbox" checked={row.contribute} onChange={e => change(row.id, { contribute: e.target.checked })} />Contributes to its lane</label><label className="direction-check"><input type="checkbox" checked={row.suggestions} onChange={e => change(row.id, { suggestions: e.target.checked })} />Enable threshold suggestions</label><button type="button" onClick={() => setRows(current => current.filter(r => r.id !== row.id))}>Remove input {index + 1}</button></div>

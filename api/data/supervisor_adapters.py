@@ -860,6 +860,22 @@ def run_direction_state(ctx: JobContext) -> DatasetRunResult:
     return DatasetRunResult(status="current", reason=done.reason, last_bar_utc=done.about, expiry_utc=done.next_utc)
 
 
+def run_direction_sources(ctx: JobContext) -> DatasetRunResult:
+    """The listed sources of the direction model. Apart from `direction_state`: the owner may have confirmed one of them."""
+    from api.analytics import direction_listed
+    from api.data import catalog_store
+
+    asked = _safe_parse_utc((ctx.store.get_dataset_state("lake_fred_alfred") or {}).get("last_success_utc"))
+    try:
+        complete, again = direction_listed.refresh(ctx.now_utc, asked)
+    except (catalog_store.LakeUnavailable, catalog_store.LakeBusy) as exc:
+        return DatasetRunResult(status="unavailable", reason="research_store_not_readable", updated=False, skip_breaker=True,
+                                error_code=type(exc).__name__, next_attempt_utc=ctx.now_utc + direction_listed.RETRY)
+    if not complete:
+        return DatasetRunResult(status="warning", reason="waits_for_fred", next_attempt_utc=again, updated=False, skip_breaker=True)
+    return DatasetRunResult(status="current", last_bar_utc=ctx.now_utc, expiry_utc=again)
+
+
 def sync_route_feeder_heartbeat(store: SupervisorStore, now_mono: float | None = None) -> bool:
     """Sync `<cache>/attention/_reports/route_source.json` -> `supervisor_heartbeat` row `route-feeder`."""
     status_file = cache.cache_root() / "attention" / "_reports" / "route_source.json"
@@ -1841,6 +1857,7 @@ def build_default_handlers() -> dict[str, Callable[[JobContext], DatasetRunResul
         "perp_positioning": run_perp_positioning,
         "direction_workbench": run_direction_workbench,
         "direction_state": run_direction_state,
+        "direction_sources": run_direction_sources,
         "lake_hl_perp_bars": run_lake_hl_perp_bars,
         "lake_hl_funding_all": run_lake_hl_funding_all,
         "lake_hl_ctx_hourly": run_lake_hl_ctx_hourly,

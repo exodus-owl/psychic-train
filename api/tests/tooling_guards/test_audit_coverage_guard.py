@@ -58,6 +58,7 @@ EXEMPT: dict[str, str] = {
     "regime_composite": "derived from audited series",
     "direction_workbench": "derived",
     "direction_state": "derived",
+    "direction_sources": "derived",
 }
 EXEMPT_PREFIXES: dict[str, str] = {"attention_": "narrative thread (F10); no file under api/data/attention/ changes"}
 

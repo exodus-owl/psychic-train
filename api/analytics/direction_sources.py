@@ -9,19 +9,14 @@ import pandas as pd
 from api.analytics.indicators.rsi import compute_rsi
 from api.data import cache, liqtide_adapter
 from api.data.direction_store import digest
+from api.analytics import direction_listed
+from api.analytics.direction_listed import PERIODS
 from api.analytics.htf_view import direction_observation
 
-PERIODS = {
-    '1d': ('D', 'Daily UTC', ['ltf'], 3),
-    '1w': ('W-SUN', 'Weekly UTC · Monday–Sunday', ['mtf'], 10),
-    '1m': ('M', 'Monthly UTC', ['cycle', 'htf'], 40),
-    '1q': ('Q-DEC', 'Calendar quarter UTC', ['cycle', 'htf'], 110),
-    '1y': ('Y-DEC', 'Calendar year UTC', ['cycle', 'htf'], 380),
-}
 SEASON_DAYS = 200
 # Sources added after the first 26 (Step V). They come last in the catalogue, and one that is not used says nothing about
 # the health of the page.
-LISTED = frozenset({'btc.200d.distance'})
+LISTED = frozenset({'btc.200d.distance', *(e.id for e in direction_listed.LIST)})
 
 
 def utc_today():
@@ -173,4 +168,4 @@ def build_catalogue(today=None):
         f"Cached BTC OHLCV · {days['origin'].iloc[-1]}" if n else 'Cached BTC OHLCV', today,
         errors.get('BTC', 'Fewer than 200 consecutive closed days'), days[['close', 'date', 'origin']].to_dict('records'),
         (today - pd.Timedelta(days=1)).date().isoformat(), lanes=['cycle', 'htf']))
-    return result
+    return result + direction_listed.catalogue(cut)
