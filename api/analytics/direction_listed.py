@@ -1,14 +1,14 @@
 """Reviewed sources that come on top of the first 26 (Step V, V-1 part 4): a definition in `direction_source_list.json`,
 a value per closed week or month from the research store, and a small file for the pages.
 
-- A value is the newest one that was known when its period closed. It never changes afterwards, so a confirmation survives.
+- A value is the newest one that was known when its period closed. Once stored it never changes, so a confirmation survives.
 - FRED publishes on business days, so a value may be up to five days older than the end of its period.
-- A period counts from noon UTC on the day after it closed. By then FRED has been asked again; until then the period before
-  it counts. The replay follows the same clock.
+- A period counts from noon UTC on the day after it closed; until then the period before it counts. FRED's own day ends at
+  06:00 UTC at the latest, and only an answer from after that moment closes a period. The replay follows the same clock.
 - The pages read only the file. A missing or broken file makes these sources unavailable; it never breaks a page."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import math
 from pathlib import Path
@@ -30,9 +30,10 @@ PERIODS = {
 }
 CARRY = pd.Timedelta(days=5)
 COUNTS_AFTER = pd.Timedelta(hours=12)
+FRED_DAY_ENDS = pd.Timedelta(hours=6)                # midnight in St. Louis; until then it can still publish for that day
 SPREADS = frozenset({'T10Y2Y', 'BAA10Y'})           # a difference of two rates; every other series only as change or ratio
-SLOTS = (timedelta(minutes=35), timedelta(hours=12, minutes=35))
-RETRY = timedelta(hours=1)
+SLOTS = (timedelta(hours=6, minutes=35), timedelta(hours=12, minutes=35))
+RETRY = timedelta(minutes=20)
 DAY = pd.Timedelta(days=1)
 
 
@@ -78,6 +79,15 @@ class Observation(StrictModel):
     last_day: str = Field(pattern=r'^\d{4}-\d{2}-\d{2}$')
     value: float | None = Field(allow_inf_nan=False)
     data_day: str | None = Field(pattern=r'^\d{4}-\d{2}-\d{2}$')
+
+    @model_validator(mode='after')
+    def whole(self):
+        end = date.fromisoformat(self.last_day)
+        if (self.value is None) != (self.data_day is None):
+            raise ValueError('A value and its day come together')
+        if self.data_day is not None and not 0 <= (end - date.fromisoformat(self.data_day)).days <= CARRY.days:
+            raise ValueError('The day lies outside the period')
+        return self
 
 
 _FILE = TypeAdapter(dict[str, list[Observation]])
@@ -128,19 +138,20 @@ def next_slot(now: datetime) -> datetime:
 def refresh(now: datetime, asked: datetime | None) -> tuple[bool, datetime]:
     """Write the file from the research store: `(complete, when to look again)`.
 
-    `asked` is when FRED was last asked with success. A period that closed after it may still miss a value, so it is left
-    out until FRED has been asked again."""
+    `asked` is when FRED was last asked with success. A period waits until that was after FRED's own day had ended. What is
+    stored stays as it is; only a period without a value is read again."""
     days = {p: last_days(p, now) for p in {e.period for e in LIST}}
-    ready = {(p, d) for p, two in days.items() for d in two if asked is not None and asked >= d + DAY}
-    names = {n for e in LIST for n in e.series}
-    known = {d: direction_fred.known(names, d + DAY, d - pd.Timedelta(days=400)) for d in {d for _, d in ready}}
-    if ready:
-        before, after = _stored(), {}
-        for e in LIST:
-            fresh = [observe(e, known[d], d) for d in days[e.period] if (e.period, d) in ready]
-            kept = {o.last_day: o for o in (*before.get(e.id, ()), *fresh)}
-            after[e.id] = [kept[d].model_dump() for d in sorted(kept)[-2:]]
-        store.show_sources(after)
+    ready = {(p, d) for p, two in days.items() for d in two if asked is not None and asked >= d + DAY + FRED_DAY_ENDS}
+    kept = {id: {o.last_day: o for o in seen} for id, seen in _stored().items()}
+    missing = [(e, d) for e in LIST for d in days[e.period]
+               if (e.period, d) in ready and ((o := kept.get(e.id, {}).get(f'{d:%Y-%m-%d}')) is None or o.value is None)]
+    if missing:
+        names = {n for e, _ in missing for n in e.series}
+        known = {d: direction_fred.known(names, d + DAY, d - pd.Timedelta(days=400)) for d in {d for _, d in missing}}
+        for e, d in missing:
+            seen = observe(e, known[d], d)
+            kept.setdefault(e.id, {})[seen.last_day] = seen
+        store.show_sources({e.id: [kept[e.id][d].model_dump() for d in sorted(kept.get(e.id, ()))[-2:]] for e in LIST})
     complete = all((p, two[0]) in ready for p, two in days.items())
     return complete, next_slot(now) if complete else min(now + RETRY, next_slot(now))
 
@@ -155,7 +166,8 @@ def catalogue(cut: datetime) -> list[dict[str, Any]]:
         seen = max((o for o in stored.get(e.id, ()) if o.last_day <= due), key=lambda o: o.last_day, default=None)
         value = seen and seen.value
         if value is None:
-            status, reason = 'unavailable', 'No value in the last closed period' if seen else 'Not read from the research store yet'
+            status, reason = 'unavailable', ('Not read from the research store yet' if seen is None else
+                                             'No value in the last closed period' if seen.last_day == due else 'The last closed period has not been read yet')
         elif seen.last_day != due:
             status, reason = 'stale', 'The last closed period has not been read yet'
         else:

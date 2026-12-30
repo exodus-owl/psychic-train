@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 from pandas.tseries.holiday import GoodFriday
 
-from api.analytics import direction_listed as listed, direction_sources
+from api.analytics import direction_computed, direction_listed as listed, direction_sources
 from api.data import direction_computed_store as store, supervisor_adapters
 from api.data.dataset_registry import REGISTRY, default_toggles_path
 from api.data.freshness_calendars import _is_federal_business_day
@@ -82,32 +82,44 @@ def test_a_value_is_carried_for_five_days_at_most(day, value):
 
 
 def test_from_2010_to_2030_no_weekend_or_holiday_makes_a_source_late():
-    closed = {d.date() for d in GoodFriday.dates('2009-12-01', '2031-01-31')}
-    days = [d.date() for d in pd.date_range('2009-12-01', '2031-01-31')]
-    open_ = [d for d in days if _is_federal_business_day(d) and d not in closed]
-    offices = [d for d in days if _is_federal_business_day(d)]
-    after = dict(zip(offices, offices[1:]))
-    known = {d: after[d] + timedelta(days=1) for d in open_ if d in after}           # published the next business day
-    stamp = np.array(sorted(known), dtype='datetime64[D]')
-    since = np.array([known[d] for d in sorted(known)], dtype='datetime64[D]')
-    for period, limit in (('1m', BY_ID[CURVE].staleness_limit_days), ('1w', BY_ID[VIX].staleness_limit_days)):
-        ends = [p.end_time.date() for p in pd.period_range('2010-01-01', '2030-12-31', freq=listed.PERIODS[period][0])]
-        for end, following in zip(ends, ends[1:]):
-            newest = stamp[(since <= np.datetime64(end + timedelta(days=1))) & (stamp <= np.datetime64(end))][-1].astype(date)
-            assert end - newest <= timedelta(days=5), end
-            assert (following + timedelta(days=1) - newest).days <= limit, end       # it counts until noon after the next period
+    closed = {d.date() for d in GoodFriday.dates('2009-09-01', '2031-01-31')}
+    offices = [d for d in (d.date() for d in pd.date_range('2009-09-01', '2031-01-31')) if _is_federal_business_day(d)]
+    known = {d: following + timedelta(days=1) for d, following in zip(offices, offices[1:]) if d not in closed}      # published the next business day
+    stamp, since = np.array(list(known), dtype='datetime64[D]'), np.array(list(known.values()), dtype='datetime64[D]')
+    for entry in listed.LIST:
+        ends = [p.end_time.date() for p in pd.period_range('2010-01-01', '2030-12-31', freq=listed.PERIODS[entry.period][0])]
+        newest = {end: stamp[(since <= np.datetime64(end + timedelta(days=1))) & (stamp <= np.datetime64(end))][-1].astype(date) for end in ends}
+        for end, following in zip(ends, ends[1:]):                                   # it counts until noon after the next period
+            assert (following + timedelta(days=1) - newest[end]).days <= entry.staleness_limit_days, (entry.id, end)
+        worst = max(ends, key=lambda end: end - newest[end])
+        days = pd.DatetimeIndex(stamp[since <= np.datetime64(worst + timedelta(days=1))]).tz_localize('UTC')
+        seen = listed.observe(entry, {name: pd.Series(1.0, days) for name in entry.series}, utc(worst))
+        assert seen.data_day == str(newest[worst]) and (worst - newest[worst]).days >= 4, (entry.id, worst)
 
 
 # --- from the store ---------------------------------------------------------------------------------------------------
 
 def test_only_what_was_known_when_the_period_closed(world):  # noqa: F811
     fred(extra=[('T10Y2Y', '2026-10-30', '2026-11-03', 99.0)])                       # corrected after the month had closed
-    assert listed.refresh(NOW, NOW) == (True, datetime(2026, 11, 26, 0, 35, tzinfo=timezone.utc))
+    assert listed.refresh(NOW, NOW) == (True, datetime(2026, 11, 26, 6, 35, tzinfo=timezone.utc))
     assert (at('2026-11-25')[CURVE]['value'], at('2026-11-25')[CURVE]['data_day']) == (pytest.approx(1.7), '2026-10-30')
     first = (store.folder() / 'sources.json').read_bytes()
     assert b':99.0' not in first
     listed.refresh(NOW + timedelta(hours=12), NOW + timedelta(hours=1))
     assert (store.folder() / 'sources.json').read_bytes() == first                   # it does not change afterwards
+
+
+def test_what_is_stored_stays_also_when_an_older_value_turns_up(world):  # noqa: F811
+    fred(('T10Y2Y',), last='2026-10-28')
+    listed.refresh(NOW, NOW)
+    first = at('2026-11-25')[CURVE]
+    fred(('T10Y2Y',), first='2026-10-29', last='2026-10-29')                         # known on 31 October, stored late
+    listed.refresh(NOW + timedelta(hours=1), NOW + timedelta(hours=1))
+    assert at('2026-11-25')[CURVE] == first and first['data_day'] == '2026-10-28'
+    assert at('2026-11-25')[BAA]['status'] == 'unavailable'
+    fred(('BAA10Y',))                                                                # a period without a value is read again
+    listed.refresh(NOW + timedelta(hours=2), NOW + timedelta(hours=2))
+    assert at('2026-11-25')[BAA]['status'] == 'ok'
 
 
 def test_a_period_counts_from_noon_on_the_day_after_it_closed(world):  # noqa: F811
@@ -122,10 +134,10 @@ def test_a_period_counts_from_noon_on_the_day_after_it_closed(world):  # noqa: F
 
 def test_it_waits_until_fred_has_been_asked_after_the_period_closed(world):  # noqa: F811
     fred()
-    sunday, monday = datetime(2026, 11, 22, 18, tzinfo=timezone.utc), datetime(2026, 11, 23, 0, 35, tzinfo=timezone.utc)
-    assert listed.refresh(monday, None) == (False, monday + timedelta(hours=1))
+    early, monday = datetime(2026, 11, 23, 5, 59, tzinfo=timezone.utc), datetime(2026, 11, 23, 6, 35, tzinfo=timezone.utc)
+    assert listed.refresh(monday, None) == (False, monday + timedelta(minutes=20))
     assert not (store.folder() / 'sources.json').exists()
-    assert listed.refresh(monday, sunday)[0] is False
+    assert listed.refresh(monday, early)[0] is False                                 # still Sunday in St. Louis
     assert at('2026-11-23T11:00')[VIX]['status'] == 'ok'                             # the week before still counts
     late = at('2026-11-23T13:00')[VIX]
     assert (late['status'], late['data_day']) == ('stale', '2026-11-13')
@@ -154,12 +166,16 @@ def test_the_job_says_what_it_waits_for_and_leaves_the_file_alone(world):  # noq
     fred()
     assert (job(None).status, job(None).reason) == ('warning', 'waits_for_fred')
     done = job('2026-11-25T12:00:00Z')
-    assert (done.status, done.expiry_utc) == ('current', datetime(2026, 11, 26, 0, 35, tzinfo=timezone.utc))
+    assert (done.status, done.expiry_utc) == ('current', datetime(2026, 11, 26, 6, 35, tzinfo=timezone.utc))
     assert REGISTRY.get('direction_sources').enabled is False
 
 
 @pytest.mark.parametrize('content', [None, '{"half', '[]', '{"macro.1w.vix_vix3m": [{"last_day": "2026-11-22", "value": "high", "data_day": null}]}',
-                                     '{"macro.1w.vix_vix3m": [{"last_day": "2026-11-22", "value": NaN, "data_day": null}]}'])
+                                     '{"macro.1w.vix_vix3m": [{"last_day": "2026-11-22", "value": NaN, "data_day": null}]}',
+                                     '{"macro.1w.vix_vix3m": [{"last_day": "2026-11-22", "value": 0.8, "data_day": null}]}',
+                                     '{"macro.1w.vix_vix3m": [{"last_day": "2026-11-22", "value": 0.8, "data_day": "2026-99-99"}]}',
+                                     '{"macro.1w.vix_vix3m": [{"last_day": "2026-11-22", "value": 0.8, "data_day": "2026-11-29"}]}',
+                                     '{"macro.1w.vix_vix3m": [{"last_day": "2026-11-22", "value": 0.8, "data_day": "2026-11-16"}]}'])
 def test_a_missing_or_broken_file_never_breaks_the_page(world, content):  # noqa: F811
     client, _ = world
     without = direction_sources.build_catalogue(NOW)[:27]
@@ -169,6 +185,25 @@ def test_a_missing_or_broken_file_never_breaks_the_page(world, content):  # noqa
     answer = client.get('/api/direction')
     assert answer.status_code == 200 and answer.json()['catalogue'][:27] == without
     assert {s['status'] for s in answer.json()['catalogue'][27:]} == {'unavailable'}
+
+
+def test_an_old_file_is_late_and_the_page_stays_up(world):  # noqa: F811
+    store.show_sources({VIX: [{'last_day': '2026-10-18', 'value': 0.85, 'data_day': '2026-10-15'}]})
+    answer = world[0].get('/api/direction')
+    old = next(s for s in answer.json()['catalogue'] if s['id'] == VIX)
+    assert (answer.status_code, old['status'], old['value']) == (200, 'stale', 0.85)
+
+
+def test_the_calculation_waits_a_while_for_a_listed_source_it_uses(world):  # noqa: F811
+    client, _ = world
+    rules = config()
+    rules['inputs'][2] = {**rules['inputs'][2], 'source_id': VIX}
+    assert client.post('/api/direction/config', json={'expected_revision': 'empty', 'config': rules}).status_code == 200
+    store.show_sources({VIX: [{'last_day': '2026-11-15', 'value': 0.85, 'data_day': '2026-11-13'}]})
+    monday = datetime(2026, 11, 23, 12, 40, tzinfo=timezone.utc)
+    assert direction_computed.run(monday).status == 'waiting' and store.rows(monday) == []
+    assert direction_computed.run(monday + timedelta(minutes=40)).status == 'current'
+    assert store.rows(monday)[0]['lanes']['mtf']['word'] == 'late'
 
 
 def test_a_confirmed_listed_source_does_not_hang_on_the_switch_of_the_calculations(world, monkeypatch):  # noqa: F811

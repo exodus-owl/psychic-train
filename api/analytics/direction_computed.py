@@ -79,7 +79,10 @@ def run(now: datetime) -> Evaluation:
     newest_day = next(s for s in catalogue if s['id'] == 'btc.1d.close')
     sources = [] if not settings or not settings['inputs'] else fast_sources(direction_fast_bars.read(now, about - HISTORY.to_pytimedelta()), about)
     used = {i['source_id'] for i in (settings or {'inputs': ()})['inputs'] if i['contribute']}
-    if now < about + DELAY + PATIENCE and (newest_day['status'] != 'ok' or any(s['id'] in used and s['status'] != 'ok' for s in sources)):
+    listed = {i['source_id'] for i in config['inputs'] if i['contribute']} & direction_sources.LISTED
+    behind = (newest_day['status'] != 'ok' or any(s['id'] in used and s['status'] != 'ok' for s in sources)
+              or any(s['id'] in listed and s['status'] == 'stale' for s in catalogue))
+    if now < about + DELAY + PATIENCE and behind:
         return Evaluation('waiting', about, now + RETRY, 'the last bars are not there yet')
     accepted = accept(config, catalogue, about)
     fast = None if settings is None else fast_lane(settings, sources, about)
