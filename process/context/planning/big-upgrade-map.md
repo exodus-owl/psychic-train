@@ -1,13 +1,15 @@
 ---
 name: context:big-upgrade-map
 description: "Big upgrade on one page: build order, which spec file each step needs, which decision its first PR records, and how to read a spec without loading the whole set."
-keywords: big upgrade, step order, spec, handover, r1, lakehouse, catalog, backtest, validation, firewall, discovery, execution, nautilus, rollout, portfolio, laptop, direction model, cleanup, momentum
-date: 24-12-26
+keywords: big upgrade, step order, spec, handover, r1, lakehouse, catalog, backtest, validation, firewall, discovery, execution, trading system, war room, step F, rollout, portfolio, server, direction model, cleanup, momentum
+date: 30-12-26
 ---
 
 # Big Upgrade Map
 
-**Status: Step R phase R1 built (D-48 and D-50 recorded, `retirement-ledger.md` created); Step Q E-1 PR 1 merged; Step V phase V-0a (option marks) built; DuckDB pin on 2.0.1 LTS, the PR that comes before Step 1. The owner says "go" for each step; no new PLAN without the owner's approval.** This page is a pointer. When it and the handover differ, the handover wins: `quant-upgrade-handover_14-12-26.md`, sections 0 to 7 (sections 8 to 17 are history).
+**Status 30-12-26: Step R phase R1, Step 1, Step 2, the early part of Step Q and V-0 are built; V-1 is being built. What is merged stands in `current-state.md`. The owner says "go" for each step; no new PLAN without the owner's approval.** This page is a pointer. When it and the handover differ, the handover wins: `quant-upgrade-handover_14-12-26.md`, **section 20 first**, then sections 0 to 7 (sections 8 to 19 are history).
+
+**Changed on 30-12-26 (owner): the trading system (D-55) and Step F, the BTC war room (D-56).** Every spec they touch opens with a block "Changed on 30-12-26". Read it first, then the sections it names in `trading-system-amendments_28-12-26.md` and `step-F-finder-btc-war-room-spec.md`. Those two win over every older text, also over D-42 and D-52 as they were first written. Only the branch `claude/quant-step1-specs` counts; the other spec branches are history.
 
 ## Read a spec cheaply
 
@@ -29,13 +31,13 @@ Two files are never needed for a build: `momentum-factor-research-source_14-12-2
 | 1 | Step R, phase R1 | nothing | D-48 |
 | 2 | Step 1 + MF-1b | R2, R3, O-0, MF-2a, V-0 | D-39; D-44 (MF-2a); D-49 (Step O) |
 | 3 | Step 2 + MF-3 + S34 | O-1, then R4a; MF-2b | - |
-| early Q | Step Q, E-1 and E-2, at the latest before Step 3 | any earlier row | D-51 |
-| 4 | Step 5 + MF-4 | Step 3, then 4; O-2 | D-40 |
-| 5 | Step 6 + MF-5, MF-6 | O-3, V-1 | D-52 (V-1) |
-| 6 | Step 7 + MF-7a | Step 9, V-2 | D-41 before Step 7 EXECUTE; D-42 (Step 9) |
-| 7 | Step 8 + MF-7b | Step 10; V-3 to V-5 after a second go | - |
-| 8 | Laptop cutover (ops), may be earlier | - | D-43, D-45 |
-| 9 | Step 8A | R4b, R5, O-4 | D-46 |
+| early Q | Step Q, E-1 and E-2, at the latest before Step 3 | any earlier row; F-2 (drawings and notes) | D-51; D-56 (F-2) |
+| 4 | Step 5 + MF-4 | Step 3 (with spike S5 of Step F), then F-3 (war room), then 4; F-1 (missing series), F-4, F-5; O-2 | D-40 |
+| 5 | Step 6 + MF-5, MF-6 | O-3, V-1; F-6 (page of the finder) | D-52 (V-1) |
+| 6 | Step 7 + MF-7a | Step 9 with F-8, V-2 | D-41 before Step 7 EXECUTE; D-42 (Step 9); D-55 (the `/trade` page) |
+| 7 | Step 8 + MF-7b | Step 10 (own order gateway, no NautilusTrader), then 10B (spot) with F-10; V-3 to V-5 after a second go; F-7 after V-4 | - |
+| 8 | Move to the home server (ops), may be earlier | - | D-43, D-45 |
+| 9 | Step 8A | F-9 (notes to rules); R4b, R5, O-4 | D-46; D-57 if the owner approves it |
 | 10 | Step 11, then 12C | - | - |
 | 11 | Step Q, the rest | - | - |
 | 12 | Step C | - | - |
@@ -46,7 +48,7 @@ Steps 12A and 12B (D-47) wait until the owner trades again. V-0a (option prices)
 
 | Step | File in `process/research/specs/` |
 |---|---|
-| Decisions D-39 to D-52, exact text | `governance-d39-d42-draft.md` (D-43 in the ops spec, D-49 with Step O) |
+| Decisions D-39 to D-52, D-55 to D-57, exact text | `governance-d39-d42-draft.md` (D-43 in the ops spec, D-49 with Step O) |
 | R | `step-R-data-reliability-layer-spec.md`; R1 PLAN: branch `claude/project-thread-qzpjxr`, `process/features/data-reliability/active/step-r-r1-audit_22-12-26/` |
 | O | Branch `claude/project-thread-war057`: `step-O-site-operator-spec-r2.1.txt`, then `-r2.3-amendments.md`. Then `step-O-audit-amendments_22-12-26.md` from `claude/quant-step1-specs`, which is the newest. Later files win |
 | 1, 2, 3, 4 | `step-01-bitemporal-lakehouse`, `step-02-catalog-transforms`, `step-03-synced-chart-stack`, `step-04-quant-mode-workspaces` (each `-spec.md`) |
@@ -54,6 +56,7 @@ Steps 12A and 12B (D-47) wait until the owner trades again. V-0a (option prices)
 | 8, 8A | `step-08-ai-discovery-dossiers`, `step-08a-research-agent` |
 | 9, 10, 11, 12 | `step-09-execution-core-allocator`, `step-10-nautilus-hyperliquid-paper`, `step-11-live-rollout-tca-decay`, `step-12-portfolio-trade-tracking` |
 | V, Q, C | `step-V-direction-model`, `step-Q-ui-craft-and-verification`, `step-C-repository-cleanup` |
+| **F** and the trading system | `step-F-finder-btc-war-room-spec.md`, `trading-system-amendments_28-12-26.md` |
 | ops, MF | `ops-linux-laptop-server-spec.md`, `momentum-factor_SPEC_14-12-26.md` |
 
 ## How a step is built (D-53)
@@ -74,4 +77,5 @@ The owner's two approvals stay: one to write the plan, then ENTER EXECUTE MODE. 
 - Adds a row to retirement-ledger.md, next to decisions.md, for anything temporary. The first such PR creates the file (Step C, section (d)).
 - A step that adds a page names its question, main surface and budget file in its PLAN (D-51).
 - Re-reads the code it touches: the specs were checked against `f6bd9a94` and are not re-synced after each merge.
+- **Adds no second data set for a question that has one** (owner, 30-12-26). Look in `api/data/dataset_registry.py` and in section 5.4 of the Step F spec first; a second one needs a written reason.
 - Shows no strategy return on real prices, nor one per market state, before Step V's campaigns have run. Writes "calculated" and "confirmed" as two different things (D-52).
