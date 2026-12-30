@@ -19,7 +19,7 @@ date: 24-12-26
 - One workflow, `ci.yml`, with five jobs: `api` (pytest 1/2, 2/2), `web` (vitest, tsc, island build), `e2e-build` (production Next.js + islands + single seed), `e2e` (8 Playwright shards on `next start`, `retries: 0`), and `e2e-isolated` (`D18_E2E` + `B2_E2E`). Code scanning runs through GitHub's own default setup, without a file.
 - No data job runs on GitHub (D-36).
 - Next.js is 15.5.31 since #345. `web/next-env.d.ts` is no longer tracked; `web/next-types.d.ts` must stay, CI's type check needs it.
-- `decisions.md` holds D-0 to D-38, D-48, D-50, D-51 and D-53 (D-48 and D-50 added by R1; D-51 by Step Q E-1 PR 1). The other approved upgrade decisions are added by the first build PR that needs each (`planning/big-upgrade-map.md`). The next free number is D-54. Temporary items: `retirement-ledger.md`.
+- `decisions.md` holds D-0 to D-38, D-48, D-50, D-51 and D-53 (D-48 and D-50 added by R1; D-51 by Step Q E-1 PR 1). The other approved upgrade decisions are added by the first build PR that needs each (`planning/big-upgrade-map.md`). The next free number is D-58 (D-55 and D-56 approved 30-12-26, D-57 proposed). Temporary items: `retirement-ledger.md`.
 - Since 22-12-26: code scanning fixes (#349, #351, #353, #356), the Timeline answers 422 to an unknown narrative and CI fails when a page is missing from `route-inventory.ts` (#355), the narrative night run (#354, #357).
 
 ## What runs (reported, owner's PC)

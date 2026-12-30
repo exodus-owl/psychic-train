@@ -65,7 +65,7 @@ Abbreviations for sources: **RECOVERY** = `process/general-plans/completed/maste
 
 D-32 and D-33 were each given out twice. Next to D-2, "D-32" means the BTC markers (1) and "D-33" the Perp exception (2); in collector and proxy documents they mean the other one.
 
-**Approved, not in this file yet:** D-40 to D-42, D-44, D-46, D-47, D-49 and D-52 (owner, 14-12-26 to 23-12-26), for the big upgrade. D-48 and D-50 were added by Step R phase R1; D-51 by Step Q E-1; D-39 by Step 1 PR 1; D-43 and D-45 by the server's piece S1. Each is appended here, word for word, by the first PR of its step. Their text: `governance-d39-d42-draft.md`; which PR records which: `process/context/planning/big-upgrade-map.md`. Until then nothing in the code may rely on them. **The next free number is D-55.**
+**Approved, not in this file yet:** D-40 to D-42, D-44, D-46, D-47, D-49 and D-52 (owner, 14-12-26 to 23-12-26), and D-55 (trading system) and D-56 (BTC war room) (owner, 30-12-26), for the big upgrade. D-57 is only a proposal. D-48 and D-50 were added by Step R phase R1; D-51 by Step Q E-1; D-39 by Step 1 PR 1; D-43 and D-45 by the server's piece S1. Each is appended here, word for word, by the first PR of its step. Their text: `governance-d39-d42-draft.md`; which PR records which: `process/context/planning/big-upgrade-map.md`. Until then nothing in the code may rely on them. **The next free number is D-58.**
 
 ## Entries
 
