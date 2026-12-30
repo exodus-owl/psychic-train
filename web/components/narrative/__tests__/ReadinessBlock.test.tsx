@@ -101,6 +101,22 @@ describe("ReadinessBlock", () => {
     expect(screen.getByTestId("coverage-cell-BBB-perp_oi")).toHaveTextContent("\u2713");
   });
 
+  it("marks a source the page cannot use today as behind, not scoring", async () => {
+    const fetchReadiness = vi.fn().mockResolvedValue({
+      ...FIXTURE,
+      coverage_sources: [{ source: "defillama", weight: 8 }],
+      coverage: [
+        { symbol: "KCS", covered_weight: 0,
+          cells: [{ source: "defillama", state: "behind", days: 300, last_day: "2026-12-18" }] },
+      ],
+    });
+    render(<ReadinessBlock fetchReadiness={fetchReadiness} />);
+    const cell = await screen.findByTestId("coverage-cell-KCS-defillama");
+    expect(cell).toHaveTextContent("!");
+    expect(cell).toHaveAttribute("title", expect.stringContaining("newest day 2026-12-18"));
+    expect(screen.getByTestId("coverage-table-block")).toHaveTextContent("0 of 1 coins have every source");
+  });
+
   it("hides the coverage table when the API sends none", async () => {
     render(<ReadinessBlock fetchReadiness={vi.fn().mockResolvedValue(FIXTURE)} />);
     expect(await screen.findByTestId("readiness-block")).toBeInTheDocument();
