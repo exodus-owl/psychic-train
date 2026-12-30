@@ -133,7 +133,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 - One campaign per strategy, one for the three together. Fixed trials per strategy: with the compass; without it (two simple price averages in its place); without shorts; without layer 3 (the most traded coins in its place; not for `spot_season`, which has no shorts either).  Each component that is tried in layer 3 is a trial too, also when it is tried on new days. All count as attempts.
 - These trials explain which part helps. They choose nothing: the candidate is the full strategy, named before the first run.
 - **Money is never divided by recent results.** The owner sets the shares. A trial with shares by recent result is not made: in the literature and in every simulation it ends last.
-- The grades and the limits of `strategy-path-change-note-v2_28-12-26.md`, sections 5 and 6, stay. **They replace the hard gate of Step 6 (DSR 0.95 and PBO) for these campaigns;** DSR and PBO are still calculated and shown. An approved rule set needs the grade, not `confidence_gate = clears`.
+- The grades and the limits of `strategy-path-change-note-v2_28-12-26.md`, sections 5 and 6, stay. **They replace the hard gate of Step 6 (DSR 0.95 and PBO) for these campaigns;** DSR and PBO are still calculated and shown. An approved rule set needs the grade, not `confidence_gate = clears`. One exception, for a rule of the owner's own (section 12).
 
 ### Momentum spec
 
@@ -357,4 +357,4 @@ Tables in sections 8 to 10 describe how earlier drafts came about. Where they sp
 | A5 Brake and restart after a cost pause | **Taken,** and calculated: 3 instead of 19 of 100 cases |
 | A6 Address of the site | **Taken** |
 
-Still open for the owner: may a rule from his own drawing trade before it is proven (Step F, O-10)? With a yes, Step 6 and Step 11 get one sentence: such a rule needs no grade, carries the label "unproven, owner's choice", and all of them together get at most 10% of the money for strategies.
+**Decided by the owner on 30-12-26 (Step F, O-10):** a rule from his own drawing, note or picture may trade before it is proven. Such a rule needs no grade in Step 6, but it does need 42 days of pretend trading and at least 10 events after it was written down, together positive after 1.5 times the costs, with no unexplained difference between live and replay. Step 11 accepts its signed start only with the label `unproven, owner's choice`, keeps its result apart from every proven strategy, and gives all of them together at most 10% of the money for strategies.

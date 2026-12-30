@@ -61,7 +61,7 @@ Order as in the brief: (1) code on `main`, (2) context files and guards, (3) app
 | K11 | NautilusTrader for shadow and Interactive Brokers | Amendments, section 9 (D-55 point 9, proposed): own thin gateway; 1.231.0 gets no repairs, 2.0 is a test version | Own gateway. If D-55 is refused, Step 10 r2 applies again |
 | K12 | 24/7 Debian 13 laptop | Ops spec r3: HP ProDesk 600 G5 SFF, i5-9500, **8 GB**, bought 28-12-26 | That machine; 16 GB before Step 6 |
 | K13 | `/btc-war-room` is simply a D-2 monitoring page | North Star: "a standalone charts/indicators page" is a non-goal; D-40 lifts that for research routes only | Needs a decision: D-56 (7.3) |
-| K14 | Causal phase markers (Base, Leg 1..3, Distribution) on that page | D-2 (no state labels, no trend tags), D-52 point 4 (no name of a state on a monitoring page); the only leg-label exception is D-14, for one chart | The **owner's own** words may stand on the page. Computed phase names only on `/research/btc-cycles`. `[OWNER]` O-3 |
+| K14 | Causal phase markers (Base, Leg 1..3, Distribution) on that page | D-2 (no state labels, no trend tags), D-52 point 4 (no name of a state on a monitoring page); the only leg-label exception is D-14, for one chart | The **owner's own** words may stand on the page. Computed phase names only on `/research/btc-cycles` (owner, 30-12-26: O-3) |
 | K15 | An "active leg-exit overlay" on the page | D-2, D-33 (no exit levels) | The averages, channel and range lines as plain data; votes and exposure steps only under `/research` |
 | K16 | Hyperliquid archiver with a spool is urgent | Live since 21-12-26 (#338, #340): `api/data/hl_archive.py`, bars, funding, hourly contexts. Write-once files, no spool needed | Nothing to build. Its weak spot is the PC being off (5.2) |
 | K17 | BTC history to be fetched from Bitstamp for 2015 to 2026 | `coinmetrics_adapter.py` holds `PriceUSD` since 18-07-2010; Binance daily candles since 17-08-2017; hourly since 2020 | Only candles from 2015 to August 2017 are missing. The chart still takes Bitstamp for the whole period, so that it has one source (2.3) |
@@ -464,7 +464,7 @@ The owner draws on a chart whose ending he has seen. So does an AI: it knows how
 | Data before the cutoff | May only **reject** | May only reject |
 | Needed for real money | Grade 1 **only on days after the cutoff**, with its full number of trades and episodes; then 42 days of pretend trading | 42 days of pretend trading; at least 10 events after the cutoff; together positive after 1.5 times the costs; no unexplained difference between live and replay |
 | Label everywhere | `proven` | **`unproven, owner's choice`** |
-| Money | By its share | All such rules together at most 10 % of the money for strategies, own loss budget, inside every common limit `[OWNER]` O-10 |
+| Money | By its share | All such rules together at most 10 % of the money for strategies, own loss budget, inside every common limit (owner, 30-12-26) |
 | Statistics | Counts | Kept apart from everything FINDER reports |
 
 - Ten events prove nothing: a coin does as well as 8 out of 10 in one of 18 cases. That is why the second road has a small limit and an honest name.
@@ -629,13 +629,13 @@ S1 to S4 and the picture price are outside facts: a Gemini research prompt comes
 |---|---|---|---|
 | ~~O-1~~ | A yes or no per trade first? | - | **Answered 30-12-26: no.** After the owner's signature a strategy trades by itself |
 | ~~O-2~~ | Shorts? | - | **Answered 30-12-26: allowed** |
-| **O-3** | May the war room itself show computed phase names such as "leg 2"? | **No.** Your own words on the page, the computer's on the research page | D-56 gets an exception like D-14 |
-| **O-4** | Draw on our own chart, or keep drawing elsewhere and upload pictures? | **Draw on our chart**; uploading stays possible | F-3 without drawing tools; F-9 becomes necessary |
+| ~~O-3~~ | Computed phase names on the war room itself? | - | **Answered 30-12-26: no.** Only the owner's own words there; the computer's on `/research/btc-cycles` |
+| ~~O-4~~ | Draw on our own chart? | - | **Answered 30-12-26: yes.** Uploading pictures stays possible |
 | **O-5** | Cycle limits as in 2.2, with "since the last high" for now? | **Yes** | Your own dates |
 | **O-6** | Shares as a real part of the money? | **Not now**: cannot be proven, needs a second broker and a second set of safety rules. The page shows what they did | A separate step with its own decision |
 | **O-7** | No new longs before a large unlock (limits from the brief, not yet tested)? | **Yes**, and count what it blocks | Only shown |
 | **O-8** | Same limit of 5 USD a month, 0.50 of it for pictures? | **Yes** | Raise the cap, or no pictures |
-| **O-10** | May a rule of your own trade before it is proven, small and with that label (4.6)? | **Yes, all of them together at most 10 % of the money for strategies** | Then such a rule waits for its proof, often years. With a yes, D-55 point 8 and Steps 6 and 11 get one sentence that allows it |
+| ~~O-10~~ | May a rule of his own trade before it is proven, small and with that label (4.6)? | - | **Answered 30-12-26: yes,** all of them together at most 10 % of the money for strategies. D-55 point 8 and Steps 6 and 11 have the sentence |
 | **O-9** | Switch on the daily Binance data of all coins, after its size is measured? | **Yes**, when F-4 or campaign X is near | Rotation pane from 2023 only |
 
 ### 7.7 Weak spots that remain
