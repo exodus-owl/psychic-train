@@ -204,7 +204,22 @@ def fetch_alone(symbol: str, term: str, client, *, today: date, timeframe: str |
         return SourceSeries(SOURCE, sym, [], "insufficient-history", f"{len(points)} days")
     if stats is not None:
         stats.update(series_stats([v for _, v in points]))
-    verdict = interest_verdict([v for _, v in points])
+    values = [v for _, v in points]
+    verdict = interest_verdict(values)
     if verdict != "ok":
         return SourceSeries(SOURCE, sym, [], "unavailable", verdict)  # missing, never 0
     return SourceSeries(SOURCE, sym, points, "ok", "")
+
+
+def drop_faded_zeros(points: list[tuple[date, float]]) -> list[tuple[date, float]]:
+    """29-12-26: for a little-searched term Google answers 0 for days older than about two weeks, also for days it
+    answered 3 to 34 for while they were recent (SUI, AVAX, ONDO, TRX checked on the PC). Read as "nobody searched",
+    those zeros made the last two weeks a fake rise (APT +677%, 24 of 57 coins). A series that is only live in its
+    last RECENT_LIVE_DAYS days keeps those days and its older non-zero days; its older zeros are missing, never 0.
+    The page then needs enough real days in its comparison window before Trends counts for the coin. Applied on
+    read (registry), so the stored pull and its archive stay exactly what Google answered."""
+    values = [v for _, v in points]
+    if _live(values) or len(values) <= RECENT_LIVE_DAYS or not _live(values[-RECENT_LIVE_DAYS:]):
+        return points
+    cut = len(points) - RECENT_LIVE_DAYS
+    return [(d, v) for i, (d, v) in enumerate(points) if i >= cut or v != 0]

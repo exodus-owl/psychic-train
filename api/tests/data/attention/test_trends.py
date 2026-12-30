@@ -301,3 +301,26 @@ def test_fetch_alone_rejects_bool_values():
     frame.loc[frame.index[50], "Aave"] = True
     s, _ = _fetch(frame)
     assert (s.state, s.reason, s.points) == ("unavailable", "bad-value", [])
+
+
+def test_zeros_google_faded_out_are_missing_and_give_no_fake_rise(isolated_cache):
+    """29-12-26: APT, 0 on every day before its last two weeks (Google fades old days of a little-searched term to 0)
+    then 97, 82, 71, ...: read as 0 it was a +677% rise; now those zeros are missing on read and the page has no
+    change. The stored pull stays what Google answered."""
+    from api.analytics.attention import discovery
+    from api.data.attention import store
+    last = [97, 82, 71, 0, 68, 75, 65, 69, 100, 76, 70, 64, 72, 66]
+    older = [0] * 86
+    older[60], older[70], older[80] = 12, 9, 4
+    s, _ = _fetch(_alone(values=older + last))
+    assert s.state == "ok" and len(s.points) == 100
+    store.write_series(s, today=fx.TODAY, mode="replace-series")
+    assert len(store.read_points("trends", "AAVE")) == 100
+    r = registry.read_series("trends", "AAVE", today=fx.TODAY, min_days=30)
+    assert len(r.points) == 14 + 3 and [v for _, v in r.points[-14:]] == [float(v) for v in last]
+    assert r.state == "insufficient-history"
+    end = fx.TODAY - timedelta(days=1)
+    assert discovery._source_change(r.points, end, 7, 30, 3) is None   # too few real base days: no change
+    # a series live over its whole window keeps its zeros (they are real quiet days)
+    pts = [(end - timedelta(days=99 - i), v) for i, v in enumerate([0, 0] + [20] * 98)]
+    assert trends.drop_faded_zeros(pts) == pts
