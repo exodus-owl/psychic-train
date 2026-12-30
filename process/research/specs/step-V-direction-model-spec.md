@@ -761,7 +761,7 @@ Step 5 cannot express a volatility target, a trailing stop or an add (F12). MF-4
 
 | Piece | Content |
 |---|---|
-| `api/analytics/trend_rules.py` | Pure functions: channel, ATR, the state machine of one position, volatility, brakes. Numbers in, numbers out. **Outside** `backtest/`, so that the order program may import the same code later. Written out as `code/trend_convex.py` and `code/brakes.py` in the package |
+| `api/analytics/trend_rules.py` | **Changed 30-12-26 (Step 5 plan, P10): this lives in `api/analytics/strategies/rules.py`, built in Step 5; V-4 imports it.** Pure functions: channel, ATR, the state machine of one position, volatility, brakes. Numbers in, numbers out. **Outside** `backtest/`, so that the order program may import the same code later. Written out as `code/trend_convex.py` and `code/brakes.py` in the package |
 | `api/analytics/backtest/trend/{spec,panel,book,report}.py`, `constants.json` | Panel of coins, daily book, costs, result. The hash of `constants.json` is part of `run_digest` |
 | `kind = "trend_book"` | One job is one trial. Closed fields, and only the trials below are accepted; every other combination is refused (`unregistered-combination`) |
 
