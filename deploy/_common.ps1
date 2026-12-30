@@ -428,6 +428,49 @@ function Start-MySiteTaskSafe {
     }
 }
 
+function Get-PairCollectorProcess {
+    # The running Pair Trading collector: uv and its two python processes. One collector per PC.
+    # A process that cannot be listed is an error, never "nothing runs".
+    param([string]$Module = 'api.data.pair_trading.collector')
+    $pattern = '-m\s+' + [regex]::Escape($Module) + '(\s|$)'
+    @(Get-CimInstance Win32_Process -Filter "Name='uv.exe' OR Name LIKE 'python%'" -ErrorAction Stop |
+        Where-Object { $_.CommandLine -match $pattern })
+}
+
+function Restart-PairCollector {
+    # Stop-ScheduledTask only ends the wrapper; the collector itself runs on and keeps its lock, so
+    # a second one gives up after some seconds (30-12-26). Hence: stop the task, stop the processes,
+    # wait until they are gone, start, and only then look whether the new one stays. Returns $true or $false.
+    param(
+        [Parameter(Mandatory)][string]$TaskName,
+        [string]$Module = 'api.data.pair_trading.collector',
+        [int]$SettleSeconds = 30
+    )
+    try {
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        $deadline = (Get-Date).AddSeconds(15)
+        while ($true) {
+            $old = @(Get-PairCollectorProcess -Module $Module)
+            if ($old.Count -eq 0) { break }
+            if ((Get-Date) -ge $deadline) {
+                Write-MySiteLog "${TaskName}: PID $($old.ProcessId -join ', ') did not stop; not starting a second one."
+                return $false
+            }
+            foreach ($p in $old) { Stop-Process -Id $p.ProcessId -ErrorAction SilentlyContinue }
+            Start-Sleep -Milliseconds 500
+        }
+        if (-not (Start-MySiteTaskSafe -TaskName $TaskName)) { return $false }
+        Start-Sleep -Seconds $SettleSeconds
+        $new = @(Get-PairCollectorProcess -Module $Module)
+        $state = (Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop).State
+        Write-MySiteLog "${TaskName}: task $state, $($new.Count) collector process(es) after $SettleSeconds s."
+        return ($new.Count -gt 0 -and $state -eq 'Running')
+    } catch {
+        Write-MySiteLog "${TaskName}: restart failed: $($_.Exception.Message)"
+        return $false
+    }
+}
+
 function Publish-WebBuild {
     # Run by sync-main INSIDE the build lock, after a successful staged build: stop mysite-web,
     # promote the staged build, start mysite-web, check it serves. On a failed check: stop, roll
