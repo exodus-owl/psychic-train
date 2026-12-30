@@ -22,7 +22,7 @@ RETRY_AFTER_CAP_SECONDS = 30.0
 MIN_INTERVAL_SECONDS = 0.5  # at least 0.5s between Wikimedia calls (AC-A9)
 WIKIMEDIA_HOURLY_CAP_DEFAULT = 300
 # Wikimedia requires an identifying User-Agent with a contact URL.
-USER_AGENT = ("psychic-train-attention/1.0 (https://github.com/jamirov-code/psychic-train; "
+USER_AGENT = ("psychic-train-attention/1.0 (https://github.com/exodus-owl/psychic-train; "
               "research dashboard) python-httpx")
 GATE = WikimediaGate(MIN_INTERVAL_SECONDS, WIKIMEDIA_HOURLY_CAP_DEFAULT, retries=MAX_RETRIES)
 PACER = GATE

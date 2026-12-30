@@ -26,7 +26,7 @@ BACKOFF_BASE_SECONDS = 5.0  # 5, 10, 20 s (+ jitter) when no Retry-After is sent
 TIMEOUT_SECONDS = 10.0
 MIN_INTERVAL_SECONDS = 6.0  # public tier allows about 5-15 calls/min
 RETRY_AFTER_CAP_SECONDS = 90.0
-USER_AGENT = ("psychic-train-attention/1.0 (https://github.com/jamirov-code/psychic-train; "
+USER_AGENT = ("psychic-train-attention/1.0 (https://github.com/exodus-owl/psychic-train; "
               "research dashboard) python-httpx")
 PACER = Pacer(MIN_INTERVAL_SECONDS)
 # Why the last fetch_* call returned None (redacted, short); read by the refresh script.
