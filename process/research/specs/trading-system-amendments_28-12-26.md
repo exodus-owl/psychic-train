@@ -3,7 +3,7 @@ name: spec:trading-system-amendments
 description: "Changes to the specs of Steps V, 5, 6, 9, 10, 11, 12 and MF for the trading system the owner confirmed on 28-12-26: several strategies with one compass, long and short, a selection of coins, spot and perpetuals, automatic after the owner's signature per strategy. Read after those specs; where they differ, this file wins."
 keywords: trading system, strategies, compass, direction model, signed start, spot, shorts, owner sizes, D-55, amendments
 date: 28-12-26
-status: DRAFT r10 (30-12-26): the owner decided that trades need no yes or no per trade, and confirmed shorts. The yes per trade with its passkey and proposals is taken out; section 11 says what takes its place. r8 was approved by agy, r9 was never judged. Waits for agy's judgement and for D-55. No plan, no code.
+status: DRAFT r11 (30-12-26): r10 (no yes per trade, shorts confirmed; owner, 30-12-26) after agy's judgement; section 12 says what changed. r8 was approved by agy. Waits for agy's second look and for D-55. No plan, no code.
 ---
 
 # Trading system: amendments to the specs (28-12-26)
@@ -12,7 +12,7 @@ Rules for signals and their numbers are not in this file. They are locked in the
 
 ## 1. The confirmed picture (owner, 28-12-26)
 
-1. One site does everything: it watches the market, shows opportunities and starts all trades, spot and perpetuals.
+1. One system does everything: the site watches the market and shows what happens; the separate order program (`mysite-exec`) runs the strategies that the owner signed, spot and perpetuals.
 2. The direction model is the compass. It never trades by itself; strategies use it.
 3. Several strategies stand beside each other, all with the same compass. They trade long and short, in any coin that qualifies.
 4. In a bull market the owner holds spot; when the season turns down a part is sold and the rest stays. Perpetuals are for the legs on top.
@@ -68,7 +68,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 - A label or text made by an AI is no component. Counts are, and only from the stores of coins and narratives that the owner approved.
 - Different rules for long and for short are separate tries.
 - The trade card shows the reasons: place on the list and the number per component, with its age. Components without a voice are shown too, marked as "watched".
-- The selection is made on the site side, stored first, then sent as a dated list with the decision data. **The order program works out the same list itself** from the exchange's own prices, which it can do because the first version orders by price strength alone. A difference means no new trade and an alarm. It checks itself that the coin is tradable, liquid and fresh, and never imports Narrative code. A component from another source gets a voice only with a way for the order program to check it, or with a signed list.
+- The selection is made on the site side, stored first, then sent as a dated list with the decision data. **The order program works out the same list itself,** which it can do because the first version orders by price strength alone. How: it keeps its own small store of closed candles of Hyperliquid (`/var/lib/my_site_exec/state/hl_candles/`), adds only what is new, at most 200 of the exchange's 1,200 request points a minute, and runs the same pure function from `api/analytics/strategies/` with a fixed order for ties. The strategies take their price signals from that store too, so a hacked site cannot forge a price. No new trade and an alarm when a coin that is about to be traded fails the program's own step A, or when the coins **chosen for trading** differ from its own choice; a swap further down the list, or a difference below one millionth, does not count. It never imports Narrative code. A component from another source gets a voice only with its own check in the order program, or with a signed list.
 - **Yardstick:** the same strategy on the most traded coins, without layer 3. That shows what the selection adds.
 
 ### 3.2 The first three strategies (direction confirmed by the owner, 28-12-26)
@@ -148,9 +148,11 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 | Net and gross bounds from the Cycle lane | The owner's largest total long, short and gross, in the signed rule set. The Cycle table is not used in this mode |
 | Half the gap per day (`trade_rate`) | Not for the strategies: an entry or exit goes in one order, or in chunks when it is large |
 | Opposite wishes in one coin are netted | **One side per coin.** Hyperliquid keeps one position per coin, and with opposite books a stop would close the wrong part. The strategy that is in the coin first keeps the side. When both want in at the same decision, the fixed order in the signed rule set decides, chosen before the test. An opposite wish is recorded as `blocked-opposite` and shown. Two strategies on the same side add up, each with its own book. Each has its own stop order; the exchange allows several stops of a fixed size on one position (section 9, tested on the practice network before use). If that test fails: one strategy per coin. A replay of all strategies together follows the same rule |
-| No limit for coins that fall together | **Common shock.** Before every opening or enlarging trade the program works out what the whole perpetual book **and** the spot would lose in three shocks: (a) crash: BTC -20%, ETH -25%, every other coin -50%, and half of the shorts taken away by the exchange; (b) rise: BTC +15%, ETH +20%, others +40%; (c) one single coin against us by 100%. Stops do not count. Above the owner's limit the trade becomes smaller or is not made. The limit is one number that the owner signs; advice 15% of the account. Correlation, groups of coins and volatility are shown, and limit nothing |
+| No limit for coins that fall together | **Common shock, for the perpetual pocket.** Before every opening or enlarging **perpetual** trade the program works out what the whole perpetual book would lose in three shocks: (a) crash: BTC -20%, ETH -25%, every other coin -50%, and half of the shorts taken away by the exchange; (b) rise: BTC +15%, ETH +20%, others +40%; (c) any single coin other than BTC and ETH against us by 100%, at most the margin of that position. Stops do not count. Above the owner's limit the trade becomes smaller or is not made. The limit is one number that the owner signs; advice **15% of the perpetual pocket**. In practice that allows about 75% long BTC, or 30% in other coins together, and 15% in one other coin. **Spot is not in this limit:** it has no borrowing, is held for months, and its size is the owner's own choice; with it in the limit, a normal bull market position would block every trade. The page always shows both together. Correlation, groups of coins and volatility are shown, and limit nothing |
 | One brake for all, when one strategy looks dead | **A loss budget per strategy**, from its own top, in the money it was given: message at 20%, pause at 30% (`paused`). A paused strategy opens nothing; its positions end under their own rules; the others go on. The alarm of Step 11 (d) does the same for its own strategy only. Spot has no budget: its season rule decides |
-| Room comes from the compass alone | **One brake on the fall.** At half of the fall that closes everything, every strategy gets half its room, until half of that fall is made up. Never more than the owner's size, also not after a loss |
+| Room comes from the compass alone | **One brake on the fall.** `dd` is the fall of the perpetual pocket from its top, `D` the fall that closes everything. At `dd >= D/2` every strategy gets half its room; at `dd <= D/4` the full room comes back. With D = 22%: on at 11%, off at 5.5%. Never more than the owner's size, also not after a loss |
+| Technical brake for spot only | **Also for perpetuals, because no person looks first:** per strategy a largest number of opening orders per day, a largest turnover per week, and a waiting time per coin after a stop. Signed with the rule set; the PLAN takes the highest values of the replay with some room. Past that the strategy pauses and reports. So a forged compass can cost a bounded amount of fees, and nothing more |
+| One margin mode per coin, open question 8 | **Own (isolated) margin for every perpetual, BTC and ETH too,** total at most 1.0. One coin can then never cost more than its own margin, and one mode means fewer mistakes in the program. The price: in a crash the exchange may close a winning short early. A position in shared margin refuses to arm |
 | A new size counts at once | **A larger size or limit starts 24 hours after the signature; a smaller one at once.** While the account is more than 10% below its top, the page says so beside the field |
 | An approved rule set trades by itself | **Unchanged.** It now holds several strategies, each with its own signed start, pause and stop |
 
@@ -162,7 +164,14 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 4. Partly filled: the stop always has the size that was really filled; the rest is cancelled, not chased. The stop is an order of its own, never attached to the entry, because an attached stop disappears with the cancelled rest.
 5. Stale data, a difference in the list of coins, a balance that cannot be explained, or a failed daily check: nothing new. Smaller, closing and stops always go on.
 
-- **What the site can and cannot do.** It can show, and it can stop: the unsigned stop button stays the only unsigned action (Step 11 a5). It cannot start a trade, change a size, change a limit or switch the program on (D-42). A hacked site can therefore stop the trading, and nothing more. This is simpler and safer than a yes that travels through the site.
+- **What the site can and cannot do.** It can show, and it can stop. It cannot start a trade, change a size, change a limit or switch the program on (D-42). A hacked site can therefore stop the trading or close positions at a bad moment, and nothing more. The unsigned stop request of Step 11 a5 gets an optional `strategy_id`, and there are three buttons:
+
+| Button | Does | Going on again |
+|---|---|---|
+| Pause strategy | Nothing new; open positions keep their stop at the exchange and end under their own rules | Signature |
+| Close and stop strategy (asks twice) | The same, and its own part of every perpetual position is closed at once, never the part of another strategy, never spot | Signature |
+| Stop everything | Step 9, Tier 2: locked, all perpetuals closed; spot stays | Signature |
+
 - **What the owner signs,** with his own key and not in the browser: the start of a strategy, its size and budget, the common limits, going on after a pause, and arming. A larger size counts after 24 hours.
 - **What he sees at once:** a Telegram message for every opened and closed trade, with coin, side, size, stop and result, and for every pause, refusal and alarm.
 - **No AI opinion on a trade,** not as a warning and not as a veto. There is no proof that it helps. A veto that is wrongly given in more than one of ten trades costs more than it saves, and proving that it works would take 2.5 to 40 years. Facts such as a removal, an unlock or a halt are read by code from the exchange and the timetable.
@@ -170,7 +179,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 
 **Stops.** Per strategy and position one `reduce_only` stop order at the exchange, placed directly after the first fill; a fill that has no stop after 10 seconds, or a lost connection in that time, is a Tier 2 event: `LOCKED` and the flatten loop, not one single closing order. The 15% emergency stop stays behind it.
 
-**The daily check.** Once a day a program without any key replays the decisions of the day before from the stored data. A difference stops new trades until the owner has seen it. The last hash of the ledger goes out with the daily Telegram message, so that nobody can write a new history on the machine unseen.
+**The daily check.** Once a day `mysite-exec-tca` (no key, no network; writes only in `exec_reports/`) replays the decisions of the day before from the stored data. A difference is written to `exec_reports/replay_mismatch.json`. The order program looks for that file before every opening or enlarging trade and makes none while it is there, until the owner signs `ack_replay_mismatch`. A check that did not run for 36 hours counts as a difference. The last hash of the ledger goes out with the daily Telegram message, so that nobody can write a new history on the machine unseen.
 
 **No short** in a coin that is being removed, or whose shorts pay more than 25% a year (average of 48 hours). A short that is open then gets a warning; its stop stays.
 
@@ -204,7 +213,7 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 - **This amends D-42, point 3, and the guard of the `EXEC` unit:** the key comes through `LoadCredential=` instead of `EnvironmentFile=`. One key, of Hyperliquid, without the right to withdraw; the list of addresses the program may reach does not change. It still opens no port.
 - `strategy_digest` becomes one digest per strategy, for the same reason.
 - **(d) changes:** the alarm for a strategy that lost its edge pauses that strategy (Step 9), and no longer halves the whole book. It is slow by nature: with a good strategy that dies it takes 1 to 3 years, however many trades there are. **What shows quickly is cost:** fee, slippage and funding per trade against the tested ones. More than twice the tested costs over 20 trades: message and pause.
-- **Starting again after a pause:** at least 30 days and 10 signals in pretend trading, costs within the tested ones, and a signature. Then half the size, until a new top.
+- **Starting again after a pause:** at least 30 days and 10 signals in pretend trading, costs within the tested ones, and a signature. Was the pause caused by costs, then pretend trading alone proves nothing, because it calculates with the model: the measured spread and depth at those moments must be back inside the tested cost cell, or the owner merges new cost figures and the strategy passes grade 1 again with them. Then half the size, until a new top.
 - The fixed amounts per phase (b3) become `owner_limits`: signed by the owner, not changed by code. **Borrowing stays at most 1.0.** Higher needs a decision of its own by the owner, after the first period with real money. The loss limits stay in force at every size.
 - The allowlist `{BTC, ETH}` of the feed becomes the dated list of layer 3 plus every coin with an open position.
 - Order of real money: the 42 days of pretend trading, then the signed small share, then the full share. The program refuses a signed start without a passing report of the 42 days for exactly that version, or while a technical fault of the last 30 days is open.
@@ -238,7 +247,7 @@ Steps 1, 2, 3, 4, O, R, Q, C, the server, and V-0. AI never makes, starts or sto
 - One page for trades and settings (working name `/trade`; name with the owner). It answers: "What is the system doing, and why?"
 - It may show side, size, stop, largest loss in dollars, funding and result. No other page may (D-33 stays there). It shows no probability, no confidence and no promise.
 - Every trade gives its reason in facts: what the coin did, what the compass says, where it stands on the list, how old the data is.
-- **One line above it:** "If everything crashes today: -$X (limit $Y)", from the common shock. Beside it, small: the coins together count as N separate bets.
+- **One line above it:** "If everything crashes today: -$X, of which perpetuals -$P (limit $Y) and spot -$S", from the common shock. Beside it, small: the coins together count as N separate bets.
 - Also: what was not traded and why (limit, blocked side, stale data), and one stop button per strategy beside the one for everything.
 - Settings are prepared on the page and signed outside it.
 
@@ -249,7 +258,6 @@ Steps 1, 2, 3, 4, O, R, Q, C, the server, and V-0. AI never makes, starts or sto
 | 1 | What happens to a stop when several together are larger than the position, and when the position shrinks or turns? Not in the documents | Test on the practice network |
 | 2 | How much trade UBTC and UETH have at the size of the owner. **The fee is known (documents of Hyperliquid, read 29-12-26): spot 0.070%, perpetuals 0.045% for an order that takes** | Claude measures it before 10B |
 | 3 | How large may the spot part become before a part goes to the owner's own wallet? | The owner, before real money |
-| 8 | **Margin per position or shared?** The research advises shared margin: on 10 October 2025 the exchange took 37 percentage points more from shorts with their own margin. This draft keeps own margin for every coin except BTC and ETH: with shared margin one coin that rises 400% (JELLY, March 2025) can take the whole account, while a short that the exchange closes early was a winning one. For BTC and ETH shared margin | agy judges; test on the practice network |
 | 9 | The limit of the common shock (advice 15%) and the budgets per strategy (advice 20% and 30%) | The owner, on the page, before the trial |
 | 7 | Narrative data and the terms of its sources: may they feed a private trading decision? | Gemini, before a Narrative component gets a voice |
 
@@ -297,7 +305,7 @@ Checked by Claude at the source on 28 December: versions and Python demands (PyP
 | Subaccounts | From 100,000 dollars of trade | Not available. "One side per coin" stays |
 | Stops | Fixed size, triggered by the mark price, visible to everyone. They do **not** shrink with the position. An attached stop disappears when the rest of an entry is cancelled. A stop needs a worst price; too close means it may not fill | Own order per strategy. New stop first, confirmed, then the old one away; an order is never changed in place. Worst price 5 to 8% past the trigger, locked after the tests |
 | Removed coins | 16 hours to 4 days notice, no promise. **All stops are cancelled**, and the position is settled at the average price of the last hour | Watched daily: marked as removed or maximum leverage lowered means no new trades and a warning to close. Step 5 replays the settlement |
-| A stolen trade key | It cannot withdraw, **but it can lose everything:** on 6 December 4.92 million dollars went in 3.5 minutes, by buying the thief's worthless coin. The sentence "agents cannot withdraw" in D-42 gives too much comfort | On Hyperliquid stands only the money for trading, never the savings. The key lives 90 days at most and is given to the program by systemd (`LoadCredential`), not in the environment. The program may reach only Hyperliquid and Telegram. An alarm for every trade in a coin outside the list, or without an order id of ours. **It runs outside the order program,** in the site's watcher, which reads the account by its public address and needs no key: a thief who has the key may also have stopped the order program. Main key offline |
+| A stolen trade key | It cannot withdraw, **but it can lose everything:** on 6 December 4.92 million dollars went in 3.5 minutes, by buying the thief's worthless coin. The sentence "agents cannot withdraw" in D-42 gives too much comfort | On Hyperliquid stands only the money for trading, never the savings. The key lives 90 days at most and is given to the program by systemd (`LoadCredential`), not in the environment. The program may reach only Hyperliquid, Telegram and the site's own address inside Tailscale (`EXEC_FEED_BASE_URL`). An alarm for every trade in a coin outside the list, or without an order id of ours. **It runs outside the order program,** in the site's watcher, which reads the account by its public address and needs no key: a thief who has the key may also have stopped the order program. Main key offline |
 | Spot | On Hyperliquid BTC and ETH are UBTC and UETH, tokens of the company Unit: no public audit, the owner of the contract can block an address, one outage in April 2025 | **Spot on Hyperliquid: the choice of the owner (29-12-26), everything in one place.** The research advised a European exchange; the owner knows the difference. What the program does about it: spot never as margin; only the fixed token ids of UBTC, UETH and the USDC they are paid with; the watcher compares the price of UBTC and UETH with real BTC and ETH every 15 minutes, and the order program does it again before each spot order. More than 1% apart in four readings in a row: alarm. More than 1% apart at the moment of an order: no buy. Whether a token can still be swapped back cannot be read anywhere (Unit has no public status): how to notice that is a question for 10B |
 
 **Mistakes of others that become tests** (Step 10 drills, beside the ones above): a refused stop that was not noticed; a size that rounds to zero, which Hyperliquid reads as "close everything"; an error of the network read as "order not placed", after which 468 orders were sent twice; only passive orders allowed in the first minutes after an update of the exchange; a dropped answer after the order was accepted. The 14 tests at the end of the report are the start of that list.
@@ -317,12 +325,12 @@ Sources: a guide of the owner (8 pages, its advertising left out), and two repor
 | Coins fall together, and during the day far deeper than at its end | 30 coins, two years: five coins are 1.5 separate bets. **10 October 2025: at the end of the day -21% in the middle of the other coins, during the day -63%; BTC -16%, ETH -21%.** 4 December 2026: -23% during the day. Other coins move 1.3 times BTC | The common shock. Claude's first proposal (20% for all) was much too mild |
 | Rises against shorts | A coin outside BTC and ETH rises more than 25% within a day 1.6 times a year, more than 50% once in 8 years, at most 146% | Shock (b) and (c) |
 | A strategy that is stopped after losses is often stopped at the wrong moment | A good strategy (1.0) loses 30% of its own money at some point in a year in 17 of 100 cases, a dead one in 45. At 20%: 58 and 82 | A pause with a way back, at 30%, never the end |
-| Smaller during a fall | Fall of 22% closes everything, swings 15%, three years: reached in 18 of 100 cases, with the brake in 3; the middle result goes from +50% to +40%. Trial, one year: 18 and 4 | The brake |
+| Smaller during a fall | Fall of 22% closes everything, swings 15%, three years: reached in 19 of 100 cases, with the brake in 3; the middle result goes from +50% to +39% (calculated again on 30-12-26 with the exact rule: on at 11%, off at 5.5%). Trial, one year: 18 and 4 | The brake |
 | Dividing by recent results, larger after a loss | Not calculated again; all sources agree | Both forbidden |
 | AI trades with real money | 7 of 38 accounts of a public contest ended higher; together -27%, of which 11% fees | No role in a trade |
 | Strong against weak | Not calculated: strategies on real prices wait for the locked rules | `strong_weak` starts without money |
 
-**Not taken over from the reports:** fixed shares of 50/50 and 40/40/20 and at most 10% per coin (the owner sets the sizes; the page shows what the common shock says); shared margin for all coins (question 8); a pause at 12% of the account (would be reached by luck too often with a small share).
+**Not taken over from the reports:** fixed shares of 50/50 and 40/40/20 and at most 10% per coin (the owner sets the sizes; the page shows what the common shock says); shared margin (every position its own margin); a pause at 12% of the account (would be reached by luck too often with a small share).
 
 ## 11. No yes per trade (owner, 30-12-26)
 
@@ -337,3 +345,16 @@ Sources: a guide of the owner (8 pages, its advertising left out), and two repor
 **What is lost, said plainly:** nobody stops a trade that is technically right and still a bad idea because of news. The studies say that such a no mostly makes a tested strategy worse; it helps when somebody knows a fact. For facts there are the pause button and the checks on removal, halt and unlock.
 
 Tables in sections 8 to 10 describe how earlier drafts came about. Where they speak of `ask`, proposals or a passkey, this section wins.
+
+## 12. Changed after agy's judgement of r10 (30-12-26)
+
+| Finding | Outcome |
+|---|---|
+| A1 The crash limit with spot in it blocks everything in a bull market | **Right, a mistake of Claude.** Two pockets; the limit holds for perpetuals, both are shown. Shock (c) is said more exactly: coins other than BTC and ETH |
+| A2 Own list: too many requests, halts on nothing, forged compass | **Taken:** own candle store, comparison of the chosen coins only, technical brake for perpetuals |
+| A3 "Starts all trades"; stop button and daily check not defined | **Taken:** wording, three buttons, file and signature. Added: a check that does not run counts as a difference |
+| A4 Own margin for every coin | **Taken.** Question 8 is closed |
+| A5 Brake and restart after a cost pause | **Taken,** and calculated: 3 instead of 19 of 100 cases |
+| A6 Address of the site | **Taken** |
+
+Still open for the owner: may a rule from his own drawing trade before it is proven (Step F, O-10)? With a yes, Step 6 and Step 11 get one sentence: such a rule needs no grade, carries the label "unproven, owner's choice", and all of them together get at most 10% of the money for strategies.

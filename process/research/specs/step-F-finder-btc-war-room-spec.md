@@ -1,10 +1,10 @@
 ---
 name: step-F-finder-btc-war-room-spec
-description: "Step F SPEC, draft r2: how the four pillars (asset selector, BTC war room, direction model, strategies) share one proving road called FINDER; a new BTC war room page with four cycles, synced panes and the owner's own drawings stored as data; an observations notebook that turns a drawing into a testable causal rule; a leg-exit campaign; the data that is still missing; the learning loop. Read after the specs of Steps 3, 5 to 8A, V, 9 to 11, MF and the trading system amendments."
+description: "Step F SPEC, draft r3: how the four pillars (asset selector, BTC war room, direction model, strategies) share one proving road called FINDER; a new BTC war room page with four cycles, synced panes and the owner's own drawings stored as data; an observations notebook that turns a drawing into a testable causal rule; a leg-exit campaign; the data that is still missing; the learning loop. Read after the specs of Steps 3, 5 to 8A, V, 9 to 11, MF and the trading system amendments."
 date: 30-12-26
-revision: r2 (30-12-26: feedback round 1 and two answers of the owner, see section 8)
-status: "DRAFT r2. Waits for the second look of the reviewer and for the owner's answers in 7.6. No PLAN, no code."
-baseline: main 2b9f88ec (30-12-26); trading-system-amendments r10 (same branch)
+revision: r3 (30-12-26: feedback rounds 1 and 2 and two answers of the owner, see section 8)
+status: "DRAFT r3. Waits for the third look of the reviewer and for the owner's answers in 7.6. No PLAN, no code."
+baseline: main 2b9f88ec (30-12-26); trading-system-amendments r11 (same branch)
 source: "The owner's brief of 30-12-26 (called 'the brief'); two example charts of the owner, daily and weekly, 'bullrun 2022-2025'"
 keywords: finder, war room, btc cycles, legs, base, distribution, rsi, drawings, trendline, observations notebook, vision, playbook per state, leg exit, rotation, dominance, shadow league, cusum, tca, D-56, D-57
 ---
@@ -81,7 +81,7 @@ On 28 and 29-12-26 the owner confirmed a picture of the system (trading system a
 
 | # | Owner, 28 and 29-12-26 | Brief, 30-12-26 | Now |
 |---|---|---|---|
-| W1 | First a yes or no per trade, later automatic | No say per trade | **The brief (owner, 30-12-26): no yes or no per trade.** The owner signs a strategy with its size and limits; then it trades by itself. He can always stop it. Amendments r10 follow this |
+| W1 | First a yes or no per trade, later automatic | No say per trade | **The brief (owner, 30-12-26): no yes or no per trade.** The owner signs a strategy with its size and limits; then it trades by itself. He can always stop it. The amendments follow this from r10 on |
 | W2 | Shorts, also in a weak coin while the season is up | `allow_short = false` | **Shorts are allowed (owner, 30-12-26).** Each short rule must pass by itself |
 | W3 | The compass gives more or less room and never forbids | R6 gate: 0x perpetuals | Room for new **longs** in RG6 may be 0, as an owner-signed reduction (1.5). Room for shorts is separate |
 | W4 | The owner sets the sizes | Sizing from volatility and state | The owner's size is the ceiling. Volatility and state only make it smaller |
@@ -251,7 +251,7 @@ Step 3 lists drawing tools as a non-goal; this spec adds them for `SyncedStack` 
 |---|---|
 | `drawing_id`, `rev`, `prev_sha256`, `sha256` | Never changed in place; a change is a new version, a removal is a version `deleted` |
 | `created_utc`, `chart_max_date_seen` | When it was made, and the last bar that was **visible or loaded** then |
-| `instrument`, `source_id`, `timeframe` | e.g. BTC, `binance-spot` BTCUSDT, `1d` or `1w` |
+| `instrument`, `source_id`, `timeframe` | e.g. BTC, `bitstamp-spot` BTC/USD (fallback `binance-spot` BTCUSDT), `1d` or `1w` |
 | `target` | `price` or `rsi14` |
 | `scale` | `log` or `linear`. **A straight line on one scale is a curve on the other**, so the break can fall on another day |
 | `kind`, `points[]`, `extend_right` | time in UTC and value, 1 or 2 points; whether the line runs on into the future |
@@ -269,7 +269,9 @@ Step 3 lists drawing tools as a non-goal; this spec adds them for `SyncedStack` 
 
 There are two different questions, and r1 mixed them:
 
-**(a) Do the owner's own lines work? `owner_line_break`** `[NEW]`. A line with `extend_right` is a fixed object from the moment it is saved. The first **closed** bar on the other side of it, after `created_utc`, is an event. Nothing has to be translated, and nobody could have known the outcome. Every line counts from the moment it is made; a line that is moved starts again; a line that is deleted keeps its place in the count as "withdrawn", with what would have happened. This is the only honest test of his eye, and it can start on the day the page is live.
+**(a) Do the owner's own lines work? `owner_line_break`** `[NEW]`. A line with `extend_right`, not marked `retrospective_reference`, is a fixed object from the moment it is saved, on the scale it was drawn on. Its side is fixed by the last closed bar at or before `created_utc`: the price or RSI is above or below it; exactly on it, the count starts at the first closed bar clearly on one side. The first **closed** bar on the other side is the event. Nothing has to be translated, and nobody could have known the outcome.
+
+A line that is moved is a new line, **and the old one stays in the count as "withdrawn", with what would have happened**; a deleted line likewise. Otherwise the failures would quietly disappear. Moving within ten minutes after drawing is still drawing, as long as no bar has closed in between. This is the only honest test of his eye, and it can start on the day the page is live.
 
 **(b) Does a mechanical line work? `falling_line_break(x, k, span)`** `[NEW]`. It does not copy the owner's eye: it draws a line whenever the geometry allows it, a person does so a few times per cycle.
 
@@ -342,7 +344,7 @@ Entry, coins, stop at the exchange and size are the same in every trial. Exposur
 | X-B | X5 | X0, plus: when funding averages more than 35 % a year over 72 hours, new room x 0.6; existing positions follow the exit rule only |
 | yardsticks | Y1, Y2 | Always long; constant mix with the average exposure of the trial. Not candidates |
 
-- Holm's correction over the three of X-A and over the two of X-B, judged at equal risk. If one of each passes, their combination is **a new, counted trial** on new days, not an automatic winner.
+- Holm's correction over all five long trials together (X1 to X5: they use the same days), and apart over the three of X-S; judged at equal risk. If one of each passes, their combination is **a new, counted trial** on new days, not an automatic winner.
 - `carried_looks`: 1 (E4, E8 of Step V) plus every element of campaign C that was read before.
 - The brief's zero room in RG6 is not a trial here: it is a reduction of table 1.5, and depends on Step V's map.
 - The brief's RSI return rule is not used: 2.5 shows that its daily version misses the marked break.
@@ -361,8 +363,10 @@ Counted on 30-12-26 for X0 on 53 coins (Binance spot, script `ep.py`; how often,
 |---|---|---|---|---|
 | Stage 1 | 4.7 | 1,146 | 44 | **40** |
 | Stage 2 | 2.3 | 879 | 18 | **14** |
+| Stage 1, **shorts** (mirror of X0) | 4.7 | 1,157 | 33 | **42** |
+| Stage 2, **shorts** | 2.3 | 1,040 | 23 | **27** |
 
-So the minimum of 30 episodes holds for **stage 1**, and is reached there only just. Stage 2 can never reach it: it checks that the result does not turn around at the exchange where the money will stand (net above zero, costs within the 1.5x cell, no liquidation). It proves nothing by itself, and the report says that. The coins of this count exist today; the PLAN repeats it with the delisted ones and stops if stage 1 falls below 30.
+So the minimum of 30 episodes holds for **stage 1**, and is reached there, not by much, for longs and for shorts. Stage 2 cannot reach it: it checks that the result does not turn around at the exchange where the money will stand (net above zero, costs within the 1.5x cell, no liquidation). It proves nothing by itself, and the report says that. The coins of this count exist today. The PLAN counts again with the delisted ones, **longs and shorts apart**; a side below 30 in stage 1 becomes `not-applicable-low-n` and is not run as a test.
 
 ### 3.4 What a pass means
 
@@ -584,7 +588,7 @@ F-3 gives the owner the page he asked for soonest: its data is almost all there.
 | D-40 | Checked: `/research/btc-cycles` and `/research/finder` are sub-pages of an approved route. No amendment | - |
 | **D-56** (proposed) | One page `/btc-war-room` may exist as a charts page (exception to the North Star non-goal). D-2 holds in full: the owner's own drawings and words, plain series and neutral events; no computed phase, vote, score, level or exposure. Drawings are owner data outside the repository | Waits for the owner |
 | **D-57** (proposed) | **Amends D-41 and D-46:** the research agent may read pictures and notes that the owner releases one by one, by Batch, within the same 5 USD and at most 0.50 of it. It returns an interpretation card and nothing else. No card is tested before the owner confirms it | Waits; only needed for F-9 |
-| D-55 | Not changed by this spec. The owner's answers O-1 and O-2 are worked into its text (amendments r10) | Proposed since 28-12-26 |
+| D-55 | Not changed by this spec. The owner's answers O-1 and O-2 are worked into its text (amendments r11) | Proposed since 28-12-26 |
 
 The brief suggests D-52 for new decisions; that number is taken. D-55 is reserved; the next free ones are D-56 and D-57.
 
@@ -592,7 +596,7 @@ The brief suggests D-52 for new decisions; that number is taken. D-55 is reserve
 
 | # | Question | Passes when | Else |
 |---|---|---|---|
-| S1 | Does Bitstamp give daily BTC/USD candles from 01-2015 without a key? How many per request, which limit, which terms? | All 959 days from 01-01-2015 to 16-08-2017, difference from the stored closing price at most 1 % on 99 % of days | Closing-price line before 08-2017, no candles |
+| S1 | Does Bitstamp give daily BTC/USD candles from 01-2015 **to today** (about 4,400) without a key? How many per request, which limit, which terms? | Every day there, or the gap explained; closing price within 1 % of CoinMetrics (to 08-2017) and of Binance (after) on 99 % of days | Only the early years: the seam of 2.3. Nothing: closing-price line before 08-2017, no candles |
 | S2 | Which coins and from when does CoinMetrics Community give `CapMrktCurUSD`? | At least 30 coins from 2018 | Shorter list or later start, stated on the page |
 | S3 | Does Bitview serve the realized price and SOPR of short-term holders, from which year, raw? | Daily from 2015 | BGeometrics: allowance, terms, start year; else leave the series out |
 | S4 | Treasury bills: which free series, how late, revised? | One daily or weekly series with a known publication moment | Leave out |
@@ -631,7 +635,7 @@ S1 to S4 and the picture price are outside facts: a Gemini research prompt comes
 | **O-6** | Shares as a real part of the money? | **Not now**: cannot be proven, needs a second broker and a second set of safety rules. The page shows what they did | A separate step with its own decision |
 | **O-7** | No new longs before a large unlock (limits from the brief, not yet tested)? | **Yes**, and count what it blocks | Only shown |
 | **O-8** | Same limit of 5 USD a month, 0.50 of it for pictures? | **Yes** | Raise the cap, or no pictures |
-| **O-10** | May a rule of your own trade before it is proven, small and with that label (4.6)? | **Yes, all of them together at most 10 % of the money for strategies** | Then such a rule waits for its proof, often years |
+| **O-10** | May a rule of your own trade before it is proven, small and with that label (4.6)? | **Yes, all of them together at most 10 % of the money for strategies** | Then such a rule waits for its proof, often years. With a yes, D-55 point 8 and Steps 6 and 11 get one sentence that allows it |
 | **O-9** | Switch on the daily Binance data of all coins, after its size is measured? | **Yes**, when F-4 or campaign X is near | Rotation pane from 2023 only |
 
 ### 7.7 Weak spots that remain
@@ -641,7 +645,7 @@ S1 to S4 and the picture price are outside facts: a Gemini research prompt comes
 3. The owner's own lines (2.5 a) will be few. Ten a year is ten a year.
 4. The unlock rule is a rule without a test, allowed because it only makes risk smaller, with a look back after 180 days.
 5. Stage 1 of campaign X stands on about 40 episodes. Only a clear difference will show. "Not shown" is the likely end.
-6. Without a yes per trade, no person looks before an order goes out. What takes its place is in amendments r10: signed limits, stops at the exchange, the common shock, the daily recalculation, and the rule that the order program works out the list of coins itself.
+6. Without a yes per trade, no person looks before an order goes out. What takes its place is in amendments r11: signed limits, stops at the exchange, the common shock, the daily recalculation, and the rule that the order program works out the list of coins itself.
 
 ### 7.8 Evidence and limits of this draft
 
@@ -666,3 +670,12 @@ S1 to S4 and the picture price are outside facts: a Gemini research prompt comes
 | Hard limit of about 50 tries a year per pillar | **Not taken:** the approved research agent makes about 13 tries a week in the open zone. The scarce thing is the closed zone, and that has its limits |
 | CoinMetrics for the eye only | **Taken,** decided now |
 | One open study at a time | **Taken** |
+
+**Round 2** (`step-F-spec-review-r2_30-12-26.md`): all nine findings of round 1 solved; four new ones.
+
+| Finding | Outcome |
+|---|---|
+| R2-1 Moving a line erases a failure; side not defined | **Taken.** Added: ten minutes to correct a drawing |
+| R2-2 Spike S1 and the example source not updated | **Taken** |
+| R2-3 The second road (O-10) needs a sentence in D-55 | **Taken,** as soon as the owner says yes |
+| R2-4 Count short episodes apart; one Holm family | **Taken,** and counted: 42 in stage 1, no fewer than for longs |
