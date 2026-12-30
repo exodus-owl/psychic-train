@@ -266,21 +266,32 @@ def narrative() -> list[Found]:
 
 
 def pair_trading() -> list[Found]:
+    """Prices are in dollars, so a series runs only as far as the exchange rate of its quote does; the volume is in coins."""
     rows, reg = pt_sources.load(), identity.load_registry()
     allowed = [s for s, row in rows.items() if row.family == "bars" and pt_sources.permits(s, "display", rows)]
     found: list[Found] = []
+    rates: dict[tuple[str, str], tuple | None] = {}
     for coin_id, coin in reg.coins.items():
         daily = False
         for source in allowed:
             for interval in bar_store.FETCHED:
                 if interval not in catalog_store.INTERVAL_SECONDS:                       # 1m has no place in an id
                     continue
-                stats = bar_store.coin_stats(coin_id, coin, source, interval)
-                if stats is None:
+                got = bar_store.coin_market(coin_id, coin, source, interval)
+                if got is None:
                     continue
                 daily = daily or interval == "1d"
-                found += [Found(f"pt_bars:{source}:{coin_id}:{interval}:{field}", "pair_trading_collector",
-                                stats[0].value // 1_000_000, stats[1].value // 1_000_000) for field in BAR_FIELDS]
+                market, (first, last, _) = got
+                span = (first, last)
+                if market.quote != "USD":
+                    if (key := (market.quote, interval)) not in rates:
+                        rates[key] = bar_store.conversion_span(*key)
+                    span = rates[key] and (max(first, rates[key][0]), min(last, rates[key][1]))
+                for field in BAR_FIELDS:
+                    ends = (first, last) if field == "volume" else span
+                    if ends and ends[0] <= ends[1]:                                          # else no bar has a dollar price
+                        found.append(Found(f"pt_bars:{source}:{coin_id}:{interval}:{field}", "pair_trading_collector",
+                                           ends[0].value // 1_000_000, ends[1].value // 1_000_000))
         if daily and coin.symbol != "BTC":
             found.append(Found(f"co_movement:justowling:{coin_id}:1d:r_btc", "pair_trading_collector", source_kind="page_analytics"))
     return found

@@ -97,7 +97,7 @@ def test_real_file_rows_pending_except_probe_and_internal():
         assert rows[sid].approval["scope"] == {"collect": True, "retain": True, "display": True,     # Phase 08
                                                "retain_raw": False}                                 # Phase 08
     assert approved == PROBE_IDS | {"attention-universe", "attention-narratives"} | {
-        "binance-spot", "bybit-spot", "bitstamp-spot",                    # Phase 02 D1 (owner 2026-11-17)
+        "binance-spot", "bybit-spot",                                     # Phase 02 D1 (owner 2026-11-17)
         "kraken-spot"} | {                                                 # Phase 02 D0 result, owner O-12 2026-11-20
         "bybit-activity", "okx-activity"}                                  # narrative perp OI, owner card 2026-12-21
     for sid in PROBE_IDS:
@@ -109,6 +109,8 @@ def test_real_file_rows_pending_except_probe_and_internal():
     for sid in ("binance-usdm", "bybit-linear", "hyperliquid-perp"):
         assert rows[sid].approval["status"] == "pending" and not sources.permits(sid, "collect")
     assert rows["bitstamp-spot"].family == rows["kraken-spot"].family == "conversion"
+    assert not any(rows["bitstamp-spot"].approval["scope"].values())                        # its terms of 2026-10-15 forbid it
+    assert not sources.permits("bitstamp-spot", "collect") and sources.permits("kraken-spot", "collect")
 
 
 def test_pending_source_builds_no_client(tmp_path, monkeypatch):

@@ -155,7 +155,8 @@ def _narrative(group: list[dict]) -> dict[str, Rows]:
 
 
 def _pair_bars(group: list[dict], from_ms: int, to_ms: int) -> dict[str, Rows]:
-    """In dollars at the exchange rate of the bar's close, for all four prices: with two rates a high could lie under its open."""
+    """In dollars at the exchange rate of the bar's close, for all four prices: with two rates a high could lie under its open.
+    A price runs from the first to the last bar with a rate, as the list says; a bar without a rate in between stays empty."""
     out, frames = {}, {}
     for p in group:
         key = p["instrument"], p["interval"], p["source_id"]
@@ -166,7 +167,9 @@ def _pair_bars(group: list[dict], from_ms: int, to_ms: int) -> dict[str, Rows]:
         value = df["volume_base" if p["field"] == "volume" else p["field"]].to_numpy("float64", na_value=np.nan)
         if p["field"] != "volume":
             value = value * (df["close_usd"].to_numpy("float64", na_value=np.nan) / df["close"].to_numpy("float64", na_value=np.nan))
-        out[p["series_id"]] = Rows(_ms(df["ts_open"]), value)
+        priced = np.flatnonzero(~np.isnan(value))
+        keep = slice(None) if p["field"] == "volume" else slice(priced[0], priced[-1] + 1) if len(priced) else slice(0)
+        out[p["series_id"]] = Rows(_ms(df["ts_open"])[keep], value[keep])
     return out
 
 

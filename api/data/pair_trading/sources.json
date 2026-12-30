@@ -1336,15 +1336,15 @@
       "key_required": false,
       "phase": "02",
       "approval": {
-        "status": "approved",
-        "date": "2026-11-17",
+        "status": "rejected",
+        "date": "2026-12-30",
         "scope": {
-          "collect": true,
-          "retain": true,
-          "display": true,
+          "collect": false,
+          "retain": false,
+          "display": false,
           "retain_raw": false
         },
-        "record_ref": "process/features/pair-trading/active/pair-trading_16-11-26/phase-02-collection_REPORT_16-11-26.md"
+        "record_ref": "https://www.bitstamp.net/legal/terms-of-use/sa/ (15 October 2026, section 26: no storing, back-testing or combining of market data without a contract)"
       },
       "stale_after_seconds": 7200
     },
