@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -80,6 +81,9 @@ def world(isolated_cache, tmp_path, monkeypatch):
         for tf in ("1m", "1d"):
             bar_store.write_bars(coin, "binance-spot", market, tf, bars(start, 3, tf, market=market, quote=quote),
                                  now=start + timedelta(days=10))
+    second = datetime(2026, 11, 2, tzinfo=timezone.utc)                                       # the dollar rate begins a day later
+    bar_store.write_bars("usdt-usd", "bitstamp-spot", "usdtusd", "1d", bars(second, 2, "1d", source_id="bitstamp-spot", market="usdtusd",
+                                                                            quote="USD", price=1.0), now=second + timedelta(days=9))
     dataset = HtfDataset({"mvrv": HtfSeries("p", "1", "ratio", {"2026-11-01": 1.0, "2026-11-02": 2.0, "2026-11-03": None})})
     monkeypatch.setattr(htf_store, "read_generation", lambda root=None: {"generation": "g1"})
     monkeypatch.setattr(htf_store, "load_dataset", lambda root=None, *, generation=None: dataset)
@@ -146,6 +150,17 @@ def test_every_store_is_listed_once_without_the_network_and_without_a_write(ask,
     assert got["htf:justowling:BTC:1d:mvrv"]["last_event_ms"] == ms("2026-11-02")             # the empty day does not count
     assert got["ohlcv:hyperliquid-perp:BTC:1w:close"]["native_step_ms"] == 7 * 86_400_000
     assert got["onchain:aws-bnb:bnb:1d:transactions"]["dataset_id"] == "onchain_bnb"
+
+
+def test_a_dollar_price_begins_where_its_exchange_rate_begins(ask, world):
+    got = by_id(ask(limit=500))
+    day = "pt_bars:binance-spot:bitcoin:1d:"
+    assert (got[day + "close"]["first_event_ms"], got[day + "close"]["last_event_ms"]) == (ms("2026-11-02"), ms("2026-11-03"))
+    assert got[day + "volume"]["first_event_ms"] == ms("2026-11-01")                          # in coins: needs no rate
+    shutil.rmtree(bar_store.series_dir("usdt-usd", "bitstamp-spot", "usdtusd", "1d"))
+    registry.reset()
+    got = by_id(ask(limit=500))
+    assert day + "close" not in got and day + "volume" in got
 
 
 def test_the_chosen_series_of_a_chain_gets_its_comparison(ask, monkeypatch):

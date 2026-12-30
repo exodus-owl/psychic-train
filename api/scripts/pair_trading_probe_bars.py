@@ -43,7 +43,7 @@ if str(_REPO_ROOT) not in sys.path:
 from api.data import cache  # noqa: E402
 from api.data.pair_trading import budget, sources  # noqa: E402
 
-SOURCE = "bitstamp-spot"
+SOURCE = "bitstamp-spot"            # refused since 2026-12-30 (its terms): `--fx-fill` stops before the first request
 FALLBACK = "kraken-spot"
 HOST = "www.bitstamp.net"
 OHLC_URL = "https://www.bitstamp.net/api/v2/ohlc/{market}/"

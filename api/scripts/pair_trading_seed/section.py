@@ -43,7 +43,7 @@ STATUS_ONLY: dict[str, str] = {
     "coingecko-tickers": "no served field in the seeded section",
     "unlock-page-watch": "metadata only, display not approved",
     "xrpl-escrow": "evidence check only, display not approved",
-    "bitstamp-spot": "conversion fallback; the seed converts through kraken-spot",
+    "bitstamp-spot": "refused: its terms forbid storing market data; conversion goes through kraken-spot",
     "sec-submissions": "row only; no job until the owner names CIKs",
     "bybit-activity": "narrative perp_oi open interest only; collect approved, display not approved",
     "okx-activity": "narrative perp_oi open interest only; collect approved, display not approved",

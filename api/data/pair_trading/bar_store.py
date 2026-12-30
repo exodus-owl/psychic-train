@@ -787,10 +787,26 @@ def series_stats(coin_id: str, source_id: str, market: str, interval: str
     return pd.Timestamp(lo, unit="s", tz="UTC"), pd.Timestamp(hi, unit="s", tz="UTC"), gaps
 
 
-def coin_stats(coin_id: str, coin, source_id: str, interval: str) -> tuple[pd.Timestamp, pd.Timestamp, int] | None:
-    """`series_stats` of the coin's first verified market with bars on this source: one series per coin per source."""
-    return next((s for m in _verified(coin, source_id)
+def coin_market(coin_id: str, coin, source_id: str, interval: str) -> tuple[Market, tuple[pd.Timestamp, pd.Timestamp, int]] | None:
+    """The coin's first verified market with bars on this source, and its `series_stats`: one series per coin per source."""
+    return next(((m, s) for m in _verified(coin, source_id)
                  if (s := series_stats(coin_id, source_id, m.market, interval)) is not None), None)
+
+
+def coin_stats(coin_id: str, coin, source_id: str, interval: str) -> tuple[pd.Timestamp, pd.Timestamp, int] | None:
+    found = coin_market(coin_id, coin, source_id, interval)
+    return None if found is None else found[1]
+
+
+def conversion_span(quote: str, interval: str) -> tuple[pd.Timestamp, pd.Timestamp] | None:
+    """First and newest bar of the dollar rate that `read_usd_bars` uses for this quote; None when there is none."""
+    ref, rows = usd_conversion.REFERENCE_FOR_QUOTE.get(quote), sources.load()
+    reg = identity.load_registry(rows)
+    plan = _plan(ref, interval, reg, rows) if ref else None
+    if plan is None or plan.mkt is None:
+        return None
+    stats = series_stats(series_owner(ref, plan.sid, plan.mkt.market, reg), plan.sid, plan.mkt.market, _base(interval))
+    return None if stats is None else stats[:2]
 
 
 def coverage(interval: str) -> dict[str, SeriesCoverage]:
