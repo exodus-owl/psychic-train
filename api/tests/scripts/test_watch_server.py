@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from api.data import cache
+from api.data import cache, telegram_notifier
 from api.data.supervisor_store import SupervisorStore, default_store_path, iso_z
 from api.data.telegram_notifier import TelegramNotifier
 from api.scripts import probe_api_health, watch_server
@@ -25,6 +25,7 @@ class Server:
         self.own = SupervisorStore(cache.data_root() / "state" / "watch" / "watch.sqlite3")
         self.notifier = TelegramNotifier(self.own, bot_token="123:planted", chat_id="1", hysteresis_threshold=3, transport=httpx.MockTransport(self.telegram))
         monkeypatch.setattr(watch_server, "systemctl", self.systemctl)
+        monkeypatch.setattr(telegram_notifier, "is_quiet_hours_brussels", lambda now=None: False)      # at night a warning waits
         self.site = SupervisorStore()
         self.beat(0)
 
