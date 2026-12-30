@@ -165,7 +165,7 @@ def test_k_every_user_reaches_only_its_own_folders():
     assert not may("mysite-watch", f"touch {DATA}/state/y") and not may("mysite-watch", f"echo 2 > {DATA}/state/x.sqlite3")
     assert may("mysite-research", f"echo 1 >> {DATA}/state/research/experiments.sqlite3 && ls {DATA}/archive {DATA}/lake")
     assert not may("mysite-research", f"cat {DATA}/state/x.sqlite3") and not may("mysite-research", f"ls {DATA}/cache")
-    assert may("mysite-deploy", f"touch {DATA}/state/sync/x /opt/my_site/x") and not may("mysite-deploy", f"ls {DATA}/cache")
+    assert may("mysite-deploy", f"touch {DATA}/state/sync/x /opt/my_site/x && rm /opt/my_site/x") and not may("mysite-deploy", f"ls {DATA}/cache")
     assert not may("mysite", "touch /opt/my_site/y") and not may("mysite", "cat /etc/my_site/api.env")
 
 
@@ -248,7 +248,11 @@ def test_n_the_watcher_reads_the_database_of_a_running_api_and_says_so_when_it_c
 
 @pytest.mark.parametrize("unit, said", [("mysite-sync-main", "skipped: current branch is"), ("mysite-watch", "not switched on yet")])
 def test_o_the_updates_and_the_watcher_start_in_their_closed_room(unit, said):
-    """Here the checkout is no `main` and the site is off, so both say that and stop."""
+    """The checkout is taken off `main` and the site is off, so both say that and stop."""
+    git = ("git", "-C", "/opt/my_site")
+    assert as_user("mysite-deploy", *git, "checkout", "-q", "--detach").returncode == 0
+    dirty = as_user("mysite-deploy", *git, "status", "--porcelain")
+    assert dirty.returncode == 0 and dirty.stdout == "", dirty           # else the server would never take an update
     got = sh("systemctl", "start", f"{unit}.service")
     log = sh("journalctl", "-u", f"{unit}.service", "-n", "40", "-o", "cat", "--no-pager").stdout
     assert got.returncode == 0 and said in log, (got, log)
