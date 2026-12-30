@@ -4,12 +4,12 @@ description: "Approved decision text for D-39 to D-52, D-55 and D-56, and the pr
 keywords: governance, decisions, d-39, d-40, d-41, d-42, ducklake, bitemporal, retention, quant mode, backtesting, ai discovery, execution, tailscale, linux host, guards, north star
 date: 09-12-26
 revision: r3 (09-12-26) — owner decisions on FRED key, extension install and experiments_queue applied after validator r2 PASS; syncs 10-12-26: D-40/D-41 with Step 8 r2.1, D-42 with Step 9 r2, Step 10 r2 and Step 11 r2.1
-status: APPROVED 21-12-26 (owner decisions brief): D-39, D-40, D-41, D-42, D-45, D-48 approved (D-43 in the ops spec); D-44, D-46, D-47 approved earlier; D-49, D-50 approved 22-12-26; D-51 and D-52 approved 23-12-26. Not yet recorded in decisions.md or north-star.md: each is recorded with the first PR of its step.; D-55 and D-56 APPROVED 30-12-26; D-57 PROPOSED
+status: APPROVED 21-12-26 (owner decisions brief): D-39, D-40, D-41, D-42, D-45, D-48 approved (D-43 in the ops spec); D-44, D-46, D-47 approved earlier; D-49, D-50 approved 22-12-26; D-51 and D-52 approved 23-12-26. Not yet recorded in decisions.md or north-star.md: each is recorded with the first PR of its step; D-55 and D-56 APPROVED 30-12-26; D-57 PROPOSED
 ---
 
 # Governance: D-39 .. D-52, D-55 and D-56 (approved), D-57 (proposed)
 
-> **Amended on 30-12-26.** D-55 changes: D-2, D-33 and D-40 (one page may show sides, sizes and stops), D-42 (long and short, more coins, spot; the key through `LoadCredential=`), D-44 points 2 and 3, D-52 points 5 and 6. D-56 makes one exception to the North Star non-goal on charts pages. Where an older entry below says otherwise, D-55 and D-56 win. The older entries are not rewritten.
+> **Amended on 30-12-26.** D-55 changes: D-2, D-33 and D-40 (one page may show sides, sizes and stops), D-42 (long and short, more coins, spot; own order gateway instead of NautilusTrader; a signed strategy trades by itself, no yes per trade; the key through `LoadCredential=`), D-44 points 2 and 3, D-52 points 5 and 6. D-56 makes one exception to the North Star non-goal on charts pages. Where an older entry below says otherwise, D-55 and D-56 win. The older entries are not rewritten.
 
 **STATUS: APPROVED 21-12-26** — D-39 to D-52 are approved by the owner, D-55 and D-56 on 30-12-26; **only D-57 is still a proposal** (D-39 to D-42, D-45, D-48 on 21-12-26 with the syncs in each status line; D-44 on 14-12-26; D-46 on 18-12-26; D-47 on 19-12-26; D-49, Step O, on 22-12-26, text in the Step O spec; D-50, Step C, on 22-12-26, D-51, Step Q, and D-52, Step V, on 23-12-26, at the end of the decisions below). Validator r2 PASS; owner decisions of 09-12-26 applied.
 The former POST-MERGE SYNC tags were re-checked against main 40987387 on 22-12-26 and are closed.

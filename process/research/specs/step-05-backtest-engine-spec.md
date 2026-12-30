@@ -19,6 +19,8 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 | (d3) liquidation; non-goals "cross margin, ADL" | Own margin per position everywhere. Three fixed shocks, stops that fill worse in a wild hour, coins that leave the exchange (TS 4). ADL only inside the shocks |
 | (e) strategies | The rules live in `api/analytics/strategies/`, pure, shared with the order program (TS 3.2). The exit campaigns X-A, X-B and X-S need steps of 100, 67, 33 and 0 %, the smallest order of 10 dollars and a new stop per step (SF 3.2) |
 | Results | Compared at equal risk; the same yardsticks always beside it (SF 1.3) |
+| (d1) costs, (f) non-goals: spot | Spot leaves the non-goals: real spot fees, no funding, no borrowing, no margin. Smallest change of a position for strategies: 15 dollars **and** 10 % of the wanted position, in the replay and live alike (TS 4) |
+| More strategies at once, and robustness | Opposite sides follow Step 9's rule (first in keeps the side) with a fixed order for ties; the number refused and the missed return are reported; each strategy also runs alone, never blocked. One run more: `late_hours = 8`. Scaling from the reference size only while the shares stay equal and an order stays small against the volume of its hour (TS 4) |
 
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26)** — owner review r1 PASS WITH PATCHES (2 CRITICAL, 3 HIGH,
 1 MEDIUM), all patched in r2; Q1 = A, Q2 = A. The former POST-MERGE SYNC tags were re-checked against main

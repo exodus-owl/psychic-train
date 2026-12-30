@@ -15,11 +15,15 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 
 | In this spec | Now |
 |---|---|
-| (a2) `EnvironmentFile=` for the key | `LoadCredential=` (TS 4, Step 11) |
+| (a2), (a3) key and unit guard | `LoadCredential=` instead of `EnvironmentFile=`; `test_systemd_units_guard.py` changes with it (TS 4, Step 11) |
+| (a5), (a6) stop and watchdog | The unsigned stop gets an optional `strategy_id`. The watchdog knows no NautilusTrader and compares UBTC and UETH with BTC and ETH every 15 minutes: more than 1 % in four readings in a row gives an alarm (TS 4, TS 9) |
+| (b1), (b2), (e) arming, keys, files | One key, no `HL_MAINNET_CONTROL_KEY`, no Nautilus clients or files. Arming also checks separate balances, own margin per perpetual, and no open technical fault of the last 30 days |
 | (b3) fixed capital tranches | `owner_limits`, signed by the owner. The order stays: 42 days of pretend trading, a small signed share, the full share. Leverage at most 1.0 |
 | (b5) hand-over of a rule set | One digest per strategy; a signed start needs a passing 42-day report for exactly that version |
+| Unproven rules of the owner | No grade of Step 6. The signed start is refused without: 42 days of pretend trading; 10 events after `human_prior_cutoff`; positive after 1.5 times the costs; no unexplained difference in the replay; the label; its own loss budget; and all such rules together at most 10 % (TS 4, Step 11) |
 | (c) cost report | Weekly, in words, in a fixed order of causes (SF 6.4). It proposes; the owner merges |
 | (d) decay alarm | Pauses its own strategy only. The formulas and the limit of one false alarm in ten years stay (SF 6.3 says why). More than twice the tested costs over 20 trades is a pause too |
+| (d) going on after a pause | At least 30 days and 10 signals in pretend trading, costs back inside the tested cell (or new cost figures and grade 1 again), a signature, then half the size until a new top (TS 4, Step 11) |
 | `mysite-exec-tca` | Also replays yesterday's decisions; a difference, or no check for 36 hours, means nothing new (TS 4, "The daily check") |
 | Feed allowlist {BTC, ETH} | The dated list of layer 3 plus every coin with an open position |
 

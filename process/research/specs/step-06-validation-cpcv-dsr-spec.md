@@ -16,9 +16,9 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 | In this spec | Now |
 |---|---|
 | (c) confidence gate DSR 0.95 and PBO 0.25 | **Stays for rules of the research agent. For the trading strategies the two grades replace it** (TS 4, Step 6). Both numbers are still calculated and shown |
-| Campaigns | One per strategy and one for all together; fixed trials (TS 4). Exit campaigns: Holm over the five long trials, apart over the three short ones, at least 30 separate episodes in stage 1 (SF 3.2, 3.3) |
+| Campaigns | One per strategy and one for all together; fixed trials (TS 4). **Every trial of a component of layer 3 and every comparison of an input of Step V that looks at returns is written in the ledger before it runs** (TS 3.1, 4). Exit campaigns: Holm over the five long trials, apart over the three short ones, at least 30 separate episodes in stage 1 (SF 3.2, 3.3) |
 | (a) tables | A campaign gets `human_prior_cutoff`. For a rule from a drawing, note or picture only days after it can prove something; earlier days can only reject (SF 4.6) |
-| Unproven rules of the owner | May trade small without a grade, always labelled, results kept apart (TS 12, SF 4.6) |
+| Unproven rules of the owner | May trade small without a grade, always labelled, results kept apart (TS 4 Steps 6 and 11, TS 12, SF 4.6) |
 | (d) `/backtest` | A yearly total of all tries stands on `/research/finder` (SF 1.4, 1.7) |
 
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26)** — owner review r1 PASS WITH PATCHES, all 13 patches applied in

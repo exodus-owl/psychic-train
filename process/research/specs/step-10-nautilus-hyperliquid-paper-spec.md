@@ -16,9 +16,9 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 | In this spec | Now |
 |---|---|
 | (a) all of it: `NautilusHyperliquidGateway`, node, live connection, dead man's switch | **Not built.** A thin gateway of our own behind the same `VenueGateway` contract: `POST /exchange`, own order ids, asking again after every order (TS 4, Step 10, and TS 9). The table in TS says what takes the place of each part |
-| (b) keys | One key, given by systemd's `LoadCredential=` |
-| (c) phase 2, 42 days | Counted **per strategy**. At most six strategies at a time (SF 6.2) |
-| (d) Non-goals: spot | Spot BTC and ETH come as phase 10B, after perpetuals work (TS 4) |
+| (b) keys and guard | One key, given by systemd's `LoadCredential=`. The import guard drops `nautilus_trader`, `host_nautilus` and `gateway_nautilus` and names the module of the own gateway |
+| (c) phase 2, 42 days | Counted **per strategy**, with at least 10 pretended fills and a daily check that agrees; 42 days without 10 fills is "not enough", not "passed". At most six strategies at a time (SF 6.2) |
+| (d) Non-goals: spot | Spot BTC and ETH come as phase 10B, after perpetuals work: looked up by name **and** fixed token id, price check of 1 % before buying, and at the end one real buy and sell of 10 to 15 dollars with the owner there (TS 4, TS 9) |
 | Drills | The list grows (TS 4) |
 | Packages | `hyperliquid-python-sdk` and `eth-account`, fixed by hash; no `nautilus_trader` |
 

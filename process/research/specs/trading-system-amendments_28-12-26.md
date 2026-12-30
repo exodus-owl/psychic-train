@@ -146,9 +146,10 @@ Every layer has its own version, is recorded by itself, and can be replaced with
 | Loss in one day, checked every hour | No separate limit: the 150 dollars are the limit | 2%: nothing new. 4%: everything closes |
 
 - Smallest change of a position: 15 dollars **and** 10% of the wanted position, in the replay and live alike.
-- **Advice for the sizes that the owner fills in:** swings of about 30% a year in the trial and 15% from grade 2; shorts together at most half of the account; no new long when its funding costs more than 50% a year. The page shows what swings his sizes gave in the test. Larger swings reach the limits sooner: 22% belongs to swings of 15% (one and a half times).
+- **Hard limits, in the trial too:** all positions together at most 1.0 times the account (borrowing needs a decision of its own, D-55 point 7); shorts together at most 0.5; no new long when its funding costs more than 50% a year (average of 48 hours).
+- **Advice for the sizes that the owner fills in:** swings of about 30% a year in the trial and 15% from grade 2. The page shows what swings his sizes gave in the test. Larger swings reach the limits sooner: 22% belongs to swings of 15% (one and a half times).
 - The honest chance to reach grade 2 for a strategy with a real edge of 1.0 beyond holding: 26% after 12 months, 46% after 24.
-- These limits replace Step 9's fall of 10% for `size_mode = owner`. No calculation raises them; a signature can.
+- These limits replace Step 9's fall of 10% for `size_mode = owner`. No calculation raises them. A signature can, except the 1.0.
 
 ### Momentum spec
 

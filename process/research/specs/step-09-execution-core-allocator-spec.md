@@ -21,6 +21,10 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 | (a) commands and inbox | The unsigned stop gets an optional `strategy_id`: pause, close and stop, stop everything. Going on always needs a signature. New signed commands: start of a strategy, `ack_replay_mismatch` |
 | (a) import boundary | `api.analytics.strategies` is allowed by name; its own purity test (TS 4, "Guard") |
 | Market data for decisions | The order program keeps its own closed candles of Hyperliquid and works out the list of coins itself (TS 3.1) |
+| Addendum MF: "factor results never reach the allocator" | Lifted for layer 3 in `api/analytics/strategies/` (D-55 point 6) |
+| Spot | Two pockets: separate balances for spot and perpetuals, else arming is refused. Spot never backs a perpetual and stands outside the common shock, the loss limits of the perpetuals and the emergency close. Balance against ledger before every order; at most two orders per coin per day and a largest turnover per week (TS 4) |
+| (c) stops, orders, margin | Own margin for every perpetual, BTC and ETH too; shared margin refuses to arm. One `reduce_only` stop per strategy and position, a separate order right after the first fill. **No stop after 10 seconds, or a lost connection in that time: Tier 2.** After a restart unsent orders become `aborted-on-restart` (TS 4) |
+| When no new trade is allowed | A larger size or limit counts 24 hours after the signature. A waiting time per coin after a stop. No short in a coin that is being removed or whose shorts pay more than 25 % a year; no new long when its funding costs more than 50 % a year. Nothing new while `replay_mismatch.json` is there, or after 36 hours without a check (TS 4) |
 | Rule set | Gets `StatePlaybook`: one default for all states, and reductions signed by the owner (SF 1.5) |
 | Page | `/trade`: what the system does and why (TS 5). D-55 is recorded with its first PR |
 

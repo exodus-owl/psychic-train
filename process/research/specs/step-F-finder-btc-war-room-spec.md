@@ -514,15 +514,23 @@ Checked on 30-12-26 against all 44 data sets on main and every series the steps 
 | Issuance of Treasury bills | `lake_fred_alfred` when FRED has it | **Adds one id.** Only if S4 finds it nowhere but at the US Treasury does it get its own data set |
 | MVRV, exchange holdings, ETF flows, stablecoins, net liquidity, funding, open interest | What `/bitcoin-context`, `/regime` and `/direction` read today | **Reads the same stored values** through the catalog. Never a fetch of its own |
 | RSI, EMA, ATR, breadth, ETH/BTC, SOL/BTC | Stored prices | Calculated when read, not stored |
-| BTC price per day | `btc_1d` (exchange price for the pages), CoinMetrics in `htf_evidence` (one closing value a day since 2010, for on-chain ratios) | **Early BTC candles is a third, on purpose:** neither of the two has highs and lows before 2017. It is read by the war room and its research page only |
-| Bitcoin's share | `liqtide` (`btc_dom`: the whole market, only a recent past) | **A second, on purpose:** another quantity (a fixed list of coins) with the past that the comparison of cycles needs. The war room shows only this one; Regime and Direction keep `btc_dom`. Never the same name, never on one page |
-| Hyperliquid candles | `lake_hl_perp_bars` for research | The order program keeps its own copy **on purpose**: real money may not depend on the files of the site (amendments, 3.1) |
+| BTC price per day | `btc_1d` (pages), CoinMetrics in `htf_evidence` (one closing value a day since 2010), and the bars of Hyperliquid, Binance and Pair Trading, all from August 2017 or later | **Early BTC candles is added on purpose:** none of these has highs and lows before 17-08-2017, and joining two exchanges in 2017 puts a seam through RSI, ATR and every line. Read by the war room and its research page only |
+| Bitcoin's share | `liqtide` (`btc_dom`: the whole market, only a recent past) | **A second, on purpose:** another quantity (a fixed list of coins) with the past that the comparison of cycles needs. A data set of its own because of its licence (display only) and because it may not hold up the feed of Bitcoin Context. It reads the stored `defillama_stablecoins`, no second fetch. The war room shows only this one; Regime and Direction keep `btc_dom`. Never the same name, never on one page |
+| Hyperliquid candles | `lake_hl_perp_bars` for research; `screener_ohlcv`, `btc_1d`, `eth_1d` for the pages | The order program keeps its own copy **on purpose**: real money may not depend on the files of the site (amendments, 3.1) |
 
-**Doubles that exist today, outside Step F.** They go on the list of Step C; the owner decides, nothing is removed here:
-- **ETF flows:** Farside in dollars (Regime) and BGeometrics in bitcoin (Bitcoin Context). First compare them over the whole period.
-- **Six FRED series:** `fred_liquidity` without a key for the pages, and `lake_fred_alfred` with every revision for research. Once the lake has run for 60 days without a gap the pages can read it, and the first fetch can stop.
+**Doubles that exist today, outside Step F.** The first two go on the list of Step C; the owner decides, nothing is removed here. The others have a reason and stay:
 
-**Guard, with F-1:** a test holds the list "question, data set, reason for a second one". A new `DatasetSpec` that is not on the list, or a second one without a reason, turns CI red.
+| Question | Data sets | Why both, or what to do |
+|---|---|---|
+| ETF flows | Farside in dollars (Regime), BGeometrics in bitcoin (Bitcoin Context) | **Compare over the whole period, then the owner decides** |
+| Five FRED series (`WALCL`, `WDTGAL`, `WTREGEN`, `RRPONTSYD`, `DTWEXBGS`) | `fred_liquidity` without a key for the pages, `lake_fred_alfred` with every revision for research | **When the lake has run for 60 days without a gap, the pages can read it** and the first fetch can stop |
+| Prices of coins | `screener_ohlcv` with `btc_1d` and `eth_1d`; `lake_hl_perp_bars`; `pair_trading_collector`; `lake_xv_binance_usdm` and `lake_xv_binance_hourly` | A page cache with a short memory, full history for research, minutes for pairs, and another exchange for the years before Hyperliquid |
+| Funding and open interest | `perp_positioning` with its copy `lake_perp_mirror`; `lake_hl_funding_all`, `lake_hl_ctx_hourly`; the two Binance sets; `attention_perp_oi` (off) | Live page against full history |
+| Net liquidity, dollar, stablecoins | `liqtide` beside `fred_liquidity` and `defillama_stablecoins` | They come inside LiqTide's one daily answer; no extra fetch |
+
+**Reserve sources of Step R (R2)** are a second source inside an existing data set, never a data set of their own. If the bills come from the US Treasury, they use the adapter that R2 plans for it.
+
+**Guard, with F-1:** a test holds the list "question, data set, reason for a second one" for **every** registered data set. One that is not on the list, or a second one without a reason, turns CI red.
 
 ## 6. Learning and watching
 
@@ -581,14 +589,15 @@ Each slice is useful by itself, has its own PLAN and PR, and holds up no step th
 | F-0 | Spikes S1 to S6; decision texts D-56 and D-57 (written, in the governance file) | - | Now |
 | F-1 | Data 2b, 3, 5, 6, 7 of 5.2 | Step 1 (merged), Step R1 | Beside Step 3 |
 | F-2 | Store and API for drawings and observations | D-56 | Beside Step 3 |
-| F-3 | War room: price, RSI, context pane, timeline and cycles, **drawing** | Step 3 | Directly after Step 3 |
+| F-3 | War room: price, RSI, context pane, timeline and cycles, **drawing** | Step 3, F-2 | Directly after Step 3 |
 | F-4 | Pane "Bitcoin against the rest" | F-1, data 4b switched on | After F-3 |
 | F-5 | Causal events; `/research/btc-cycles`, occurrence only | Step 2 (merged), F-3 | After F-3 |
 | F-6 | Cards from drawings; `/research/finder`; confirmation | F-2, F-5, Step 6 | With Step 6 |
 | F-7 | Campaigns X-A, X-B, X-S; rotation campaign | Step 5, Step 6, Step V map locked and campaigns T and C ended | After Step V-4 |
 | F-8 | Playbook in the rule set: default and reductions, no page | Step 9, D-55 | With Step 9 |
 | F-9 | Reading pictures with AI | Step 8A, D-57 | After Step 8A |
-| F-10 | The league's list, weekly cost report in words | Steps 10, 11 | With Step 10 |
+| F-10a | The league's list on `/research/finder` (6.2) | Step 10, F-6 | With Step 10 |
+| F-10b | Weekly cost report in words (6.4) | Step 11 | With Step 11 |
 
 F-3 gives the owner the page he asked for soonest: its data is almost all there. The brief's first item (the Hyperliquid archive) is done.
 
@@ -610,8 +619,8 @@ F-3 gives the owner the page he asked for soonest: its data is almost all there.
 |---|---|---|
 | D-40 | Checked: `/research/btc-cycles` and `/research/finder` are sub-pages of an approved route. No amendment | - |
 | **D-56** (approved 30-12-26; full text in `governance-d39-d42-draft.md`) | One page `/btc-war-room` may exist as a charts page (exception to the North Star non-goal). D-2 holds in full: the owner's own drawings and words, plain series and neutral events; no computed phase, vote, score, level or exposure. Drawings are owner data outside the repository | **Approved 30-12-26** |
-| **D-57** (proposed; full text there too) | **Amends D-41 and D-46:** the research agent may read pictures and notes that the owner releases one by one, by Batch, within the same 5 USD and at most 0.50 of it. It returns an interpretation card and nothing else. No card is tested before the owner confirms it | Waits; only needed for F-9 |
-| D-55 | Not changed by this spec. Point 8 holds the owner's answer O-10 (own unproven rules, at most 10%); O-1 and O-2 are in its text too | **Approved 30-12-26** |
+| **D-57** (proposed; full text there too) | **Amends D-41, D-46 and D-55 point 10, for picture cards only:** the research agent may read pictures and notes that the owner releases one by one, by Batch, apart from the scheduled search of Step 8A, within the same 5 USD and at most 0.50 of it. It returns an interpretation card and nothing else. No card is tested before the owner confirms it | Waits; only needed for F-9 |
+| D-55 | Point 8 holds the owner's answer O-10 (own unproven rules, at most 10%); O-1 and O-2 are in its text too | **Approved 30-12-26** |
 
 The brief suggests D-52 for new decisions; that number is taken. D-55, D-56 and D-57 are given out here; the next free one is D-58.
 

@@ -21,6 +21,8 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 | (i) "It fails closed": sleeves wind down by half a day | For the strategies: no reading, or one older than 8 hours, means nothing new and nothing larger; open positions follow their own rules and stops |
 | (e) playbook per state | One default for all states and signed reductions; anything larger only after 30 stretches and a passed test (SF 1.5) |
 | (g) campaigns T, C, K | **Not changed.** The new campaigns start after them (SF 7.1) |
+| (f) inputs | Price first. Any other input is added alone, one at a time, and stays only when the compass is better with it. Every comparison that looks at returns is written in Step 6's ledger before it runs. `ref-1` of campaign T is unchanged (TS 4, Step V) |
+| (o) `V-G16` | The refusal with real money stays for the brake of campaign T and for every mode but `size_mode = owner` |
 | (k) 23 and 24, Annex | Coins beyond BTC and ETH, and shorts: yes, by D-55. Leverage above 1.0 and shares: still no |
 
 ## Summary

@@ -516,17 +516,23 @@ From three research reports, checked against the sources and the live API, and j
 
 **Build order from today.** Every line needs its own plan, an independent check and the owner's go.
 
-| Order | What | Beside it | Waits for |
+| # | Main line | Beside it, from left to right | First PR records |
 |---|---|---|---|
-| 1 | V-1 (direction readings), parts 4 and 5; server pieces S3 and S5 | F-2 (where drawings and notes are kept) | - |
-| 2 | Step 3 (chart stack), with spike S5 for drawing | F-1 (missing series, two new data sets, guard on doubles) | F-1: an answer about the sources |
-| 3 | F-3 (war room), then F-4 (rotation chart) | Step 4 | Step 3; F-4 also F-1 |
-| 4 | F-5 (finding legs, own lines followed) and Step 5 (test engine) | V-3, V-4 | F-1, F-3 |
-| 5 | Step 6 (honest testing, the two grades), then F-6 (page of the finder) | - | server with 16 GB |
-| 6 | Step 7, then Step 8 and 8A | F-7 (exit and rotation tests) after V-4 | Step 6 |
-| 7 | Step 9 (order program, `/trade`) with F-8 | - | Step 5, 6 |
-| 8 | Step 10 (own gateway, pretend money), then 10B (spot) with F-10 | F-9 (notes to rules) after Step 8A | server |
-| 9 | Step 11 (real money), Step 12C | Step C after its own go | 42 days per strategy, signature |
+| 1 | Step R, phase R1 (done) | nothing | D-48 |
+| 2 | Step 1 + MF-1b (done) | R2, R3, O-0, MF-2a, V-0 (V-0 done) | D-39; D-44 (MF-2a); D-49 (Step O) |
+| 3 | Step 2 + MF-3 + S34 (done) | O-1, then R4a; MF-2b | - |
+| early Q | Step Q, E-1 and E-2 (done) | V-1 (being built); F-0 (tryouts); F-2 (where drawings and notes are kept) | D-51; D-52 (V-1); D-56 (F-2) |
+| 4 | Step 5 + MF-4 | Step 3 (with the drawing tryout S5), then F-3 (war room; also needs F-2), then F-5 (legs, own lines), then Step 4; F-1 (missing series), then F-4 (needs F-3 too); V-2; O-2 | D-40 |
+| 5 | Move to the home server with 16 GB, may be earlier | - | D-43, D-45 (done with S1) |
+| 6 | Step 6 + MF-5, MF-6, then F-6 (page of the finder; needs F-2 and F-5) | O-3 | - |
+| 7 | Step 7 + MF-7a | Step 9 with F-8, then V-5 | D-41 before Step 7 EXECUTE; D-42 (Step 9); D-55 (`/trade`) |
+| 8 | Step 8 + MF-7b | Step 10 (own order gateway) with F-10a, then 10B (spot); after a second go V-3 (needs Step 7), then V-4 (needs Steps 5 and 6), then F-7 | - |
+| 9 | Step 8A | F-9 (reading pictures with AI, only after a yes to D-57); R4b, R5, O-4 | D-46; D-57 |
+| 10 | Step 11 with F-10b (weekly cost report), then 12C | - | - |
+| 11 | Step Q, the rest | - | - |
+| 12 | Step C | - | - |
+
+The same table stands in `process/context/planning/big-upgrade-map.md`; change both or neither. A strategy goes to real money only after 42 days of pretend trading and a signature.
 
 **What changed per step:** the block at the top of each spec. No change: Step G text apart from the decisions, Step O.
 

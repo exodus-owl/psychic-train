@@ -17,7 +17,7 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 |---|---|
 | (b) K12, the old BTC legs chart | **Stays protected:** the owner refused its removal on 22-12-26. When the war room can draw legs (SF, slice F-5) he is asked once more; without his yes nothing goes |
 | (c), (d) ledger | Nothing of NautilusTrader is ever installed, so nothing of it has to be removed |
-| Double data | Two questions for the owner: ETF flows come from Farside and from BGeometrics; six FRED series are fetched twice (SF 5.4). Compare first, remove only after his yes |
+| Double data | Two questions for the owner: ETF flows come from Farside and from BGeometrics; five FRED series are fetched twice (SF 5.4). Compare first, remove only after his yes |
 | Protected list | Also `<SCREENER_DATA_ROOT>/observations/`: drawings and notes of the owner |
 
 ## Summary
