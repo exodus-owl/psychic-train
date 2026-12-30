@@ -17,8 +17,14 @@ SERIES = {
 }
 
 
+def by_moment(name: str, rows: pd.Series) -> pd.Series:
+    """By the hour the fast lane asks for. The store puts a funding payment at the hour that opens its period; the lane counts
+    it at the hour it is paid, when it becomes known. Every other row stands at the hour it describes in both."""
+    return rows.shift(freq='h') if name == 'funding' else rows
+
+
 def read(known_by: datetime, start: datetime) -> dict[str, pd.Series]:
-    """What was known at `known_by`, per series, by the hour it belongs to. A series that is not in the store is absent;
+    """What was known at `known_by`, per series, by the hour of `by_moment`. A series that is not in the store is absent;
     a store that is missing, busy or broken gives nothing at all."""
     try:
         with cs.reader() as con:
@@ -30,5 +36,5 @@ def read(known_by: datetime, start: datetime) -> dict[str, pd.Series]:
     except (cs.LakeUnavailable, cs.LakeBusy):
         return {}
     rows = rows[rows['value'].notna()]
-    return {wanted[sid]: pd.Series(part['value'].to_numpy('float64'), index=pd.DatetimeIndex(part['event_ts_utc']).tz_convert('UTC'))
+    return {wanted[sid]: by_moment(wanted[sid], pd.Series(part['value'].to_numpy('float64'), index=pd.DatetimeIndex(part['event_ts_utc']).tz_convert('UTC')))
             for sid, part in rows.groupby('series_id')}

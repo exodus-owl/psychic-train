@@ -15,7 +15,7 @@ from api.analytics.direction_state.accept import CALCULATED, NO_DATA, accept
 from api.analytics.direction_state.fast import fast_lane, fast_sources
 from api.analytics.direction_state.profile import DirectionProfile
 from api.analytics.direction_state.start_model import START_MODEL
-from api.data import cache, direction_computed_store as store, experiments_queue as queue
+from api.data import cache, direction_computed_store as store, direction_fast_bars, experiments_queue as queue
 from api.data.dataset_registry import default_toggles_path
 from api.data.direction_store import digest
 from api.scripts import research_worker
@@ -69,6 +69,24 @@ def test_a_later_hour_changes_no_earlier_answer():
     before, after = rows(data, '2026-11-15')[0], rows(changed, '2026-11-15')[0]
     pd.testing.assert_frame_equal(before[before['at'] <= cut], after[after['at'] <= cut])
     assert not before.equals(after)
+
+
+def test_the_payment_of_the_next_hour_is_not_seen():
+    """A funding row stands at the hour that opens its period: the one that begins now is paid in an hour."""
+    data, fund = series(), direction_fast_bars.SERIES['funding']
+    rng = np.random.default_rng(3)
+    data[fund] = pd.Series(rng.normal(1e-5, 1e-5, len(data[BTC])), data[BTC].index)
+    fast = {'boundary': 1.0, 'inputs': [{'id': 'f', 'source_id': 'fast.funding_24h_rel', 'contribute': True, 'weight': 1.0,
+                                         'suggestion': {'lower': -1.0, 'upper': 1.0, 'higher_is_positive': True}}]}
+    rules = profile().model_copy(update={'fast': type(profile().fast).model_validate(fast)})
+    cut = pd.Timestamp('2026-11-20T08:00Z')
+    before = rows(data, '2026-11-18', rules=rules)[0].set_index('at')['fast_reading']
+    assert before[:cut].notna().all()
+    for sign in (1, -1):                                                                         # whatever it said at `cut`
+        changed = data | {fund: data[fund].where(data[fund].index < cut, float(sign))}           # from the hour that begins there
+        after = rows(changed, '2026-11-18', rules=rules)[0].set_index('at')['fast_reading']
+        pd.testing.assert_series_equal(before[:cut], after[:cut])
+        assert after[cut + pd.Timedelta(hours=4)] == sign
 
 
 def test_a_missing_hour_gives_no_day_and_never_a_smaller_one():
