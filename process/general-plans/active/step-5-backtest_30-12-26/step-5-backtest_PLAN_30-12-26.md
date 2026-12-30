@@ -27,12 +27,12 @@ The site can already say what the compass says now, and how often each market st
 In: S5 (a) to (f), addendum MF-4, TS section 4 "Step 5", TS 3.1 step A and the price part of step B, TS 3.2 (the shared folder and the three strategies as code), the exit building blocks of SF 3.2.
 Out: every non-goal of S5 except spot; the kind `trend_book` (SV, phase V-4); the locked numbers of any strategy (its own plan, with Step 6); campaigns, grades, statistics and the ledger (Step 6); orders (Step 9); any route or page.
 
-## Facts checked for this plan (30-12-26, `main` `b536e4cc`, #434 `c58a4ac4`)
+## Facts checked for this plan (30-12-26, `main` `9e627e37`)
 
 | # | Fact | Consequence |
 |---|---|---|
 | F1 | `direction_state/accept.py` is on `main` and is the only place with the rule for "accept" (V-G1). It has **no memory**: an old reading is not kept | S5's text "the earlier confirmation is kept" is out of date. P2 |
-| F2 | #434 adds `price_sources(today, daily)`: 22 of the catalogue's sources from any daily bars, and `direction_replay.py`: all five lanes every 4 hours since 2021, from hourly Binance futures bars | `catalogue.py` and `lanes.py` of S5 become a few lines. PR 2 needs #434 merged |
+| F2 | `main` has `price_sources(today, daily)` (#434): 22 of the catalogue's sources from any daily bars, and `direction_replay.py`: all five lanes every 4 hours since 2021, from hourly Binance futures bars | `catalogue.py` and `lanes.py` of S5 become a few lines. `direction_replay.read` itself is **not** used: it knows no `ingest_cutoff` and starts in 2020 |
 | F3 | `ohlcv:hyperliquid-perp:*` (S5's bars) is a copy of a page cache of 200 bars. The archive series `ohlcv:hyperliquid-perp-all:<coin>:{1h,4h,1d}` holds every coin, 208 days of hours and all days | P4 |
 | F4 | `funding:hyperliquid-perp-all:<coin>:1h:rate` stands at the hour that **opens** the period, S5's event series at the payment. Old eight-hour payments are already divided over their hours by the store | P4. Read at the wrong end, funding is an hour late |
 | F5 | The hourly archive since 21-12-26 holds the margin table of **all 235** names (7 tables, the same in all 257 files). BTC, ETH, SOL and HYPE have two tiers. 177 names are tradable, 90 of them with a highest leverage above 3; 8 are `strictIsolated` | S5 and MF expected BTC and ETH only and a guess for the rest. P5 |
@@ -48,12 +48,12 @@ Out: every non-goal of S5 except spot; the kind `trend_book` (SV, phase V-4); th
 | # | Point | Choice |
 |---|---|---|
 | P1 | One engine | **One core, five deciders.** `engine.replay(market, decisions, account, cost)` walks the bars, fills, pays and books. `direction_single`, `basket`, `strategy_book` and `xs_factor` only say which positions they want and when; V-4's `trend_book` will too. No kind has fills, costs or a ledger of its own |
-| P2 | Lanes (differs from S5 (b)) | `accept()` and `price_sources()`, nothing of our own. An input that is late gives no reading, as on the site. S5's `confirmed` with a memory exists only in the parity command, for the owner's own past |
-| P3 | Bars for the compass (differs from S5 (e)) | The same as the Compass history: days with all 24 hours of `ohlcv:binance-usdm-hourly:{BTC,ETH}USDT:1h:close`, through `direction_replay.read` and `days_of`. One question, one data set. The parity command compares with the page copy `ohlcv:hyperliquid-perp:BTC:1d` instead, because the stored readings of the owner came from it |
-| P4 | Venues and series (differs from S5 (e)) | `hyperliquid`: bars and funding of `hyperliquid-perp-all` for every coin, BTC and ETH too. `binance`: `ohlcv:binance-usdm` (days) and `binance-usdm-hourly` (hours, three coins), `funding:binance-usdm:*:{1h,2h,4h,8h}`. One reader turns every funding series into "rate paid at the end of hour h". Fallback for a missing Hyperliquid hour as in S5 d2, BTC and ETH only. A cell with bars of two venues cannot be made |
-| P5 | Margin tables (differs from S5 d3, MF 8.8) | `margin_tiers.json` holds every name with its table, made from the archive by a small command, with day, source file and checksum. Before 21-12-26 the oldest table, `tier-table-backdated`. A name that is in no table: highest leverage 3, `assumed-margin-tier` |
+| P2 | Lanes (differs from S5 (b)) | `accept()`, `price_sources()` and `direction_listed.observe()`, nothing of our own. An input that is late gives no reading, as on the site. S5's `confirmed` with a memory exists only in the parity command, for the owner's own past. **Sources:** the 22 price sources; the listed FRED sources (#433), whose series come through `decision_frame` with their FRED versions, with the clock of the page (period closed, counts from 12:00 UTC the next day, at most five days older). **Refused with `unsupported-source`:** `liqtide.*` (S5 (e) expected it in the store; no job stores it, so this differs from S5) and `justowling_htf_bottom_evidence` (as S5) |
+| P3 | Bars for the compass (differs from S5 (e)) | The series and the daily bars of the Compass history: days with all 24 hours of `ohlcv:binance-usdm-hourly:{BTC,ETH}USDT:1h:close`, read through `backtest/data.py` with `decision_frame(..., ingest_cutoff=C, availability="exchange_close")`, made into days with `direction_replay.days_of`. Never `direction_replay.read` (F2). One question, one data set. The parity command compares with the page copy `ohlcv:hyperliquid-perp:BTC:1d` instead, because the stored readings of the owner came from it |
+| P4 | Venues and series (differs from S5 (e)) | `hyperliquid`: bars and funding of `hyperliquid-perp-all` for every coin, BTC and ETH too. `binance`: `ohlcv:binance-usdm` (days) and `binance-usdm-hourly` (hours, three coins), `funding:binance-usdm:*:{1h,2h,4h,8h}`. One reader turns every funding series into "rate paid at the end of hour h". Fallback for a missing Hyperliquid hour as in S5 d2, BTC and ETH only. A cell with bars of two venues cannot be made. **Spread:** `perp:hyperliquid-ctx:<coin>:1h:impact_spread_bps`, the middle value of the last closed UTC day (MF 8.7), for every coin; for BTC and ETH before 21-12-26 `perp:hyperliquid:<coin>:1d:impact_spread_bps`. **Cap:** every Hyperliquid row is held against the cap of its date (constants imported from `lake_archive_ingest.py`), whatever its flag: a row marked `provider_flagged` is not skipped but raises `FundingIntegrityError` when it is above it |
+| P5 | Margin tables (differs from S5 d3, MF 8.8) | `margin_tiers.json` holds per name a list of tables, each with `effective_from`, made from the archive in order of time by a small command that adds an entry when a table changes and never alters an old one; with source file and checksum. At moment `t` the newest entry with `effective_from <= t` counts. Before 21-12-26 the oldest one, marked `tier-table-backdated`. A name that is in no table: highest leverage 3, `assumed-margin-tier` |
 | P6 | Spread | As S5 d1 and MF 8.7. `direction_single` and `basket` refuse a day without a measured spread (`impact-spread-gap`). `strategy_book` and `xs_factor` use the prior by traded volume, marked `assumed-spread`. The prior is one file; it is frozen, with its checksum in every result, when 30 days of contexts are in, and never below what F6 measured |
-| P7 | **Real prices are locked** `[NEW]` | `backtest_run` works only on a store that carries the mark of a made-up store (`lake/FIXTURE`). Only `made_up_store.py` writes that mark, and only into an empty folder that it makes itself; it refuses a folder with anything in it, so the real store can never get it. On the real store the job ends with `needs-trial-ledger` **before** the first read. Step 6 replaces this one check by its ledger. No setting and no command line turns it off |
+| P7 | **Real prices are locked** `[NEW]` | A result needs what happened **after** the decision, and that comes through one door: `outcome_frame`. It and the job `backtest_run` refuse every store, unless `lake/FIXTURE` stands in it **and** every row of `ingest_runs` has a `source_version` that begins with `made_up_store@`. A copy of the real store with the mark put in by hand is therefore refused too: `needs-trial-ledger`, before one value is read. Only `made_up_store.py` writes the mark and such runs, only in an empty folder that it makes itself. Only `data.py` can make an `OutcomeFrame`, and `engine.replay` takes nothing else (AST guard; tests are the exception). `decision_frame` is open: it gives what the compass said, as the page Compass history does, and the parity command needs it on the real store. That command may not import `engine`, `ledger`, `costs`, `funding`, `margin`, `report` or `outcome_frame` (AST guard). Step 6 replaces this one check by its ledger. No setting turns it off |
 | P8 | Strategies are code without numbers | `api/analytics/strategies/` gets the building blocks and three strategies. **Every number is a required setting without a default.** Tests use made-up numbers. The locked numbers come with the plan of each strategy (TS, line 11). What the owner approved without a number is not filled in here |
 | P9 | Spot | Spot legs: real spot fees of Hyperliquid (taker 0.070 %, maker 0.040 %), no funding, no margin. Prices of BTC and ETH: the hourly futures bars of P3, marked `spot-price-proxy`; the difference between the two is counted when F-1 brings Kraken's spot days. The prefix is a closed setting of the venue, so that change is one line |
 | P10 | SV's `trend_rules.py` | Not made a second time. Channel, true range and the state of one position live in `strategies/rules.py`; V-4 imports them from there. SV's text gets that line |
@@ -61,7 +61,7 @@ Out: every non-goal of S5 except spot; the kind `trend_book` (SV, phase V-4); th
 | P12 | Loss budget and pauses | **Reported, not applied.** Going on after a pause needs the owner's signature, which cannot be replayed. The report gives the day a strategy would have paused and its result from then on |
 | P13 | Stops | On hour bars; where only days exist on day bars, marked `stop-check-1d`. In one bar the stop comes before a better price. Fill: the trigger, or the next open after a jump. In a wild hour (over 10 %; on day bars a wild day) 10 % worse than the trigger, BTC and ETH 3 %, but not past the bar's worst price. The report shows the result without that rule too |
 | P14 | Leaving the exchange | `strategy_book` follows TS: the last known settlement price, else the worst price of the last day. `xs_factor` keeps MF 4.4 and 8.9, because its trials are written down that way |
-| P15 | The store on Linux (differs from S5 "deploy untouched") | The API keeps one read-only connection to the store open for as long as it lives, on Linux only; `maintain()` closes and opens it around its own window. Kept in `catalog_store.py`, started in the lifespan of `api/main.py` |
+| P15 | The store on Linux (differs from S5 "deploy untouched") | On Linux only, `catalog_store.py` keeps one read-only DuckDB connection with the store attached (limit 64 MB), **outside** `_LAKE_GATE.shared()`, so that `maintain()` never waits for it. Opened in the lifespan of `api/main.py` when `catalog.sqlite3` exists, else at the end of the first `_writer()` that made it. `maintain()` closes it just before `_LAKE_GATE.exclusive()` and opens it again in `finally`; the lifespan closes it at the end. **Not a handle of Python's `sqlite3`:** DuckDB has an SQLite of its own, and with two copies in one process on Linux, closing a file in one drops the locks of the other. The next DuckDB reader that closes would think it is the last one and delete `-wal` and `-shm`. (SQLite, "How To Corrupt An SQLite Database File", 2.2.1; it is also why `_LAKE_GATE` exists) |
 | P16 | Where it runs | CI for every gate. The speed and memory gate (G16) on CI, and once on the server; that last run belongs to the closing of the step, not to the merge of PR 3. On the PC the worker stays off; a run by hand on made-up prices is allowed when 1.5 GB is free (`low-memory-deferred`) |
 | P17 | Record of the price part of layer 3 (TS 7) | No daily file. The numbers follow from stored bars, and the store already knows when each bar became known. One function gives the list as it was on any day; a test proves that a later bar changes no earlier list |
 | P18 | `target_series` in `basket` | Built and tested on made-up series, as S5 asks. No real one exists; a spec that names an unknown series is refused |
@@ -72,7 +72,7 @@ Out: every non-goal of S5 except spot; the kind `trend_book` (SV, phase V-4); th
 | PR | Contents | Gates | Needs |
 |---|---|---|---|
 | 1 Money | `spec.py` (models, codes), `costs.py`, `funding.py`, `margin.py` with its table and command, `ledger.py`. Pure: numbers in, numbers out | G10, G11, G12, G13 (parts without a replay), T1 | Nothing. Can start at once |
-| 2 Time and compass | `data.py`, `clock.py`, `compass.py` (takes the place of S5's `catalogue.py` and `lanes.py`), `backtest_parity.py`, the lock of P7 with `made_up_store.py` | G3, G4, G5, G6, G8 (decisions), G9, T2 | #434, PR 1 |
+| 2 Time and compass | `data.py`, `clock.py`, `compass.py` (takes the place of S5's `catalogue.py` and `lanes.py`), `backtest_parity.py`, the lock of P7 with `made_up_store.py` | G3, G4, G5, G6, G8 (decisions), G9, T2 | PR 1 |
 | 3 Engine | `engine.py`, `report.py`, `direction_single`, slow and fast path, job kind `backtest_run`, P15 | G1, G2, G7, G8 (future bars), G10 and G13 complete, G15, G16, T3 | PR 2 |
 | 4 Basket | `basket`, BTC hedge, four operations in Step 2's registry | G14 | PR 3 |
 | 5 Strategies | `strategies/{rules,room,selection,book_rules,spot_season,trend_legs,strong_weak}.py`, purity guard | T4, T5, T6 | Step 2 (merged). Can be reviewed beside PR 4 |
@@ -84,7 +84,7 @@ S5's file list changes accordingly: `catalogue.py`, `lanes.py` and `signals.py` 
 ## Touchpoints
 
 - **New:** `api/analytics/backtest/**`, `api/analytics/strategies/**`, `api/scripts/{backtest_parity,made_up_store,margin_tiers}.py`, the tests named in the proof list.
-- **Changed:** `api/scripts/research_worker.py` and `api/data/experiments_queue.py` (one kind, `enqueue --spec`), `api/data/catalog_store.py` (`CAUSAL_MODULES`, P7, P15), `api/main.py` (lifespan, P15), `api/analytics/transforms/registry.py` with its closed list in `test_transform_separation.py` (PR 4), `test_causal_canary.py`.
+- **Changed:** `api/scripts/research_worker.py` and `api/data/experiments_queue.py` (one kind, `enqueue --spec`), `api/data/catalog_store.py` (one line in `CAUSAL_MODULES`; P15), `api/main.py` (lifespan, P15), `api/analytics/transforms/registry.py` with its closed list in `test_transform_separation.py` (PR 4), `test_causal_canary.py`.
 - **Docs per PR:** `current-state.md` and `MASTER-PLAN.md` (P18). D-40 is approved but not in `decisions.md` yet: PR 3 records it, unless Step 3's first PR did. The spec branch gets the lines of P2 to P5 and P10 before PR 1 is merged.
 - **Untouched:** all of `web/`, every router and model of the site, `direction.py`, `accept.py`, the state map, Pair Trading, Perp, Narrative, every dataset. No new package. `history.sqlite3` is only read, and only by the parity command.
 
@@ -111,10 +111,10 @@ S5's file list changes accordingly: `catalogue.py`, `lanes.py` and `signals.py` 
 9. Six cost cells, breakeven, spread of the last closed day, prior and its mark (P6).
 
 **PR 2 Time and compass**
-10. The lock (P7): the job, the parity command and a direct call, each on a store without the mark. The command refuses a folder that is not empty.
-11. `decision_frame` and `outcome_frame`, two types that cannot be exchanged. `decision_frame` joins `CAUSAL_READERS`.
+10. The lock (P7): the job and a direct `outcome_frame`, each on (a) a store without the mark, (b) a copy of a real store with the mark put in by hand, (c) a made-up store with one real run added. `made_up_store.py` refuses a folder that is not empty. The parity command works on a store without the mark and is refused by the guard when it imports something with money in it.
+11. `decision_frame` and `outcome_frame`, two types that cannot be exchanged. `data.py` has its own `CAUSAL_READERS = {"decision_frame": decision_frame}` and its path joins `catalog_store.CAUSAL_MODULES`; `catalog_store` itself never imports it (`test_transform_separation.py`). `test_backtest_canary.py` runs the disturbances of the canary on `decision_frame`, with `ingest_cutoff`: a run added after the cutoff changes nothing.
 12. The grid of decisions, fills after the decision, availability; `LookaheadError`.
-13. The compass at every decision through `accept` and `price_sources` (P2, P3), with the fast lane and the state for strategies that ask for it.
+13. The compass at every decision through `accept`, `price_sources` and `observe` (P2, P3), one failing spec per refused source, with the fast lane and the state for strategies that ask for it.
 14. The parity command: lanes, and observations against the page copy. It reads, compares and prints counts; it has no profit in it (P7).
 
 **PR 3 Engine**
@@ -156,7 +156,7 @@ S5's file list changes accordingly: `catalogue.py`, `lanes.py` and `signals.py` 
 | Gate | Pass when | Test | PR |
 |---|---|---|---|
 | G1 | S5 G1; the folder list of the worker does not grow | `test_backtest_isolation.py` | 3 |
-| G2 | One spec per code, no read of the store | `backtest/test_spec.py` | 1, 3 |
+| G2 | One spec per code, no read of the store; among them `unsupported-source` (P2), `no-hl-perp`, `non-pit-universe` (S5-05) and an unknown `target_series` (P18) | `backtest/test_spec.py` | 1, 3 |
 | G3 | 200 stored events, all states, byte for byte | `test_lane_parity.py` | 2 |
 | G4, G6 | The owner's real history: 100 %, files unchanged | `backtest_parity.py` on the PC, by hand | 2 |
 | G5 | 400 days: the same sources as the page, value for value | `test_compass_parity.py` | 2 |
@@ -171,11 +171,12 @@ S5's file list changes accordingly: `catalogue.py`, `lanes.py` and `signals.py` 
 | G15 | Same spec, same bytes; another commit, cutoff, table or package version gives another digest | `test_determinism.py` | 3 |
 | G16 | 2019 to November 2026, one coin, six cells: at most 20 s and 1.5 GB on the server; CI suite at most 120 s | `test_perf.py` (`timing`), and once on the server | 3 |
 | G17 | All guards green, no file under `web/` changed | CI | all |
-| T1 `[NEW]` | Every name of the archive's newest answer has the same table in `margin_tiers.json` | `test_margin.py` | 1 |
-| T2 `[NEW]` | A store without the mark: `needs-trial-ledger` with zero reads, for the job, the engine and the command. A planted way around it is red | `test_real_prices_locked.py` | 2 |
-| T3 `[NEW]` | Linux: the worker's user reads the store with the API running and idle, and after `maintain()`; without P15 the test is red | `test_lake_open_on_linux.py` | 3 |
+| T1 `[NEW]` | Every name of the archive's newest answer has the same table as its newest entry in `margin_tiers.json`; a coin whose table changes on day D has the old one before D and the new one from D on. Planted: always the newest | `test_margin.py` | 1 |
+| T2 `[NEW]` | The three stores of step 10: `needs-trial-ledger` with zero reads of values, for the job and `outcome_frame`; the guards on who may make an `OutcomeFrame` and on the imports of the parity command, each red on a planted way around | `test_real_prices_locked.py` | 2, the job in 3 |
+| T3 `[NEW]` | Linux, two processes, the worker without write right on the folder: it reads with the API idle; after a reader inside the API has opened and closed; after `maintain()`; after a failed backup; and when the store is made only after the API started. `maintain()` does not wait for the kept connection. Red without P15, and red with a handle of Python's `sqlite3` in its place | `test_lake_open_on_linux.py` | 3 |
 | T4 | The strategy folder is pure; a setting without a value is refused; no number stands in the code as a default | `test_strategies_pure.py` | 5 |
 | T5 | Hand-made examples: SF's X0 to X5 and the short mirror of X0 to X3; SV's four examples (jump below the stop on the day of an add, jump up, long wick, total never above 1.0) | `strategies/test_rules.py` | 5 |
+| T4b | `room` and `book_rules`: less room at once, more only for a new or larger trade; no compass or one older than 8 hours: nothing new, nothing larger. Every limit of P11 just inside and just outside: 15 dollars and 10 %, 10 dollars (counted), total 1.0, shorts 0.5, funding 50 % and 25 % over 48 hours, common shock, half room from `D/2` to `D/4` | `strategies/test_book_rules.py` | 5 |
 | T6 | A list of a past day does not change when later bars, a removal or a listing are added | `strategies/test_selection.py` | 5 |
 | T7 | Opposite wishes: first one in keeps the side, ties by the fixed order, counts and missed result exact; alone never blocked | `test_strategy_book.py` | 6 |
 | T8 | Spot has no funding, no margin, no liquidation, and is not in the limit of the shock; both pockets add up to the micro-dollar | same | 6 |
@@ -183,7 +184,8 @@ S5's file list changes accordingly: `catalogue.py`, `lanes.py` and `signals.py` 
 | T10 | The three shocks equal a sum by hand on three books, among them one with shorts and one with only spot | same | 6 |
 | T11 | `late_hours`: openings eight hours later, closings on time | same | 6 |
 | T12 | A coin that leaves: settlement price, else worst of the last day; a day before the removal nobody knows of it | same | 6 |
-| AC-MF-7, 17 to 24 | As MF | `xs_factor/test_*.py` | 7 |
+| T13 | The day on which a strategy would have paused at 30 % and its result before and after (P12); both yardsticks of SF 1.3 equal a sum by hand; the largest size at 1 % of the trade in an hour, and no such statement when the shares between strategies change | `test_strategy_book.py`, `test_report.py` | 3, 6 |
+| AC-MF-7, 17 to 24, 35 | As MF. AC-MF-35 here: the share of names left out because their data was not known yet is counted, and above 2 % the run fails. Also the twelve cost cells of MF 8.7 (weekend twice the spread, half as maker), and another `constants.json` gives another digest | `xs_factor/test_*.py` | 7 |
 
 Every row has at least one planted mistake that was seen red; the PR text names it.
 
@@ -221,7 +223,6 @@ Close with a table: question, answer, source with date, confirmed or UNVERIFIED.
 
 1. The plan check gives `Gate: PASS`.
 2. The owner types ENTER EXECUTE MODE.
-3. For PR 2: #434 is merged.
 
 ## Resume and Execution Handoff
 
