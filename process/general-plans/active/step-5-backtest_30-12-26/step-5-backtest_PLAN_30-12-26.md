@@ -85,7 +85,7 @@ S5's file list changes accordingly: `catalogue.py`, `lanes.py` and `signals.py` 
 
 - **New:** `api/analytics/backtest/**`, `api/analytics/strategies/**`, `api/scripts/{backtest_parity,made_up_store,margin_tiers}.py`, the tests named in the proof list.
 - **Changed:** `api/scripts/research_worker.py` and `api/data/experiments_queue.py` (one kind, `enqueue --spec`), `api/data/catalog_store.py` (`CAUSAL_MODULES`, P7, P15), `api/main.py` (lifespan, P15), `api/analytics/transforms/registry.py` with its closed list in `test_transform_separation.py` (PR 4), `test_causal_canary.py`.
-- **Docs per PR:** `current-state.md` and `MASTER-PLAN.md` (P18). D-40 is approved but not in `decisions.md` yet: PR 3 records it. The spec branch gets the lines of P2 to P5 and P10 before PR 1 is merged.
+- **Docs per PR:** `current-state.md` and `MASTER-PLAN.md` (P18). D-40 is approved but not in `decisions.md` yet: PR 3 records it, unless Step 3's first PR did. The spec branch gets the lines of P2 to P5 and P10 before PR 1 is merged.
 - **Untouched:** all of `web/`, every router and model of the site, `direction.py`, `accept.py`, the state map, Pair Trading, Perp, Narrative, every dataset. No new package. `history.sqlite3` is only read, and only by the parity command.
 
 ## Blast Radius
