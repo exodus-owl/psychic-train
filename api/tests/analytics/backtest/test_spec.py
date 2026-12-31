@@ -18,7 +18,8 @@ SINGLE = {"kind": "direction_single", "v": 1, "period": {"start": "2026-01-01", 
           "margin": {"mode": "isolated", "leverage": 2.0}, "sizing": {"gross_exposure": 1.0, "mode": "compounding"},
           "initial_equity": 10000.0, "ingest_cutoff": 42, "instrument": "hl:BTC", "direction_config": CONFIG, "signal_lane": "htf"}
 BASKET = {**{k: v for k, v in SINGLE.items() if k not in ("instrument", "signal_lane")}, "kind": "basket", "signal": {"lane": "htf"},
-          "legs": [{"instrument": "hl:SOL", "weight": 0.5}, {"instrument": "hl:HYPE", "weight": -0.5}], "hedge": "hl:BTC"}
+          "legs": [{"instrument": "hl:SOL", "weight": 0.5}, {"instrument": "hl:HYPE", "weight": -0.5}], "hedge": {"instrument": "hl:BTC", "window_days": 60},
+          "short_policy": "short"}
 
 
 def changed(base, path, value):
@@ -96,8 +97,8 @@ def test_more_leverage_than_the_exchange_allows():
 
 
 @pytest.mark.parametrize(("path", "value"), [
-    ("legs.0.weight", 0.6), ("legs.1.instrument", "hl:SOL"), ("hedge", "hl:SOL"), ("direction_config", None),
-    ("signal", {"series": "lake:my-positions"})])
+    ("legs.0.weight", 0.6), ("legs.1.instrument", "hl:SOL"), ("hedge.instrument", "hl:SOL"), ("hedge.window_days", None), ("short_policy", None), ("direction_config", None),
+    ("signal", {"series": "lake:my-positions", "max_age_hours": 48}), ("signal", {"series": "lake:my-positions"})])
 def test_a_basket_that_does_not_add_up(path, value):
     assert code(changed(BASKET, path, value)) == "validation-error"
 

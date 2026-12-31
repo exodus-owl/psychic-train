@@ -252,6 +252,18 @@ Close with a table: question, answer, source with date, confirmed or UNVERIFIED.
 - **P15, two corrections by measurement.** An idle DuckDB connection does not keep the catalog open: DuckDB closes the file after every question. An open transaction does. It is renewed after each write, and when `-wal` passes 32 MB the next writer has the file for itself for a moment. And it is a *writer* that closes, not a reader, that takes `-wal` away beside a handle of Python's `sqlite3`.
 - A yardstick can meet a hole where the strategy had no position. It then says so (`not_possible`), and the result of the strategy stays.
 
+**Part 4 (31-12-26)**
+
+- `hedge` names the coin and the window of the beta (`window_days`), and `short_policy` of a basket has no default: a signal of -1 turns a basket around or closes it, and the description must say which.
+- The beta is that of Pair Trading to the last bit, on the daily closes of the exchange that is replayed. The day before the decision must be there for every coin; in the live years it is stored at about 00:05:30, so a decision needs a later minute.
+- No beta means flat, also with `degraded_policy = hold`.
+- **One liquidated coin closes all:** the others are sold at the close of that hour, not at the unknown moment inside it, and pay the funding of that hour. Orders that wait are cancelled.
+- Orders that make a position smaller go first within an hour: they free the money for the others. For one coin nothing changes.
+- An order for nothing on a coin that is not held needs no price. Before, it stopped the replay when that coin had a hole.
+- A stored series (P18) may go through the five operations and must give a position between -1 and 1. `max_age_hours` says how old it may be. A series is always read as it was known; only exchange prices of the first load count from their close.
+- The yardsticks of a basket are `always-on` (signal +1 every day) and `constant-mix` (its average signal every day), with the same betas.
+- A coin without a perpetual on Hyperliquid gives `no-hl-perp`, for one coin as well.
+
 ## Validate Contract (D-53)
 
 Written by the checker (Antigravity, 30-12-26), who did not write this plan. Copied by the builder from `step-5-plan-check-r2_30-12-26.md`.

@@ -184,7 +184,7 @@ def anything(seed):
     leverage = float(rng.choice([1, 2, 5]))
     twap = int(rng.integers(0, 6))
     execution = Execution(mode="twap" if twap > 1 else "next_open", twap_bars=twap if twap > 1 else None, latency_bars=int(rng.integers(0, 5)))
-    how = dict(cell=CELLS[seed % 6], leverage=leverage, execution=execution, keep_rest=bool(seed % 2))
+    how = dict(cell=CELLS[seed % 6], leverage=leverage, execution=execution, keep_rest=bool(seed % 2), together=seed % 3 == 0)
     return legs, moments, lambda k, e: {c: w * leverage / 2 * e for c, w in wishes[k].items()}, how
 
 
