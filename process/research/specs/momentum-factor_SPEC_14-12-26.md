@@ -251,7 +251,7 @@ At each decision instant `t` (knowledge `≤ t`):
 | U2 not delisted | Not delisted at `t`; a name delisted inside a holding period stays held until settlement (8.9) | b4 `listed`, `absent` |
 | U3 age | `days_listed(t) ≥ 60`, where `days_listed` counts from the first closed 1d bar **with volume above 0** (some series start before the coin can have been listed, e.g. MATIC and RNDR in early 2023) | MF-1 1d bars |
 | U4 activity | 30-day mean daily notional `> 0` with ≥ 24 of the last 30 days having a closed 1d bar | 5.3 |
-| U5 no Hyperp | Not a Hyperp at `t` `[SPIKE: identification. Candidates: a meta field, an oracle-source flag, or HL's published list; fallback: an owner-curated `hyperps.json` with dated entries, like the D-30 keyword file]` | MF-0 |
+| U5 no Hyperp | Not a Hyperp at `t` (31-12-26: Hyperliquid gives no field and no list, only announcements.) `hyperps.json`: per name the first and last day and the announcement; without a last day the name counts as one. Their highest leverage is always 3; none of the 177 names of today is one | MF-0 |
 | U6 not HIP-3 | Default DEX only; HIP-3 DEXes are separate universes (3.3) | b4 (default DEX) |
 | U7 size | `in_top25` / `in_top50`: rank by 30-day mean daily notional among U1–U6 names, ties by name | 5.3 |
 
@@ -363,8 +363,9 @@ later**, North Star Invariant 5 applies. MF-1 therefore splits:
   defines `last_bar_ts`, and `delisted_by(t)` is true when `t > last_bar_ts + 1 day` and the name is absent or
   `isDelisted` in the first b4 capture `[SPIKE]`.
 - Settlement price (answered 26-12-26): the HL docs say perps "settle to the 1 hour time weighted spot oracle price before the
-  scheduled delisting voting time". That average is not in the candles, so the engine settles at the
-  **last closed 1h (else 4h) bar close** and flags `settlement-proxy` per affected trial; a ladder cell re-settles at
+  scheduled delisting voting time". That average is not in the candles. (31-12-26) The engine settles at
+  the oracle price that Hyperliquid keeps showing for a removed name, when that is within 10 % of the last bar
+  (`settlement-frozen-oracle`), else at the **last closed 1h (else 4h) bar close** and flags `settlement-proxy` per affected trial; a ladder cell re-settles at
   ±(one day's realised range) to bound the effect.
 - Daily bars of delisted names are served (U1), so a study on **1d** bars is complete. On **1h and 4h** bars the Hyperliquid
   history before the day-one candle backfill (4.3) is survivorship-incomplete: those stage-2 reports carry the
@@ -664,8 +665,8 @@ point; reported as `dead-zone-drift`, max and mean `|Σ x − target gross|`).
 
 ### 8.7 Cost ladder (extends Step 5 d1)
 
-- Fee `φ`: Hyperliquid taker 0.00045, maker 0.00015 (V2, Tier 0). Stage 1 (Binance USD-M): VIP 0 taker and maker
-  rates as published on the stage-1 creation date `[SPIKE: MF-0 reads and records them]`.
+- Fee `φ`: Hyperliquid taker 0.00045, maker 0.00015 (V2, Tier 0). Stage 1 (Binance USD-M): VIP 0, 0.0005 taker and
+  0.0002 maker for all years (31-12-26; a taker paid 0.0004 until some unknown day after mid-2022).
 - Spread `σ_d` per name: the Step 5 rule (latest closed day's impact spread) from `lake_hl_ctx_hourly` (median of the
   day's hourly values) where it exists; otherwise a **spread prior** by 30-day notional bucket, flagged
   `assumed-spread`: ≥ $500M/day 1 bps; $100–500M 3 bps; $25–100M 8 bps; $5–25M 20 bps; < $5M 50 bps half-spread

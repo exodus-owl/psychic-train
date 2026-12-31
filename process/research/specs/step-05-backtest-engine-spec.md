@@ -27,6 +27,10 @@ The owner approved D-55 (trading system) and D-56 (BTC war room) on 30-12-26. Th
 | (d3) margin tables | Per name a list of tables, each with the moment from which it held, the file it came from and its sha256; made from our archive by `api/scripts/margin_tiers.py`, which adds and never alters. A name in no table: leverage 3, `assumed-margin-tier` (plan P5). This also holds for the Momentum factor, 8.8 |
 | SV `trend_rules.py` | Not made a second time: channel, true range and the state of one position live in `api/analytics/strategies/rules.py`, and V-4 imports them (plan P10) |
 | Six cost cells | A maker order is taken to fill at the reference price and pays no spread, so its three cells are equal |
+| (d1) fees on Binance prices (31-12-26) | Binance's own: 0.050 % taker, 0.020 % maker, for all years. A taker paid 0.040 % until some day after the middle of 2022 that is not known, so early years are 0.01 % on the careful side |
+| (d3) after a liquidation (31-12-26) | `after_liquidation`: `all_lost` (default) or `by_the_exchange`. Hyperliquid first closes in the order book and what is left stays with the trader; only below two thirds of the maintenance margin the exchange takes over the position with its margin. Above 100,000 dollars it closes in steps: counted (`liquidation-over-100k`), not modelled |
+| (a) fast path (31-12-26) | Reads the store once and asks `closed_bars` again only for a period whose bars changed. It does not skip decisions: with one a day there is always something new |
+| (a) `degraded_policy` | `flat` or `hold` |
 
 **STATUS: VALIDATED-DRAFT (SYNCED to main 40987387, 22-12-26)** — owner review r1 PASS WITH PATCHES (2 CRITICAL, 3 HIGH,
 1 MEDIUM), all patched in r2; Q1 = A, Q2 = A. The former POST-MERGE SYNC tags were re-checked against main
