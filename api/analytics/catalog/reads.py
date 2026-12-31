@@ -19,7 +19,7 @@ from api.analytics.catalog import sources
 from api.analytics.catalog.registry import parse_series_id
 from api.analytics.onchain import comparison
 from api.analytics.pair_trading import co_movement
-from api.data import cache, catalog_store, ccxt_adapter, etf_flows_adapter, htf_store, lake_ingest
+from api.data import bitview_adapter, cache, catalog_store, ccxt_adapter, etf_flows_adapter, htf_store, lake_ingest
 from api.data.pair_trading import bar_store, sources as pt_sources
 
 
@@ -98,21 +98,50 @@ def _regime(group: list[dict]) -> dict[str, Rows]:
     return {p["series_id"]: _dated(built[p["instrument"]], "value") for p in group}
 
 
+def causal_mvrv_z(mvrv: pd.Series, realized_cap: pd.Series) -> pd.Series:
+    """Causal MVRV Z-score: `(mcap - rcap) / expanding_std(mcap[:t+1])`, using data strictly `<= t`."""
+    aligned = pd.DataFrame({"mvrv": mvrv, "rcap": realized_cap}).dropna().sort_index()
+    if len(aligned) < 2:
+        return pd.Series(dtype="float64")
+    mcap = aligned["mvrv"] * aligned["rcap"]
+    std = mcap.expanding(min_periods=365).std(ddof=0)
+    z = (mcap - aligned["rcap"]) / std.where(std > 0)
+    return z.dropna()
+
+
 def _bitcoin(group: list[dict]) -> dict[str, Rows]:
     current = htf_store.read_generation()
-    stamp = (str(htf_store.private_root()), current["generation"])
+    sidecar_path = bitview_adapter.sth_sidecar_path()
+    sidecar_stamp = (sidecar_path.stat().st_mtime_ns, sidecar_path.stat().st_size) if sidecar_path.is_file() else None
+    stamp = (str(htf_store.private_root()), current["generation"] if current else None, sidecar_stamp)
 
     def build() -> dict[str, Rows]:
-        dataset = htf_store.load_dataset(generation=current)
-        out = {}
-        for key, s in dataset.series.items():
-            days = sorted(d for d, v in s.values.items() if v is not None)
-            out[key.lower()] = Rows(_ms(days), np.array([s.values[d] for d in days], dtype="float64"))
-        ranked = htf_evidence.EvidenceEngine(dataset).ranked
-        return out | {f"{key}_rank": _series(ranked[key].dropna()) for key in sources.RANKED}
+        out: dict[str, Rows] = {}
+        if current is not None:
+            dataset = htf_store.load_dataset(generation=current)
+            for key, s in dataset.series.items():
+                days = sorted(d for d, v in s.values.items() if v is not None)
+                out[key.lower()] = Rows(_ms(days), np.array([s.values[d] for d in days], dtype="float64"))
+            ranked = htf_evidence.EvidenceEngine(dataset).ranked
+            out |= {f"{key}_rank": _series(ranked[key].dropna()) for key in sources.RANKED}
+            if "mvrv" in dataset.series and "realized_cap" in dataset.series:
+                mvrv_s = pd.Series({pd.Timestamp(d): v for d, v in dataset.series["mvrv"].values.items() if v is not None})
+                rcap_s = pd.Series({pd.Timestamp(d): v for d, v in dataset.series["realized_cap"].values.items() if v is not None})
+                z = causal_mvrv_z(mvrv_s, rcap_s)
+                if not z.empty:
+                    out["mvrv_z"] = _series(z)
+        sidecar = bitview_adapter.read_sth_sidecar()
+        for metric, entry in (sidecar.get("series") or {}).items():
+            if not isinstance(entry, dict) or entry.get("status") == "retired":
+                continue
+            vals = entry.get("values") or {}
+            days = sorted(d for d, v in vals.items() if v is not None)
+            if days:
+                out[f"bitview:{metric}"] = Rows(_ms(days), np.array([float(vals[d]) for d in days], dtype="float64"))
+        return out
 
     held = sources.unless_changed("bitcoin_values", stamp, build)
-    return {p["series_id"]: held[p["field"]] for p in group}
+    return {p["series_id"]: held[f"bitview:{p['field']}"] if p["source_id"] == "bitview" else held[p["field"]] for p in group}
 
 
 def _onchain(group: list[dict]) -> dict[str, Rows]:
