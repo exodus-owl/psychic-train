@@ -35,7 +35,7 @@ def pc(tmp_path):
     root = tmp_path / "data"
     for path, text in {"cache/ohlcv/BTC/1d.parquet": "bars", "cache/ohlcv/BTC/.1d.parquet.x1.tmp": "half", "archive/a/2026/x.jsonl.gz": "raw",
                        "htf/objects/one.json.gz": "object", "a new folder/nobody thought of/file.txt": "keep me", "lake/.writer.lock": "",
-                       "cache/pair_trading/_collector/collector.lock": "1", "watchlist.json": "an old one"}.items():
+                       "cache/pair_trading/_collector/collector.lock": "1"}.items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(text)
     for folder in ds.LEFT_OUT:
@@ -59,7 +59,7 @@ def test_everything_goes_along_but_the_list(pc):
     before = {p: (pc / p).stat().st_mtime_ns for p in ds.files_of(pc)}
     got, folder = make(pc)
     assert set(got["files"]) == {"cache/ohlcv/BTC/1d.parquet", "archive/a/2026/x.jsonl.gz", "htf/objects/one.json.gz", "a new folder/nobody thought of/file.txt",
-                                 "watchlist.json", "state/supervisor.sqlite3", *(f"lists/{n}" for n in LISTS)}
+                                 "state/supervisor.sqlite3", *(f"lists/{n}" for n in LISTS)}
     assert (folder / "lists/watchlist.json").read_text() == LISTS["watchlist.json"]
     assert got["databases"] == {"state/supervisor.sqlite3": {"a": 3, "supervisor_heartbeat": 1}} and got["site_was_running"] is True
     assert ds.check(folder) == got
@@ -258,6 +258,22 @@ def test_check_names_what_is_wrong(pc, harm, says):
         ds.check(folder)
 
 
+def test_a_list_in_the_data_folder_is_the_one_the_site_reads(pc, monkeypatch):
+    """As on the owner's PC: three stand there, `layout.json` only beside the code. The old ones beside the code must not go along."""
+    (pc / "equities.json").write_text('["the newest"]')
+    refused(pc, "reads equities.json in the data folder")
+    shutil.rmtree(pc.parent / "set", ignore_errors=True)
+    ds.make(pc, pc.parent / "set", {n: pc.parent / "lists" / n for n in LISTS if n != "equities.json"})
+    assert (pc.parent / "set/lists/equities.json").read_text() == '["the newest"]' and (pc.parent / "set/lists/layout.json").read_text() == LISTS["layout.json"]
+    from api.data import chart_markers, equities_store, watchlist
+    monkeypatch.setenv("SCREENER_DATA_ROOT", str(pc))
+    for name in ("SCREENER_WATCHLIST_PATH", "SCREENER_EQUITIES_PATH", "SCREENER_CHART_MARKERS_PATH"):
+        monkeypatch.delenv(name, raising=False)
+    for module, attribute in ((watchlist, "WATCHLIST"), (equities_store, "EQUITIES")):
+        monkeypatch.setattr(module, f"DEFAULT_{attribute}_PATH", getattr(module, f"_CANONICAL_{attribute}_PATH"))
+    assert watchlist._resolve(None) == pc / "watchlist.json" and chart_markers._resolve(None) == pc / "chart_markers.json" and equities_store.equities_path() == pc / "equities.json"
+
+
 def test_the_research_store_with_every_file_its_catalog_names(pc, monkeypatch):
     monkeypatch.setattr(cache, "CACHE_ROOT", pc / "cache")
     cs.lake_root().mkdir(exist_ok=True)
@@ -295,6 +311,6 @@ def test_put_only_on_the_server(pc):
 def test_the_command(pc, capsys):
     lists = [a for n in LISTS for a in ("--list", f"{n}={pc.parent / 'lists' / n}")]
     assert ds.main(["make", str(pc.parent / "set"), "--source", str(pc), *lists]) == 0
-    assert ds.main(["check", str(pc.parent / "set")]) == 0 and "check: good. 10 files" in capsys.readouterr().out
-    (pc.parent / "set/watchlist.json").write_text("changed")
-    assert ds.main(["check", str(pc.parent / "set")]) == 1 and "STOP: is not the same any more: watchlist.json" in capsys.readouterr().err
+    assert ds.main(["check", str(pc.parent / "set")]) == 0 and "check: good. 9 files" in capsys.readouterr().out
+    (pc.parent / "set/lists/watchlist.json").write_text("changed")
+    assert ds.main(["check", str(pc.parent / "set")]) == 1 and "STOP: is not the same any more: lists/watchlist.json" in capsys.readouterr().err

@@ -142,7 +142,7 @@ Gate: PASS (`server-s3-s5-plan-check-r2_29-12-26.md`)
 **PR 1 (31-12-26)**
 
 - The first real set, of the PC while it worked: 29,702 files, 2,030 MB, 7 databases in 3 min 36 s; `check` 5 min 12 s, all good.
-- The four lists stand outside the data folder on the PC (in the checkout), so `make` asks where, by name (`--list`). It never guesses: an older `watchlist.json` also stands in the data folder, and nobody reads it.
+- The four lists stand outside the data folder on the PC (in the checkout), so `make` asks where, by name (`--list`). **Wrong until 31-12-26, found in the trial by comparing both sites:** I wrote that nobody reads the `watchlist.json` in the data folder. The site does: since the move to one data folder it reads watchlist, equities and chart markers there, and only `layout.json` beside the code. So the first copy had an old list of equities (one ticker missing) and old markers. Now a list in the data folder is taken, and naming another one is refused.
 - All files of the lake go along, also one that the copy of the catalog does not name yet. What it does name must be there.
 - An ordinary file that disappears while the set is made is named in the manifest. In `archive/` and `htf/objects/` it stops the set: `pack_htf` may just have replaced it by another name.
 - `put` replaces only while `trial.env` is there, and only with every program stopped. It leaves `state/sync`, `state/watch` and `logs` of the server alone.

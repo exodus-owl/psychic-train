@@ -96,7 +96,7 @@ def test_f_the_check_is_green_but_for_what_github_cannot_have():
     assert set(bad) <= NOT_ON_GITHUB, bad
     assert "machine" in bad and found["ok"] is False and found["trial"] is True
     assert not [f for faults in found["checks"].values() for f in faults if "could not be checked" in f], bad
-    assert found["keys_not_filled_in"]["watch.env"] == ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
+    assert found["keys_not_filled_in"]["watch.env"] == ["HEARTBEAT_PING_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
 
 
 @pytest.mark.parametrize("check, spoil", [
@@ -275,6 +275,28 @@ def _made_set(root: Path, text: str) -> Path:
     made = sh("/usr/bin/python3", SET, "make", str(root / "set"), "--source", str(data))
     assert made.returncode == 0, made
     return root / "set"
+
+
+def test_o_only_the_real_site_fetches():
+    """Test j took the trial file away without telling `install.py`. The programs are there, but on GitHub no pages: so by hand."""
+    trial, names = Path("/etc/my_site/trial.env"), ["mysite-attention-refresh.service", "mysite-attention-voices.service"]
+    trial.write_text("SCREENER_REFRESH_WORKER=0\n")
+    for name in names:
+        assert sh("systemctl", "start", name).returncode == 0
+        assert sh("systemctl", "show", name, "-p", "ConditionResult", "--value").stdout.strip() == "no", name
+    pages = Path("/opt/my_site/web/.next/BUILD_ID")
+    pages.parent.mkdir(parents=True, exist_ok=True)
+    pages.write_text("made-up")
+    later = ["mysite-pair-collector.service", "mysite-attention-voices.timer", "mysite-pair-archive.timer"]
+    try:
+        text = install().stdout
+        assert "mysite-watch.timer runs from now on" in text and not any(n in text for n in later), text
+        trial.unlink()
+        text = install().stdout
+        assert all(f"{n} runs from now on: this is the real site" in text for n in later), text
+    finally:
+        pages.unlink()
+        trial.unlink(missing_ok=True)
 
 
 def test_o_the_data_is_put_with_the_right_owners(tmp_path):

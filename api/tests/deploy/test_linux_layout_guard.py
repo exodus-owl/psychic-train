@@ -187,3 +187,44 @@ def test_the_store_key_is_made_once_and_for_both_programs(tmp_path, monkeypatch,
     (tmp_path / "api.env").write_text(f"{layout.STORE_KEY}=other\n")
     fault = [f for f in preflight.keys() if layout.STORE_KEY in f]
     assert len(fault) == 1 and key not in fault[0] and "other" not in fault[0]
+
+
+@pytest.fixture
+def key_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(layout, "KEYS", tmp_path / "etc")
+    (tmp_path / "etc").mkdir()
+    for name in layout.KEY_FILES:
+        (tmp_path / "etc" / name).write_text(layout.key_file_text(name))
+    sent = tmp_path / ".mysite-keys"
+    sent.touch(mode=0o600)
+    return sent
+
+
+def test_the_keys_of_the_pc_go_to_every_program_that_needs_them(key_folder, capsys):
+    sent, keys = key_folder, layout.KEYS
+    (keys / "watch.env").write_text("TELEGRAM_BOT_TOKEN=old\nHEARTBEAT_PING_KEY=stays\n")
+    sent.write_bytes(b"TELEGRAM_BOT_TOKEN=123:planted-A\r\nFRED_API_KEY=planted-B\r\nSEC_EDGAR_USER_AGENT=A Name name@example.org\r\n")
+    install.take_keys(sent)
+    said = capsys.readouterr().out
+    for name, names in layout.KEY_FILES.items():
+        got = preflight.value_of((keys / name).read_text(), "TELEGRAM_BOT_TOKEN")
+        assert got == ("123:planted-A" if "TELEGRAM_BOT_TOKEN" in names else ""), name
+    assert (keys / "watch.env").read_text().count("TELEGRAM_BOT_TOKEN") == 1 and preflight.value_of((keys / "watch.env").read_text(), "HEARTBEAT_PING_KEY") == "stays"
+    assert preflight.value_of((keys / "pair-trading.env").read_text(), layout.SEC) == "A Name name@example.org"
+    assert not sent.exists() and "planted" not in said and "api.env: TELEGRAM_BOT_TOKEN, FRED_API_KEY" in said
+
+
+@pytest.mark.parametrize("text", ["", "PATH=/evil/bin", f"{layout.STORE_KEY}=AAAAAAAA", "FRED_API_KEY=a b c d", "SEC_EDGAR_USER_AGENT=a\"b $(id)", "FRED_API_KEY=good-one\nGROQ_API_KEY=x\"y$(z)"])
+def test_what_is_no_key_changes_nothing_and_is_wiped(key_folder, text):
+    before = {p.name: p.read_text() for p in layout.KEYS.iterdir()}
+    key_folder.write_text(text)
+    with pytest.raises(install.Stop) as e:
+        install.take_keys(key_folder)
+    assert {p.name: p.read_text() for p in layout.KEYS.iterdir()} == before and set(key_folder.read_text()) <= {"0"}
+    assert "good-one" not in str(e.value) and "$(z)" not in str(e.value)
+
+
+def test_the_pc_sends_every_key_that_the_server_wants():
+    text = (REPO / "deploy/pc/send-keys.ps1").read_text(encoding="utf-8")
+    wanted = {n for names in layout.KEY_FILES.values() for n in names} - {layout.STORE_KEY, "GITHUB_READ_TOKEN"}
+    assert {n for n in wanted if f'"{n}"' not in text} == set()

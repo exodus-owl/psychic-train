@@ -17,7 +17,10 @@ function Step([string]$What, [string[]]$Arguments) {
 }
 if (-not $Set) {
     $Set = Join-Path $Folder ("set-" + (Get-Date -Format "yyyyMMdd-HHmm"))
-    $lists = foreach ($n in "watchlist", "equities", "layout", "chart_markers") { "--list"; "$n.json=" + (Join-Path $repo "api\data\$n.json") }
+    # The site reads a list in the data folder when it stands there; only the others are named here
+    $lists = foreach ($n in "watchlist", "equities", "layout", "chart_markers") {
+        if (-not (Test-Path (Join-Path $Data "$n.json"))) { "--list"; "$n.json=" + (Join-Path $repo "api\data\$n.json") }
+    }
     Step "Copying the data to $Set" (@("$repo\api\scripts\data_set.py", "make", $Set, "--source", $Data) + $lists)
     Step "The CoinGecko files get the lock of the server" @("$repo\api\scripts\pair_trading_store_convert.py", $Set)
 }
