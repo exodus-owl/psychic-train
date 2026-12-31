@@ -83,11 +83,11 @@ describe("catalog-client (Step 3 PR 2, R7)", () => {
       { fetchImpl: fetchMock },
     );
     expect(fetchMock.mock.calls[0][0]).toBe(
-      "/api/catalog/series?q=btc&domain=screener&family=ohlcv&vintage_class=raw_exchange&limit=50&cursor=c1",
+      "http://127.0.0.1:8000/api/catalog/series?q=btc&domain=screener&family=ohlcv&vintage_class=raw_exchange&limit=50&cursor=c1",
     );
 
     await fetchCatalogSeries({ ids: ["s1", "s2"] }, { fetchImpl: fetchMock });
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/catalog/series?ids=s1%2Cs2");
+    expect(fetchMock.mock.calls[1][0]).toBe("http://127.0.0.1:8000/api/catalog/series?ids=s1%2Cs2");
 
     // F5: > 48 ids are NOT silently truncated (server enforces too-many-ids)
     const fifty = Array.from({ length: 50 }, (_, i) => `s${i}`);

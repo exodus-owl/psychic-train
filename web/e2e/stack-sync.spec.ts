@@ -104,6 +104,19 @@ test.describe("SyncedStack E2E (S3-G4, S3-G8, S3-G9)", () => {
     page.on("pageerror", (e) => pageErrors.push(e.message));
 
     let queryCount = 0;
+    await page.route("**/api/catalog/series*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          generated_at: "2026-12-31T00:00:00Z",
+          series: [],
+          next_cursor: null,
+          missing: [],
+          problems: {},
+        }),
+      });
+    });
     await page.route("**/api/catalog/query", async (route) => {
       queryCount += 1;
       const body = route.request().postDataJSON() as { from_ms: number; to_ms: number };

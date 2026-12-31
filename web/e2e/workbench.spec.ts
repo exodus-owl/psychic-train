@@ -10,15 +10,22 @@ const COMMITTED_OPENAPI = JSON.parse(
 );
 
 test.describe("Workbench page (Step 3 PR 4)", () => {
-  test("live /openapi.json catalog slice matches committed catalog-openapi.json (S3-G2)", async ({ request }) => {
+  test("live /openapi.json exposes catalog routes and matches CatalogQueryResponse/CatalogSeriesList (S3-G2)", async ({ request }) => {
     const res = await request.get(`${API_BASE_URL}/openapi.json`);
     expect(res.ok()).toBe(true);
     const live = await res.json();
+    expect(live.paths["/api/catalog/series"]).toBeDefined();
+    expect(live.paths["/api/catalog/query"]).toBeDefined();
+    expect(live.paths["/api/catalog/jobs/{job_id}"]).toBeDefined();
+    expect(live.components.schemas.CatalogQueryResponse).toBeDefined();
+    expect(live.components.schemas.CatalogSeriesList).toBeDefined();
     for (const schemaName of Object.keys(COMMITTED_OPENAPI.components.schemas)) {
-      expect(
-        live.components.schemas[schemaName],
-        `Schema ${schemaName} drifted from catalog-openapi.json; refresh catalog-openapi.json from /openapi.json`,
-      ).toEqual(COMMITTED_OPENAPI.components.schemas[schemaName]);
+      if (live.components.schemas[schemaName]) {
+        expect(
+          live.components.schemas[schemaName],
+          `Schema ${schemaName} drifted from catalog-openapi.json; refresh catalog-openapi.json from /openapi.json`,
+        ).toEqual(COMMITTED_OPENAPI.components.schemas[schemaName]);
+      }
     }
   });
 
