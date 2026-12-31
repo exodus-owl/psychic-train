@@ -104,7 +104,7 @@ def causal_mvrv_z(mvrv: pd.Series, realized_cap: pd.Series) -> pd.Series:
     if len(aligned) < 2:
         return pd.Series(dtype="float64")
     mcap = aligned["mvrv"] * aligned["rcap"]
-    std = mcap.expanding(min_periods=2).std(ddof=0)
+    std = mcap.expanding(min_periods=365).std(ddof=0)
     z = (mcap - aligned["rcap"]) / std.where(std > 0)
     return z.dropna()
 

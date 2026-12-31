@@ -212,7 +212,9 @@ def fetch_optional(client, start: str, end: str, *, root: Path | None = None, no
                 series_out[identifier] = {
                     'status': 'retired', 'unit': prev.get('unit'), 'badge': STH_BADGE,
                     'reason': str(payload.get('reason') or 'Bitview metric retired'),
-                    'updated_at': stamp, 'values': {},
+                    'updated_at': stamp,
+                    'last_ok_at': prev.get('last_ok_at') or (prev.get('updated_at') if prev.get('status') == 'ok' else None),
+                    'values': dict(prev.get('values', {})) if isinstance(prev.get('values'), dict) else {},
                 }
                 continue
             parsed = parse_optional(
@@ -220,31 +222,32 @@ def fetch_optional(client, start: str, end: str, *, root: Path | None = None, no
                 observed_at=datetime.fromisoformat(receipt['retrieved_at'].replace('Z', '+00:00')),
                 start=start, end=end,
             )
-            merged_values = dict(prev.get('values', {})) if isinstance(prev.get('values'), dict) else {}
-            for day, val in parsed.values.items():
-                if val is not None:
-                    merged_values[day] = val
+            fresh_values = {day: val for day, val in sorted(parsed.values.items()) if val is not None}
             series_out[identifier] = {
                 'status': 'ok', 'unit': parsed.unit, 'version': parsed.version, 'badge': STH_BADGE,
-                'reason': None, 'updated_at': stamp, 'values': dict(sorted(merged_values.items())),
+                'reason': None, 'updated_at': stamp, 'last_ok_at': stamp, 'values': fresh_values,
             }
         except SourceError as exc:
             msg = str(exc)
             if 'HTTP 404' in msg:
                 series_out[identifier] = {
                     'status': 'retired', 'unit': prev.get('unit'), 'badge': STH_BADGE,
-                    'reason': 'Bitview HTTP 404 (metric retired)', 'updated_at': stamp, 'values': {},
+                    'reason': 'Bitview HTTP 404 (metric retired)', 'updated_at': stamp,
+                    'last_ok_at': prev.get('last_ok_at') or (prev.get('updated_at') if prev.get('status') == 'ok' else None),
+                    'values': dict(prev.get('values', {})) if isinstance(prev.get('values'), dict) else {},
                 }
             else:
                 series_out[identifier] = {
                     'status': 'unavailable', 'unit': prev.get('unit'), 'badge': STH_BADGE,
                     'reason': msg, 'updated_at': stamp,
+                    'last_ok_at': prev.get('last_ok_at') or (prev.get('updated_at') if prev.get('status') == 'ok' else None),
                     'values': dict(prev.get('values', {})) if isinstance(prev.get('values'), dict) else {},
                 }
         except Exception as exc:
             series_out[identifier] = {
                 'status': 'unavailable', 'unit': prev.get('unit'), 'badge': STH_BADGE,
                 'reason': f'unexpected error: {type(exc).__name__}', 'updated_at': stamp,
+                'last_ok_at': prev.get('last_ok_at') or (prev.get('updated_at') if prev.get('status') == 'ok' else None),
                 'values': dict(prev.get('values', {})) if isinstance(prev.get('values'), dict) else {},
             }
 

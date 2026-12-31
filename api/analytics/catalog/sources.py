@@ -98,7 +98,7 @@ def describe(parts: dict[str, str]) -> tuple[str, str, str]:
         if field.endswith("_rank"):
             return f"Bitcoin {_words(field[:-5])}, place among its last four years", "from -1 to 1", "linear"
         if field == "mvrv_z":
-            return "Bitcoin MVRV Z-score (causal expanding)", "standard deviations", "zscore"
+            return "Bitcoin MVRV Z-score (causal expanding, 365-day warm-up)", "standard deviations", "zscore"
         if field == "sth_realized_price":
             return "Bitcoin short-term holder realized price (Bitview, revises history)", "USD", "log"
         if field == "sth_sopr_24h":
@@ -218,9 +218,9 @@ def bitcoin_context() -> list[Found]:
             if "mvrv" in dataset.series and "realized_cap" in dataset.series:
                 common = sorted(d for d, v in dataset.series["mvrv"].values.items()
                                 if v is not None and dataset.series["realized_cap"].values.get(d) is not None)
-                if len(common) >= 2:
+                if len(common) >= 365:
                     found.append(Found("htf:justowling:BTC:1d:mvrv_z", "htf_evidence",
-                                       *_span(pd.to_datetime(common[1:])), source_kind="page_analytics",
+                                       *_span(pd.to_datetime(common[364:])), source_kind="page_analytics",
                                        unit="standard deviations"))
         sidecar = bitview_adapter.read_sth_sidecar()
         for metric, entry in sorted((sidecar.get("series") or {}).items()):
