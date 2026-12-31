@@ -50,6 +50,18 @@ def test_what_keeps_a_leg_from_beginning():
     assert go(RULE, {"A": wick}) == {}                               # the close is below the middle of its own channel
 
 
+def test_no_leg_begins_without_a_stop_that_can_be_ordered():
+    """A long whose stop would lie below zero, and a day without any movement: a stop on the price itself."""
+    wild = bars([10, 11, 12, 13, 15], low=[1, 1, 1, 1, 14])          # ranges 11, 12, 13 and 3: 11.5, 12.25, 7.625
+    assert go(replace(RULE, stop=Trail(2, 1.9)), {"A": wild})["A"].leg.stop == pytest.approx(15 - 1.9 * 7.625)
+    assert go(RULE, {"A": wild}) == {}                               # 15 - 2 x 7.625 = -0.25
+    assert go(RULE, {"A": upside_down(wild)}, lists=ranked((), ["A"]))["A"].leg.stop == pytest.approx(1000.25)
+    pair = ranked("AB", "BA")
+    assert strong_weak.decide(WEEK, {"A": wild, "B": SITS}, {}, pair, FULL, FRIDAY).keys() == {"B"}
+    still = bars([10] * 5, high=[10] * 5, low=[10] * 5)
+    assert go(RULE, {"A": still}) == {} and week({}, pair, coins={"A": still, "B": still}) == {}
+
+
 def test_sizes():
     three = {"A": RISING, "B": RISING, "C": RISING}
     got = go(replace(RULE, places=3), three)

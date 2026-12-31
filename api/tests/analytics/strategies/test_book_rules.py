@@ -172,3 +172,5 @@ def test_what_is_held_is_never_cut_by_a_limit_and_the_report_names_what_was_on()
         allowed(NONE, held, {}, ("a",), equity=1.0, leverage=1.0, funding={})
     with pytest.raises(SettingError):
         ask(NONE, {("c", "BTC"): 1.0})
+    with pytest.raises(SettingError):
+        ask(NONE, {("a", "BTC"): 1.0}, leverage=0.0)

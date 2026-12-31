@@ -101,6 +101,7 @@ def allowed(limits: Limits, held: Mapping[Key, float], wanted: Mapping[Key, floa
     in the order of `wanted`. A trade that would turn a position around closes it when the other side is not given."""
     check(set(held) <= set(wanted), "a position that is held is not in the wishes")
     check({strategy for strategy, _ in wanted} <= set(order), "a strategy is not in the fixed order")
+    check(equity >= 0 and leverage > 0, "the account lies from zero on and the leverage above zero")
     book, notes, larger = {k: v for k, v in held.items() if v}, [], []
 
     def put(key: Key, dollars: float) -> None:

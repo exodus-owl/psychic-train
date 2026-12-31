@@ -135,6 +135,11 @@ class Trail:
         return best - self.times * true_range(bars, self.days)
 
 
+def can_stand(stop: float, close: float, side: int) -> bool:
+    """A stop order needs a price above zero, on the side of the loss. `stop` and `close` are mirrored for a short."""
+    return stop < close and side * stop > 0
+
+
 def stays(rule: Exit, bars: Bars, best: float) -> float | None:
     """The part that stays, from 0 to 1. `best` is the highest close since the entry. None when nothing is decided on this day, or when
     a level cannot be worked out."""

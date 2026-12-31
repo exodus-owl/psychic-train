@@ -3,10 +3,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-import math
 
 from api.analytics.strategies.room import Leg, Room, Wish, resized
-from api.analytics.strategies.rules import Bars, Trail, check, mirrored, weekday
+from api.analytics.strategies.rules import Bars, Trail, can_stand, check, mirrored, weekday
 from api.analytics.strategies.selection import Lists
 
 
@@ -51,6 +50,6 @@ def decide(s: StrongWeak, coins: Mapping[str, Bars], book: Mapping[str, Leg], li
         close = float(bars.close[-1])
         stop = s.stop.level(close, bars)
         leg = Leg(side, (s.long if side > 0 else s.short) / s.each_side, 1.0, room.of(side), side * stop, day_ms, side * close)
-        if math.isfinite(stop) and leg.position:
+        if can_stand(stop, close, side) and leg.position:
             out[name] = Wish(leg, "chosen")
     return out

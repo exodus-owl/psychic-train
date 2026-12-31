@@ -10,7 +10,7 @@ import math
 from typing import NamedTuple
 
 from api.analytics.strategies.room import Leg, Room, Wish, resized
-from api.analytics.strategies.rules import Bars, Exit, Trail, breaks_out, check, closes_above, mirrored, stays, yearly
+from api.analytics.strategies.rules import Bars, Exit, Trail, breaks_out, can_stand, check, closes_above, mirrored, stays, yearly
 from api.analytics.strategies.selection import Lists
 
 
@@ -72,7 +72,7 @@ def _opened(s: TrendLegs, market: Market, bars: Bars, side: int, last: int, room
         return None
     close = float(bars.close[-1])
     stop, share = s.stop.level(close, bars), stays(s.exit, bars, close)
-    if share == 0 or not stop < close:                               # the close is below its own first stop, or there is no true range
+    if share == 0 or not can_stand(stop, close, side):               # the close is below its own first stop, or no stop is possible
         return None
     size, given = s.size, room.of(side)
     if s.risk is not None:
