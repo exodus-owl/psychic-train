@@ -321,6 +321,20 @@ def test_zeros_google_faded_out_are_missing_and_give_no_fake_rise(isolated_cache
     assert r.state == "insufficient-history"
     end = fx.TODAY - timedelta(days=1)
     assert discovery._source_change(r.points, end, 7, 30, 3) is None   # too few real base days: no change
-    # a series live over its whole window keeps its zeros (they are real quiet days)
-    pts = [(end - timedelta(days=99 - i), v) for i, v in enumerate([0, 0] + [20] * 98)]
+    # a series with no zeros, or whose last two weeks are not live, is left as Google answered
+    pts = [(end - timedelta(days=99 - i), 20.0) for i in range(100)]
     assert trends.drop_faded_zeros(pts) == pts
+    quiet = [(end - timedelta(days=99 - i), v) for i, v in enumerate([5.0] * 86 + [0.0] * 14)]
+    assert trends.drop_faded_zeros(quiet) == quiet
+
+
+def test_faded_zeros_go_also_when_the_whole_pull_passes_as_live():
+    """31-12-26, SUI on the PC: 36 zeros in 100 days (under the 40 % cut-off) passed as live, kept its faded zeros
+    and showed a false +51 %. Older zeros next to live recent days are missing whatever the whole pull looks like."""
+    end = fx.TODAY - timedelta(days=1)
+    values = [0.0 if i % 2 == 0 and i < 72 else 3.0 for i in range(86)] + [6.0] * 14   # 36 zeros, median 3
+    assert trends._live(values)
+    pts = [(end - timedelta(days=99 - i), v) for i, v in enumerate(values)]
+    kept = trends.drop_faded_zeros(pts)
+    assert len(kept) == 100 - 36 and all(v > 0 for _, v in kept)
+    assert kept[-14:] == pts[-14:]

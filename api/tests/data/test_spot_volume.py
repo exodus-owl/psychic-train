@@ -202,11 +202,38 @@ def test_defillama_matches_a_chain_on_its_gecko_id(isolated_cache, client):
     assert defillama._read_map()["ETH"] == {"kind": "chain", "name": "Ethereum", "v": 2}
 
 
-@pytest.mark.parametrize("sym", ["DEAD", "UNMAPPED"])
-def test_defillama_coin_without_fees_is_no_protocol_not_an_outage(isolated_cache, client, sym):
-    s = defillama.fetch_series(sym, client, TODAY)
+def test_defillama_coin_without_fees_is_no_protocol_not_an_outage(isolated_cache, client):
+    s = defillama.fetch_series("DEAD", client, TODAY)
     assert (s.state, s.reason, s.points) == ("unavailable", "no protocol", [])
-    assert defillama._read_map()[sym] == {"none": True, "checked": TODAY.isoformat(), "v": 2}  # asked again in 7 days
+    assert defillama._read_map()["DEAD"] == {"none": True, "checked": TODAY.isoformat(), "v": 2,
+                                             "gecko": "dead-coin"}  # asked again in 7 days
+
+
+def test_defillama_coin_without_a_coingecko_id_is_not_saved_as_no_protocol(isolated_cache, client):
+    """31-12-26: a missing id says nothing about the coin, so nothing is saved and the next run asks again."""
+    s = defillama.fetch_series("UNMAPPED", client, TODAY)
+    assert (s.state, s.reason, s.points) == ("unavailable", "no protocol", [])
+    assert "UNMAPPED" not in defillama._read_map()
+
+
+def test_defillama_finds_the_id_of_a_coin_ranked_below_100_in_the_snapshot(isolated_cache, monkeypatch):
+    """31-12-26: APT, STX, ETHFI, KCS are collected at rank 101-200 but the universe rows stop at 100."""
+    from api.analytics.attention import universe
+    from api.data.attention import universe_store
+    monkeypatch.setattr(defillama, "_ids_cache", None)
+    monkeypatch.setattr(universe, "load_universe_rows", lambda *a, **k: ([{"symbol": "BTC", "id": "bitcoin"}], {}))
+    universe_store.write_snapshot(TODAY.isoformat(), [
+        {"id": "bitcoin", "symbol": "btc", "name": "Bitcoin", "market_cap": 9, "volume_24h": 1, "rank": 1},
+        {"id": "aptos", "symbol": "apt", "name": "Aptos", "market_cap": 2, "volume_24h": 1, "rank": 112},
+        {"id": "fake-btc", "symbol": "btc", "name": "Other", "market_cap": 1, "volume_24h": 1, "rank": 190}])
+    ids = defillama._coin_ids()
+    assert ids["APT"] == "aptos" and ids["BTC"] == "bitcoin"
+
+
+def test_defillama_none_saved_without_a_coin_id_is_resolved_again_at_once(isolated_cache, parent_ids):
+    defillama._save_choice("UNI", {"none": True, "checked": TODAY.isoformat(), "v": 2})   # the 31-12-26 bug
+    with httpx.Client(transport=httpx.MockTransport(_parent_handler([]))) as c:
+        assert defillama.fetch_series("UNI", c, TODAY).state == "ok"
 
 
 def test_defillama_outage_is_reported_and_not_remembered(isolated_cache):
@@ -377,7 +404,9 @@ def test_defillama_parent_beats_an_old_child_and_an_old_saved_choice_is_resolved
 
 def test_defillama_old_bare_none_is_resolved_again_and_a_new_none_waits_7_days(isolated_cache, parent_ids):
     defillama._save_choice("UNI", None)  # the old "none" saved before parents were read
-    defillama._save_choice("NOPE", {"none": True, "checked": (TODAY - timedelta(days=6)).isoformat(), "v": 2})
+    defillama._ids_cache["NOPE"] = "nope-coin"
+    defillama._save_choice("NOPE", {"none": True, "checked": (TODAY - timedelta(days=6)).isoformat(), "v": 2,
+                                    "gecko": "nope-coin"})
     seen: list[str] = []
     with httpx.Client(transport=httpx.MockTransport(_parent_handler(seen))) as c:
         assert defillama.fetch_series("UNI", c, TODAY).state == "ok"
@@ -386,7 +415,7 @@ def test_defillama_old_bare_none_is_resolved_again_and_a_new_none_waits_7_days(i
         assert seen == []  # checked 6 days ago: not asked yet
         later = TODAY + timedelta(days=1)
         assert defillama.fetch_series("NOPE", c, later).reason == "no protocol"
-    assert defillama._read_map()["NOPE"] == {"none": True, "checked": later.isoformat(), "v": 2}
+    assert defillama._read_map()["NOPE"] == {"none": True, "checked": later.isoformat(), "v": 2, "gecko": "nope-coin"}
     assert defillama.saved_choice("NOPE") is None
 
 

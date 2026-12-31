@@ -542,6 +542,19 @@ class TestLedgerStep:
         assert counts["BANDM"] == 1 and "GONE" not in counts and "FILL_200" not in counts   # untracked: not counted
         assert sum(counts.values()) == 120 + 1          # rank 1-120 (101-120 entered as candidates) and BANDM
 
+    def test_later_steps_use_the_snapshot_and_ledger_written_earlier_in_the_same_run(self, isolated_cache, monkeypatch):
+        """31-12-26: WLFI back inside 200 got no Wikipedia/CoinGecko point on its first day, because the coin list
+        was read before the universe step wrote today's snapshot."""
+        led_write(TODAY - timedelta(days=1), {"back": 50})
+        led_run(["--sources", "ledger"], TODAY - timedelta(days=1))
+        led_write(TODAY - timedelta(days=1))                       # yesterday's list: BACK absent
+        seen = {}
+        monkeypatch.setitem(ra.RUNNERS, "universe", lambda *a: led_write(TODAY, {"back": 150}, n=250) or [])
+        monkeypatch.setitem(ra.RUNNERS, "wikipedia", lambda syms, *a: seen.setdefault("wiki", list(syms)) and [])
+        assert "BACK" not in ra._symbols(None)
+        led_run(["--sources", "universe,ledger,wikipedia"])
+        assert "BACK" in seen["wiki"]
+
     def test_runner_symbols_without_a_ledger_are_the_top_100(self, isolated_cache):
         led_write(TODAY)
         assert len(ra._symbols(None)) == 100
