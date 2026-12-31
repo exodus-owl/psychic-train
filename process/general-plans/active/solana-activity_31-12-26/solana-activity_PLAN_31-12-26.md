@@ -1,0 +1,92 @@
+---
+name: plan:solana-activity
+description: "Solana's daily transactions (exact) and active addresses (from a sample of 1 in 16), counted by our own small program at a free provider."
+date: 31-12-26
+status: waits for the check by agy; the owner chose the sample on 31-12-26
+metadata:
+  node_type: memory
+  type: plan
+---
+
+# Solana: transactions and active addresses - PLAN
+
+**Date**: 31-12-26
+**Complexity**: COMPLEX (a new source, a new package, a program that runs elsewhere; two PRs)
+
+Read with it: `onchain-sources-change-note_27-12-26.md` (third and fourth round, first run on real blocks) and `download-verdict-change-note_28-12-26.md`, point 6, in the owner's Documents.
+
+## Decided by the owner
+
+Free routes only. Pinax's terms, section 26 ("for evaluation") included, accepted on 27-12-26. **Nothing of Solana runs on GitHub:** not the count and not the build. A sample of 1 in 16 addresses, only from now on (31-12-26). It runs on the home server.
+
+## What is proven already (27-12-26, `D:/solana-probe`)
+
+| | |
+|---|---|
+| The whole of 26-12-2026 at both providers | 399,512 blocks, 155,922,470 transactions, 50,481,625 failed, 2,167,061 fee payers: **equal to the last one** |
+| 8 blocks counted again from Solana's official node | equal |
+| Time and size of a day with every address | Pinax 1,004 s, The Graph Market 620 s; 0.42 GiB |
+| All 16 possible samples of that day | usually 0.26% off, at worst 0.62% |
+| Price of a day at Pinax | 399,512 blocks x 1.75 dollars a million = 0.70 dollar; 31 days 21.7 of the 25 free. Then it stops, no bill |
+
+## Definition
+
+- **Transactions:** every transaction but the votes, failed ones included. A vote is a transaction whose instructions are all of the vote program or the compute budget program.
+- **Active addresses:** different fee payers of those transactions in a UTC day. Counted as 16 times the number of different payers whose hash falls in the sample. The page says so: "estimated from 1 in 16 addresses, usually within 0.3%".
+- Both begin on the first day of the count. No history, no line drawn back.
+
+## PR 1: the program and the count (nothing runs by itself)
+
+| # | What |
+|---|---|
+| 1 | `api/data/solana/payers.zig` (from `payers5.zig`): per block the transactions, the failed ones, and the first 5 bytes of the SHA-256 of each payer **of which bits 40 to 43 of the hash are 0**. Those bits are not in the 5 bytes that are sent, so the sample costs no sharpness: 2.2 million x 1/16 = 135,000 values in 2^40, a chance of 1 in 120 of one pair a day |
+| 2 | `api/data/solana/payers.wasm`, 14 KB, built with Zig 0.17.1 on the owner's PC, and beside it `payers.sha256` and `build.md` with the one command. A guard compares the file with its number. **CI never builds it and never calls a provider** |
+| 3 | `api/data/solana_activity.py`: the request, the answers and the day, from `trial.py` and `day.py`. The few fields of the messages are read by hand (30 lines), as in the trial: no generated code |
+| 4 | **New package: `grpcio`** (1.86.1; no other package comes with it but `typing_extensions`, which is there). The providers only speak gRPC. Loaded inside the job, so that the API does not carry it |
+| 5 | The day: first and last slot by halving with the official node's `getBlockTime` (about 40 small questions), in steps of 1,000 slots, as the provider reads |
+| 6 | Parts of 20,000 slots, each with a line in a file of its own when it is whole; a run that breaks off goes on with the next part. A day is only written when every part is there, **every block of the day came once**, and the first and last block lie within 5 minutes of midnight |
+| 7 | Keys `SOLANA_PINAX_KEY` and `SOLANA_MARKET_KEY` in `/etc/my_site/onchain.env`; names in `layout.KEY_FILES`, and in `send-keys.ps1` from the two files of the trial |
+
+## PR 2: every day, and on the page
+
+| # | What |
+|---|---|
+| 1 | `onchain_solana` in the dataset registry, **off until the owner switches it on**. A timer of its own, `mysite-solana.timer`, at 02:30 UTC, `Type=oneshot`, `ConditionPathExists=!/etc/my_site/trial.env`, `MemoryMax=600M`, its own slice beside the other batch work. Not in the API: 17 minutes of streaming do not belong there |
+| 2 | Pinax first. When it refuses (`RESOURCE_EXHAUSTED`: the free part is used up) or stays away after five tries: The Graph Market, whose free part is 17 days a month. Both used up: the day stays empty with the reason, and is tried again until the day after tomorrow |
+| 3 | On the 1st of every month one part of 20,000 slots at both providers: they must be equal, else the source stops and says so |
+| 4 | `onchain_sources.py`: `solana-substreams`, with the methods and the note of the definition above; `chains.json`; the page needs nothing new but the word "estimated" in the note |
+| 5 | A meter: blocks used this month per provider, in the status of the source |
+
+## Megabytes and minutes (the rule of 28-12-26)
+
+| | Per day | Per month |
+|---|---|---|
+| Download | about 28 MB (calculated: 0.42 GiB / 16 plus the counts; **PR 1 measures it on a whole day**) | 0.8 GB |
+| On the disk | 2 numbers; the parts of the day (about 0.7 MB) go when the day is written | under 1 MB |
+| Time | 10 to 17 minutes | |
+| History | none | |
+
+## Tests (each with a planted mistake)
+
+1. The program in wasmtime on made-up blocks: votes with and without a compute budget instruction left out, a failed one counted, the same payer twice in a block once, a transaction without payer stops it. The sample: of 100,000 made-up addresses 6,250 plus or minus 250 are kept, and the same ones on every run.
+2. A block twice, a block missing, a part missing, a block of the day before: the day is not written.
+3. Broken off after part 7: the next run asks parts 8 and further only.
+4. `RESOURCE_EXHAUSTED` at the first goes to the second provider; `UNAUTHENTICATED` does not, it says "key".
+5. A key never in a log, an error text or a file (planted key).
+6. The day of 26-12-2026 from the two saved files of the trial: the sample of the new program gives 16 x n within 0.7% of 2,167,061. **Not in CI:** once, by hand, before PR 2, with the number in the ready file. That is one real day (28 MB, 0.70 dollar of the free part) and falls under the owner's yes of 31-12-26.
+7. The guard: nothing under `.github/` names Solana, its keys or its providers.
+
+## Risks
+
+- **"For evaluation only".** Pinax may stop it. Then The Graph Market covers 17 days a month and the line gets gaps. The page says which days are missing; nothing is made up.
+- **Solana makes more blocks.** At 460,000 a day the 25 dollars are used up on the 31st. The meter shows it; the second provider takes over.
+- **The definition of a vote** changed once (21-10-2026). When the share of votes jumps by more than half from one day to the next, the day is kept and marked.
+- `grpcio` is a large binary package (about 6 MB in the wheel). Only the job loads it; measured in PR 1.
+
+## Way back
+
+Switch it off; the two series stay on the disk. The package goes with a revert of PR 1.
+
+## Validate Contract
+
+Gate: (waits for agy)
