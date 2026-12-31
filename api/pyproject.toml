@@ -25,6 +25,7 @@ dependencies = [
     "stumpy==1.14.1",
     "dcor==0.7",
     "cryptography>=50.0.1,<51",
+    "grpcio==1.86.1",
 ]
 
 [dependency-groups]

@@ -2,7 +2,7 @@
 name: plan:solana-activity
 description: "Solana's daily transactions (exact) and active addresses (from a sample of 1 in 16), counted by our own small program at a free provider."
 date: 31-12-26
-status: waits for the check by agy; the owner chose the sample on 31-12-26
+status: approved (Gate PASS, 31-12-26); PR 1 is built
 metadata:
   node_type: memory
   type: plan
@@ -63,7 +63,7 @@ No other package. The tests run `payers.wasm` in Node, which the PC and the runn
 
 | | Per day | Per month |
 |---|---|---|
-| Download | about 28 MB (calculated: 0.42 GiB / 16 plus the counts; **PR 1 measures it on a whole day**) | 0.8 GB |
+| Download | **170 MB, measured in PR 1** (the 28 MB that stood here was a mistake in the calculation, see below) | 5.3 GB |
 | On the disk | 2 numbers; the parts of the day (about 0.7 MB) go when the day is written | under 1 MB |
 | Time | 10 to 17 minutes | |
 | History | none | |
@@ -75,22 +75,36 @@ No other package. The tests run `payers.wasm` in Node, which the PC and the runn
 3. Broken off after part 7: the next run asks parts 8 and further only.
 4. `RESOURCE_EXHAUSTED` at the first goes to the second provider; `UNAUTHENTICATED` does not, it says "key".
 5. A key never in a log, an error text or a file (planted key).
-6. The day of 26-12-2026 live, one time: 16 x n of the new program lies within 0.7% of the 2,167,061 of the trial (its saved files hold every address, but only the 5 bytes, so the sample cannot be taken from them). **Not in CI:** once, by hand, before PR 2, with the number in the ready file. That is one real day (28 MB, 0.70 dollar of the free part) and falls under the owner's yes of 31-12-26.
+6. The day of 26-12-2026 live, one time: 16 x n of the new program lies within 0.7% of the 2,167,061 of the trial (its saved files hold every address, but only the 5 bytes, so the sample cannot be taken from them). **Not in CI:** once, by hand, before PR 2, with the number in the ready file. That is one real day (170 MB, 0.70 dollar of the free part) and falls under the owner's yes of 31-12-26.
 7. The guard: nothing under `.github/` names Solana, its keys or its providers.
 
 ## Risks
 
 - **"For evaluation only".** Pinax may stop it. Then The Graph Market covers 17 days a month and the line gets gaps. The page says which days are missing; nothing is made up.
 - **Solana makes more blocks.** At 460,000 a day the 25 dollars are used up on the 31st. The meter shows it; the second provider takes over.
-- **The definition of a vote** changed once (21-10-2026). When the share of votes jumps by more than half from one day to the next, the day is kept and marked.
+- **The definition of a vote** changed once (21-10-2026). One block a day is counted again from the official node (see "Changed while building PR 1").
 - `grpcio` is a large binary package (about 6 MB in the wheel). Only the job loads it; measured in PR 1.
 
 ## Way back
 
 Switch it off; the two series stay on the disk. The package goes with a revert of PR 1.
 
+## Changed while building PR 1
+
+- **The keys (row 7) go to PR 2.** A key file more would make the check of the server ask for two keys, on the eve of the move.
+- **No "within 5 minutes of midnight".** The chain says it better: the first block that was read lies before the day, the last one after it, and every block between names the one before it.
+- The program also gives the number of votes, for the mark of the third risk, and the slot of the parent.
+- A provider that is used up, or silent five times, is not asked again in the same run. A wrong key or a program that stops ends the day, with the words of the provider and without the key.
+- A day whose parts do not fit together begins anew at the next run.
+- **Measured on 26-12-2026 at Pinax, live (test 6):** 155,922,470 transactions and 50,481,625 failed, equal to the last one; 2,166,864 active addresses against 2,167,061, 0.01% off; 399,512 blocks in one unbroken chain; 994 seconds, 118 MB of memory.
+- **The download is 170 MB a day and not 28.** The calculation divided the whole 0.42 GiB by 16, but only the addresses become fewer. Around every block the provider puts about 320 bytes of its own (a cursor, the block's name, the type), with 400,000 blocks a day. Measured on the line at both providers: 425 bytes a block, 53 of them ours; asking for compression changes nothing. Every address in place of 1 in 16 would be about 475 MB. **The owner said yes to 28 MB, so he is asked again before the switch.**
+- **The mark for votes (third risk) works in another way.** The providers leave the votes out before our program sees the block: 49 came through on a whole day. So their share says nothing. PR 2 compares one block a day with Solana's official node, transactions without votes on both sides; a difference is marked.
+- `api/scripts/count_solana_day.py` counts a day by hand and stores nothing.
+
 ## Validate Contract
 
 Round 1 on `daee8207` (Antigravity): two high, one medium, one low finding; all four taken over (parents of blocks, Node in place of wasmtime, 01:05 UTC with a limit of an hour, a day from two providers).
 
-Gate: (waits for agy, round 2)
+Round 2 on `e822a5db`: all four resolved.
+
+Gate: PASS (Antigravity, `solana-plan-check-r2_31-12-26.md`)
