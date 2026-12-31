@@ -29,7 +29,7 @@ from typing import Any
 
 import layout
 
-REPOSITORY = "jamiroV-code/psychic-train"
+REPOSITORY = "exodus-owl/psychic-train"
 GITHUB = "https://api.github.com"
 WAITS = (900, 3600, 14400, 86400)
 API_STARTS, WEB_STARTS = 180, 60                                  # seconds until it must answer

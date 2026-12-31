@@ -24,7 +24,7 @@ DEX_LEDGER_KEY = "dexscreener"
 DEX_BATCH_SIZE = 30
 DEX_BASE_URL = "https://api.dexscreener.com"
 
-USER_AGENT = "my-site-dex-activity/1.0 (+https://github.com/jamiroV-code/psychic-train)"
+USER_AGENT = "my-site-dex-activity/1.0 (+https://github.com/exodus-owl/psychic-train)"
 _RETRY_STATUSES = (500, 502, 503)
 
 

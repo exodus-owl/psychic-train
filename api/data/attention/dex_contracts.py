@@ -27,7 +27,7 @@ DEX_PLATFORMS_PER_RUN = 40
 DEX_PLATFORMS_BUDGET_S = 120
 MAX_CLOSE_AGE_DAYS = 3
 COINGECKO_DETAIL_SOURCE_ID = "coingecko-coin-detail"
-USER_AGENT = "my-site-dex-contracts/1.0 (+https://github.com/jamiroV-code/psychic-train)"
+USER_AGENT = "my-site-dex-contracts/1.0 (+https://github.com/exodus-owl/psychic-train)"
 
 
 def _default_cg_factory() -> httpx.Client:

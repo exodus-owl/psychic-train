@@ -47,7 +47,7 @@ MAX_PAGES = 4
 REQUEST_TIMEOUT_S = 20.0
 BUDGET_WAIT_S = 30.0
 TIME_BUDGET_S = 600.0
-USER_AGENT = "my-site-narrative/1.0 (+https://github.com/jamiroV-code/psychic-train)"
+USER_AGENT = "my-site-narrative/1.0 (+https://github.com/exodus-owl/psychic-train)"
 
 
 class Stop(Exception):

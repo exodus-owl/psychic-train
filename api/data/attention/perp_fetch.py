@@ -37,7 +37,7 @@ HL_INFO_URL = "https://api.hyperliquid.xyz/info"
 HL_KEY = "api.hyperliquid.xyz"
 HL_META_WEIGHT = 20
 
-USER_AGENT = "my-site-perp-oi/1.0 (+https://github.com/jamiroV-code/psychic-train)"
+USER_AGENT = "my-site-perp-oi/1.0 (+https://github.com/exodus-owl/psychic-train)"
 _RETRY_STATUSES = (500, 502, 503)
 
 
