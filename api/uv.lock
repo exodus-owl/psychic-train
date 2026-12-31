@@ -244,6 +244,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "ccxt" },
+    { name = "cryptography" },
     { name = "dcor" },
     { name = "duckdb" },
     { name = "exchange-calendars" },
@@ -287,6 +288,7 @@ xreader = [
 [package.metadata]
 requires-dist = [
     { name = "ccxt", specifier = ">=4.3" },
+    { name = "cryptography", specifier = ">=50.0.1,<51" },
     { name = "dcor", specifier = "==0.7" },
     { name = "duckdb", specifier = ">=2.0.1,<2.1" },
     { name = "exchange-calendars", specifier = "==4.13.3" },

@@ -4,15 +4,19 @@
     sudo /usr/bin/python3 /opt/my_site/deploy/linux/install.py                    shows what it would do, changes nothing
     sudo /usr/bin/python3 /opt/my_site/deploy/linux/install.py --apply            does it; a second run changes nothing
     sudo /usr/bin/python3 /opt/my_site/deploy/linux/install.py --keep-firewall    typed in a NEW connection, within 5 minutes
+    sudo /usr/bin/python3 /opt/my_site/deploy/linux/install.py --make-store-key   once: the key of the stored CoinGecko files
 
-It touches only what `layout.py` names, deletes nothing, and never asks for, shows or writes a key.
+It touches only what `layout.py` names and deletes nothing. It never asks for, shows or writes a key of yours. The one exception is the
+key that it makes itself with --make-store-key: that is shown once, because a backup cannot be opened without it.
 """
 from __future__ import annotations
 
 import argparse
+import base64
 import ipaddress
 import os
 import platform
+import secrets
 import shutil
 import subprocess
 import sys
@@ -158,6 +162,23 @@ def key_files(first_time: bool) -> Iterator[Step]:
             yield f"{path}: only root may read it", lambda path=path: set_rights(path, ("root", "root", 0o600))
 
 
+def make_store_key() -> None:
+    """Only on a screen, so that it does not end up in a file or a log of somebody else."""
+    if not sys.stdout.isatty():
+        raise Stop("This shows a key, so it only runs in a window, without > or |.")
+    texts = {layout.KEYS / name: text_of(layout.KEYS / name) for name in layout.STORE_KEY_FILES}
+    if missing := [str(path) for path, text in texts.items() if text is None]:
+        raise Stop(f"{missing[0]} is not there. Run install.py --apply first.")
+    if any(line.strip().startswith(f"{layout.STORE_KEY}=") for text in texts.values() for line in (text or "").splitlines()):
+        raise Stop("There is a key already. Another one would make the stored files unreadable. Nothing was changed.")
+    key = base64.b64encode(secrets.token_bytes(32)).decode()
+    print(f"\n  {key}\n\nKeep it in your password manager now, as '{layout.STORE_KEY}'. It is not shown again.\n"
+          f"Check number: {layout.check_number(key)}")
+    for path, text in texts.items():
+        kept = [line for line in (text or "").splitlines() if line.strip() != f"#{layout.STORE_KEY}="]
+        write(path, "\n".join([*kept, f"{layout.STORE_KEY}={key}"]) + "\n", 0o600)
+
+
 def programs(address: str) -> Iterator[Step]:
     texts = {layout.UNITS / p.name: p.read_text(encoding="ascii") for p in sorted(REPO_UNITS.iterdir())}
     texts |= {layout.UNITS / f"{name}.d" / "10-host.conf": text for name, text in layout.host_texts(address).items()}
@@ -246,6 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--apply", action="store_true", help="really do it; without this it only shows")
     what.add_argument("--keep-firewall", action="store_true", help="keep the firewall; type this in a new connection")
+    what.add_argument("--make-store-key", action="store_true", help="once: make the key of the stored CoinGecko files and show it")
     parser.add_argument("--ci-machine", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--rollback-seconds", type=int, default=300, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -259,6 +281,9 @@ def main(argv: list[str] | None = None) -> int:
             raise Stop("Run it with sudo.")
         if args.keep_firewall:
             keep_firewall()
+            return 0
+        if args.make_store_key:
+            make_store_key()
             return 0
         count = 0
         for text, do in every_step(args.rollback_seconds):

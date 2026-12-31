@@ -10,6 +10,7 @@ name: CI
 #   * e2e-isolated — D18_E2E (`daily-data-gap.spec.ts`) and B2_E2E (`collector-status.spec.ts`)
 #                    sequentially against the same production build on API port 8003
 #   * linux-install — runs the installation of the home server for real, as root, and its check
+#   * set-windows, set-linux — a copy of the data made on Windows and read on Linux
 #
 # Deliberately NOT here:
 #   * A linter / formatter — D-50 / D-51 allow selected checks (Ruff F401/F841 + bug rules,
@@ -134,6 +135,36 @@ jobs:
         run: >
           sudo env MYSITE_REAL_INSTALL=1 PYTHONDONTWRITEBYTECODE=1 PATH="$PATH"
           "$GITHUB_WORKSPACE/api/.venv/bin/python" -m pytest api/tests/deploy/test_linux_install_real.py -v -n 0 -p no:cacheprovider
+
+  # A copy of the data goes from the PC to the server: made on a real Windows (its own lock on the CoinGecko files), read on Linux.
+  set-windows:
+    name: server — a set made on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: { MYSITE_SET_STEP: make, MYSITE_SET_FOLDER: "${{ github.workspace }}/made" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv sync --project api --frozen
+      - run: uv run --project api python -m api.scripts.install_duckdb_extensions
+      - run: uv run --project api pytest api/tests/deploy/test_set_between_systems.py -v -n 0
+      - uses: actions/upload-artifact@v4
+        with: { name: set-from-windows, path: made, if-no-files-found: error, include-hidden-files: true, retention-days: 1 }
+
+  set-linux:
+    name: server — that set read on Linux
+    needs: set-windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: { MYSITE_SET_STEP: read, MYSITE_SET_FOLDER: "${{ github.workspace }}/../made" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv sync --project api --frozen
+      - run: uv run --project api python -m api.scripts.install_duckdb_extensions
+      - uses: actions/download-artifact@v4
+        with: { name: set-from-windows, path: "../made" }
+      - run: uv run --project api pytest api/tests/deploy/test_set_between_systems.py -v -n 0
 
   e2e-build:
     name: e2e — build web & seed fixture

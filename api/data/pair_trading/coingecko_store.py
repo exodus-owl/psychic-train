@@ -3,10 +3,11 @@
     <CACHE_ROOT>/pair_trading/coingecko/<source_id>/<YYYYMMDDTHHMMSSZ>.bin          one file per fetch (row 1)
     <CACHE_ROOT>/pair_trading/coingecko/<source_id>/<key>/<YYYYMMDDTHHMMSSZ>.bin    newest copy per key (row 4)
 
-Every file is written through a codec. The real codec is Windows DPAPI in per-user scope (`CryptProtectData` /
-`CryptUnprotectData` through `ctypes` on `crypt32.dll`, `CRYPTPROTECT_UI_FORBIDDEN`, no entropy, no
-`CRYPTPROTECT_LOCAL_MACHINE`), resolved at call time; off Windows it refuses with `OSError` and never writes plain
-bytes. Tests pass a fake codec (`codec=` or the module default `DEFAULT_CODEC`).
+Every file is written through a codec, resolved at call time. With `PAIR_TRADING_STORE_KEY` (32 bytes in base64, the server)
+that is AES-256-GCM; without it Windows DPAPI in per-user scope (`CryptProtectData` / `CryptUnprotectData` through `ctypes` on
+`crypt32.dll`, `CRYPTPROTECT_UI_FORBIDDEN`, no entropy, no `CRYPTPROTECT_LOCAL_MACHINE`), which off Windows refuses with
+`OSError`. Plain bytes are never written. A file with `MARK` in front is AES, any other DPAPI, so reading needs no setting.
+Tests pass a fake codec (`codec=` or the module default `DEFAULT_CODEC`).
 
 A file's `fetched_at` is its name, so `prune` decides age from the name alone (an undecryptable file included) and
 never deletes the newest file. A read that fails to decrypt or parse is `source-unavailable`, reason
@@ -14,8 +15,11 @@ never deletes the newest file. A read that fails to decrypt or parse is `source-
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import ctypes
 import json
+import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
@@ -31,7 +35,9 @@ PRUNE_AFTER = timedelta(hours=48)
 NAME_FMT = "%Y%m%dT%H%M%SZ"
 NAME_RE = re.compile(r"^(\d{8}T\d{6}Z)\.bin$")
 LABEL = "via CoinGecko"
-DEFAULT_CODEC = None                            # None: DPAPI; tests set a fake codec here or pass `codec=`
+DEFAULT_CODEC = None                            # None: the real one; tests set a fake codec here or pass `codec=`
+KEY_NAME = "PAIR_TRADING_STORE_KEY"
+MARK = b"mysiteG1"                              # AES-256-GCM, first form; also authenticated
 
 
 class DpapiCodec:
@@ -65,8 +71,61 @@ class DpapiCodec:
         return self._call("CryptUnprotectData", data)
 
 
+def key_of(text: str) -> bytes:
+    """32 bytes from base64. The message never holds the text."""
+    try:
+        key = base64.b64decode(text.strip(), validate=True)
+    except (binascii.Error, ValueError):
+        key = b""
+    if len(key) != 32:
+        raise OSError(f"{KEY_NAME} is not 32 bytes in base64")
+    return key
+
+
+class AesCodec:
+    """`MARK`, a new random nonce of 12 bytes, and the text with its tag. Raises `OSError` on any failure."""
+
+    def __init__(self, key: bytes) -> None:
+        self._key = key
+
+    def encode(self, data: bytes) -> bytes:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        nonce = os.urandom(12)
+        return MARK + nonce + AESGCM(self._key).encrypt(nonce, data, MARK)
+
+    def decode(self, data: bytes) -> bytes:
+        from cryptography.exceptions import InvalidTag
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        if not data.startswith(MARK) or len(data) < len(MARK) + 12 + 16:
+            raise OSError("not a file of this kind")
+        nonce, body = data[len(MARK):len(MARK) + 12], data[len(MARK) + 12:]
+        try:
+            return AESGCM(self._key).decrypt(nonce, body, MARK)
+        except InvalidTag:
+            raise OSError("another key, or a changed file") from None
+
+
+class StoreCodec:
+    """The real one: writes by what this machine has, reads by what the file says."""
+
+    @staticmethod
+    def _aes() -> AesCodec | None:
+        text = os.environ.get(KEY_NAME, "")
+        return AesCodec(key_of(text)) if text.strip() else None
+
+    def encode(self, data: bytes) -> bytes:
+        return (self._aes() or DpapiCodec()).encode(data)
+
+    def decode(self, data: bytes) -> bytes:
+        if not data.startswith(MARK):
+            return DpapiCodec().decode(data)
+        if (aes := self._aes()) is None:
+            raise OSError(f"{KEY_NAME} is not set")
+        return aes.decode(data)
+
+
 def _codec(codec):
-    return codec if codec is not None else (DEFAULT_CODEC if DEFAULT_CODEC is not None else DpapiCodec())
+    return codec if codec is not None else (DEFAULT_CODEC if DEFAULT_CODEC is not None else StoreCodec())
 
 
 def root(source_id: str) -> Path:
