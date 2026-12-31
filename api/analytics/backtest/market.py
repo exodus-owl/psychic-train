@@ -6,25 +6,32 @@ hour, and never fills it in."""
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
-from typing import Literal
+from dataclasses import dataclass, field, replace
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
 
 from api.analytics.backtest import funding
-from api.analytics.backtest.costs import day_spread_bps
+from api.analytics.backtest.costs import day_spread_bps, prior_spread_bps
 from api.analytics.backtest.data import OutcomeFrame, outcome_frame, there
+from api.analytics.backtest.series import BARS, BINANCE_FUNDING, DAYS, OWN_FUNDING, Venue
 from api.analytics.backtest.spec import SpecError
 
 HOUR, DAY = 3_600_000, 86_400_000
-Venue = Literal["hyperliquid", "binance"]
-BARS = {"hyperliquid": "ohlcv:hyperliquid-perp-all:{}:1h:", "binance": "ohlcv:binance-usdm-hourly:{}USDT:1h:"}
-OWN_FUNDING = "funding:hyperliquid-perp-all:{}:1h:rate"
-BINANCE_FUNDING = {hours: "funding:binance-usdm:{}USDT:" + f"{hours}h:rate" for hours in (1, 2, 4, 8)}
 WITH_FALLBACK = ("BTC", "ETH")                                       # the only coins for which another exchange may stand in
 SPREAD, OLD_SPREAD = "perp:hyperliquid-ctx:{}:1h:impact_spread_bps", "perp:hyperliquid:{}:1d:impact_spread_bps"
 PRICES = ("open", "high", "low", "close")
+ORACLE = "perp:hyperliquid-ctx:{}:1h:oracle_px"
+NEAR_THE_LAST_BAR = 0.10                                             # measured: 51 of 58 removed coins (plan P14)
+
+
+class Gone(NamedTuple):
+    """The hour from which there is no bar any more, and what a position is worth then."""
+    hour: int
+    price: float
+    mark: str                           # `settlement-frozen-oracle` or `settlement-proxy`
+    worst: tuple[float, float]          # the lowest and the highest price of its last day
 
 
 @dataclass(frozen=True, eq=False)
@@ -39,16 +46,25 @@ class Hours:
     spread: np.ndarray                  # basis points: the middle value of the last closed day
     clamped: int = 0
     unconfirmed: np.ndarray = field(default_factory=lambda: np.empty(0, bool))      # the cap of that hour is not proven
+    usd: np.ndarray | None = None       # traded in the hour; only for `several`
+    guessed: np.ndarray | None = None   # the spread is a guess
+    gone: Gone | None = None            # the coin left the exchange inside the period
+    days_only: bool = False             # some days have no hours: their whole bar stands in the first one
 
 
 @dataclass(frozen=True, eq=False)
 class Market:
     start: int
     legs: dict[str, Hours]
+    coins: dict[str, str] = field(default_factory=dict)              # a leg with another name than its coin
 
     @property
     def hours(self) -> int:
         return len(next(iter(self.legs.values())).open)
+
+    def named(self, coins: dict[str, str]) -> Market:
+        """The same hours under other names: `{name of a leg: its coin}`."""
+        return Market(self.start, {name: self.legs[coin] for name, coin in coins.items()}, coins)
 
 
 def names(coins: Iterable[str], venue: Venue) -> list[str]:
@@ -68,6 +84,57 @@ def load(coins: Iterable[str], venue: Venue, start: int, end: int, *, ingest_cut
     first, last = (pd.Timestamp(t, unit="ms", tz="UTC") for t in (start - DAY, end))
     frame = outcome_frame(names(coins, venue), first, last, ingest_cutoff=ingest_cutoff)
     return Market(start, {coin: _coin(frame, coin, venue, start, end) for coin in coins})
+
+
+def several(coins: Iterable[str], venue: Venue, start: int, end: int, *, ingest_cutoff: int) -> Market:
+    """`load` for a book of many coins: with what was traded in every hour, days that have no hours, a guess of the spread by what was traded
+    where none was measured (`guessed`), and coins that leave the exchange."""
+    coins = tuple(coins)
+    first, last = (pd.Timestamp(t, unit="ms", tz="UTC") for t in (start - DAY, end))
+    known = there(set().union(*(_of(c, venue) for c in coins)))
+    if missing := sorted(c for c in coins if not {DAYS[venue].format(c) + f for f in PRICES} <= known):
+        raise SpecError("no-hl-perp" if venue == "hyperliquid" else "series-not-in-lake", ", ".join(missing[:4]))
+    return Market(start, {c: _with_days(outcome_frame(sorted(_of(c, venue) & known), first, last, ingest_cutoff=ingest_cutoff), c, venue, start, end) for c in coins})
+
+
+def _of(coin: str, venue: Venue) -> set[str]:
+    return {s.format(coin) + f for s in (BARS[venue], DAYS[venue]) for f in (*PRICES, "volume")} | {
+        s.format(coin) for s in (OWN_FUNDING, *BINANCE_FUNDING.values(), SPREAD, OLD_SPREAD, ORACLE)}
+
+
+def _with_days(frame: OutcomeFrame, coin: str, venue: Venue, start: int, end: int) -> Hours:
+    hours = _coin(frame, coin, venue, start, end)
+    n = len(hours.open)
+    at = {f: frame.series(DAYS[venue].format(coin) + f) for f in (*PRICES, "volume")}
+    day = {f: s.reindex(pd.date_range(pd.Timestamp(start, unit="ms", tz="UTC"), periods=n // 24, freq="D")).to_numpy() for f, s in at.items()}
+    bars = np.array([hours.open, hours.high, hours.low, hours.close])
+    volume = frame.series(BARS[venue].format(coin) + "volume")
+    where = (volume.index.to_numpy("datetime64[ms]").astype("int64") - start) // HOUR
+    traded, inside = np.full(n, np.nan), (where >= 0) & (where < n)
+    traded[where[inside]] = volume.to_numpy()[inside]
+    # A day without a single hour: its bar stands in the first hour, and the rest of the day lies still at the close. So a decision of that day
+    # is filled at its close, later than everything it knew, and a stop is held against the high and the low of the whole day.
+    lonely = np.isnan(bars).all(axis=0).reshape(-1, 24).all(axis=1) & np.isfinite([day[f] for f in PRICES]).all(axis=0)
+    for d in np.flatnonzero(lonely):
+        bars[:, d * 24:(d + 1) * 24] = day["close"][d]
+        bars[:, d * 24] = [day[f][d] for f in PRICES]
+        traded[d * 24:(d + 1) * 24] = day["volume"][d] / 24
+    there_is = np.flatnonzero(np.isfinite(bars[3]))
+    gone = None
+    if len(there_is) and there_is[-1] < n - 1:
+        last = int(there_is[-1])
+        close, whole_day = float(bars[3, last]), slice(max(0, last - 23), last + 1)
+        oracle = frame.series(ORACLE.format(coin))
+        after = oracle[oracle.index >= pd.Timestamp(start + (last + 1) * HOUR, unit="ms", tz="UTC")]
+        near = len(after) and abs(after.iloc[0] / close - 1) <= NEAR_THE_LAST_BAR
+        gone = Gone(last + 1, float(after.iloc[0]) if near else close, "settlement-frozen-oracle" if near else "settlement-proxy",
+                    (float(np.nanmin(bars[2, whole_day])), float(np.nanmax(bars[1, whole_day]))))
+    by_day = at["close"] * at["volume"]
+    guess = np.array([prior_spread_bps(float(v) if np.isfinite(v) else 0.0) for v in by_day.reindex(
+        pd.date_range(pd.Timestamp(start - DAY, unit="ms", tz="UTC"), periods=n // 24 + 1, freq="D")).to_numpy()])
+    guessed = np.isnan(hours.spread)
+    return replace(hours, open=bars[0], high=bars[1], low=bars[2], close=bars[3], usd=traded * bars[3], gone=gone, days_only=bool(lonely.any()),
+                   spread=np.where(guessed, guess[np.arange(n + 1) // 24], hours.spread), guessed=guessed)
 
 
 def _coin(frame: OutcomeFrame, coin: str, venue: Venue, start: int, end: int) -> Hours:

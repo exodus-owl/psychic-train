@@ -15,7 +15,7 @@ from api.tests.analytics.backtest.test_fast_path import a_spec
 from api.tests.tooling_guards._common import API_DIR, REPO_ROOT, walk_py
 from api.tests.tooling_guards.test_transform_separation import imports
 
-PURE = {"spec.py", "clock.py", "costs.py", "funding.py", "margin.py", "ledger.py", "engine.py", "direction_single.py", "report.py"}
+PURE = {"spec.py", "clock.py", "costs.py", "funding.py", "margin.py", "ledger.py", "engine.py", "direction_single.py", "report.py", "series.py"}
 READS = ("api.data.catalog_store", "api.data.cache", "api.data.direction_store", "duckdb", "sqlite3")
 
 
@@ -31,8 +31,9 @@ def test_the_part_that_calculates_reads_nothing():
     folder = API_DIR / "analytics" / "backtest"
     for name in PURE:
         assert not [m for m in imports(folder / name) if m.startswith(READS)], name
-    assert not [m for m in imports(folder / "spec.py") if m.startswith("api.") and not m.startswith("api.models.direction")]
-    for name in ("compass.py", "direction_single.py", "basket.py", "clock.py", "spec.py"):                # what decides never sees what happened
+    # The settings of the strategies stand beside their rules (plan P8), in a folder that is pure itself: `test_strategies_pure.py`.
+    assert not [m for m in imports(folder / "spec.py") if m.startswith("api.") and not m.startswith(("api.models.direction", "api.analytics.strategies"))]
+    for name in ("compass.py", "direction_single.py", "basket.py", "strategy_book.py", "clock.py", "spec.py"):                # what decides never sees what happened
         assert not [m for m in imports(folder / name) if m.endswith(("outcome_frame", "OutcomeFrame", ".market"))], name
 
 

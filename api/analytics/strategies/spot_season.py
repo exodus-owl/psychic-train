@@ -15,14 +15,14 @@ from api.analytics.strategies.rules import check
 class SpotSeason:
     weights: Mapping[str, float]        # how the money is divided over the coins
     keep: float                         # the part that is never sold
-    up: frozenset[str]                  # states of the compass
-    down: frozenset[str]
+    up: tuple[str, ...]                 # states of the compass
+    down: tuple[str, ...]
     max_age_hours: float
 
     def __post_init__(self) -> None:
         check(bool(self.weights) and min(self.weights.values()) > 0 and abs(sum(self.weights.values()) - 1) < 1e-9, "the weights must add up to 1")
         check(0 <= self.keep <= 1 and self.max_age_hours > 0, "the kept part lies between 0 and 1")
-        check(bool(self.up and self.down) and not self.up & self.down, "a state is up or down, not both")
+        check(bool(self.up and self.down) and not set(self.up) & set(self.down), "a state is up or down, not both")
 
 
 class Spot(NamedTuple):

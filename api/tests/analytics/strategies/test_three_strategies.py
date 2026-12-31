@@ -11,7 +11,7 @@ from api.analytics.strategies.rules import DAY_MS, Bars, Exit, SettingError, Tra
 from api.analytics.strategies.selection import Lists, Place
 from api.analytics.strategies.spot_season import Spot, SpotSeason
 from api.analytics.strategies.strong_weak import StrongWeak
-from api.analytics.strategies.trend_legs import FundingBrake, Market, TrendLegs
+from api.analytics.strategies.trend_legs import CoinNow, FundingBrake, TrendLegs
 from api.tests.analytics.strategies.conftest import bars, upside_down
 
 FULL = Room(1.0, 1.0, True)
@@ -30,7 +30,7 @@ SITS = bars([10, 11, 12, 13, 13.5])
 
 
 def go(rule, coins, book=None, last=None, lists=None, room=FULL, funding=()):
-    coins = {name: Market(b, funding) for name, b in coins.items()}
+    coins = {name: CoinNow(b, funding) for name, b in coins.items()}
     return trend_legs.decide(rule, coins, book or {}, last or {}, lists or ranked(coins), room)
 
 
@@ -149,7 +149,7 @@ def test_the_week_after():
 
 # ---------------------------------------------------------------- spot_season
 
-SEASON = SpotSeason(weights={"BTC": 0.6, "ETH": 0.4}, keep=0.5, up=frozenset({"up"}), down=frozenset({"down"}), max_age_hours=8)
+SEASON = SpotSeason(weights={"BTC": 0.6, "ETH": 0.4}, keep=0.5, up=("up",), down=("down",), max_age_hours=8)
 PRICE = {"BTC": 100.0, "ETH": 10.0}
 
 
@@ -179,6 +179,6 @@ def test_the_kept_part_is_never_sold():
 
 def test_settings_that_make_no_sense_are_refused():
     for make in (lambda: replace(RULE, history_days=3), lambda: replace(RULE, size=0.6), lambda: replace(RULE, risk=0.0), lambda: replace(WEEK, weekday=7),
-                 lambda: replace(SEASON, weights={"BTC": 0.6}), lambda: replace(SEASON, down=frozenset({"up"})), lambda: replace(SEASON, keep=1.1)):
+                 lambda: replace(SEASON, weights={"BTC": 0.6}), lambda: replace(SEASON, down=("up",)), lambda: replace(SEASON, keep=1.1)):
         with pytest.raises(SettingError):
             make()

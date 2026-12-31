@@ -278,6 +278,22 @@ Close with a table: question, answer, source with date, confirmed or UNVERIFIED.
 - The loss of one coin alone is at most its margin (1 / leverage).
 - The adding to a position (Step V, C3) stands in `rules.py` for V-4 and is for longs only, as there.
 
+**Part 6 (31-12-26)**
+
+- **A position is `strategy/coin`.** Two strategies in one coin have two positions, two stops and two margins. The exchange keeps one; what that changes (the step of the margin table, the price of a liquidation) is little at a leverage of 1.0 and always at most that. Perpetuals and spot are two accounts, so two replays of the same hours.
+- An order can ask for a number of coins in place of dollars. Everything but an opening does so: half of a leg is half of its coins, whatever the price did.
+- **Two bars of a decision:** the lists and levels come from daily bars as they were known; what happened comes from hours. A day without a single hour stands with its whole bar in the first hour and lies still at its close after that (`stop-check-1d`): a decision of that day is filled at its close, and a stop is held against the high and the low of the whole day.
+- **A coin has left when no bar follows any more until the end of the period.** The store has no list of announcements with dates, so a replay never knows of a removal before it happens, and a coin falls off the list one day after it. A long hole at the end of a period looks the same; the mark (`settlement-frozen-oracle`, `settlement-proxy`) shows it. The exchange closes the position itself: the fee is charged and no spread.
+- **A stop and a forced closing in one hour:** whichever price comes first. When the wild hour would fill a stop beyond the price of the forced closing, the exchange closes it.
+- A wild hour is measured from the close of the hour before, so a jump counts.
+- **What the blocked trades would have made:** each is followed in a replay of its own by the rules of its strategy until it ends, without limits. The report counts trades and the days on which they were asked.
+- Moves of the brake on the fall are decided once a day, at the decision.
+- The late run moves opening and enlarging by `late_hours`, spot too. No strategy turns a position around in one decision; one that did would do all of it later.
+- **The yardsticks of a book:** always long is the largest total in equal parts over its coins (spot: all the money, by the weights); the constant mix holds every day the dollars per coin that the headline held on average, long minus short, all strategies together.
+- The size: `fixed_notional` only. With `compounding` the shares between the strategies change with their results, and the report says so instead of a number.
+- `spec.py` now loads NumPy, because the settings of a strategy stand beside its rules. The test that forbade it keeps forbidding pandas, DuckDB and httpx. The API loads NumPy at its start anyway.
+- **The largest part of the time is opening the store** (0.8 seconds each on the PC, once per coin), not the replay: 92 days, 4 coins and 18 replays take 3 seconds.
+
 ## Validate Contract (D-53)
 
 Written by the checker (Antigravity, 30-12-26), who did not write this plan. Copied by the builder from `step-5-plan-check-r2_30-12-26.md`.

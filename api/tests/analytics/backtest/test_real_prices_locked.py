@@ -18,7 +18,7 @@ from api.tests.tooling_guards._common import API_DIR, walk_py
 
 MADE = "ohlcv:hyperliquid-perp-all:BTC:1h:close"
 WINDOW = (made_up_store.LIVE - pd.Timedelta(days=2), made_up_store.LIVE)
-MONEY = {"engine", "ledger", "costs", "funding", "margin", "market", "report", "run", "direction_single"}
+MONEY = {"engine", "ledger", "costs", "funding", "margin", "market", "report", "run", "direction_single", "strategy_book", "book_report"}
 
 
 def refused(monkeypatch, series_id):

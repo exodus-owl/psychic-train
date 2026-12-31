@@ -25,7 +25,7 @@ class Shock:
     rise: Mapping[str, float]
     rise_others: float
     one_coin: float                     # how far any one coin goes against us
-    not_alone: frozenset[str]           # the coins that this is not asked of
+    not_alone: tuple[str, ...]          # the coins that this is not asked of
 
     def __post_init__(self) -> None:
         parts = (*self.crash.values(), self.crash_others, *self.rise.values(), self.rise_others, self.one_coin)

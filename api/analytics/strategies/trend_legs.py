@@ -47,7 +47,7 @@ class TrendLegs:
         check(self.risk is None or self.risk > 0, "the risk lies above zero")
 
 
-class Market(NamedTuple):
+class CoinNow(NamedTuple):
     bars: Bars
     funding: Sequence[float]            # hourly rates, newest last; a long pays a rate above zero
 
@@ -65,7 +65,7 @@ def _held(s: TrendLegs, leg: Leg, bars: Bars, room: Room) -> Wish:
     return Wish(new, "no-decision" if share is None else "hold" if new.position == leg.position else "resize")
 
 
-def _opened(s: TrendLegs, market: Market, bars: Bars, side: int, last: int, room: Room, left: float) -> Wish | None:
+def _opened(s: TrendLegs, market: CoinNow, bars: Bars, side: int, last: int, room: Room, left: float) -> Wish | None:
     """`bars` are mirrored for a short, so everything here reads as a long."""
     first = breaks_out(bars, s.entry_days)
     if not first and not (s.return_days and last == side and closes_above(bars, s.return_days)):
@@ -89,7 +89,7 @@ def _opened(s: TrendLegs, market: Market, bars: Bars, side: int, last: int, room
     return Wish(leg, "breakout" if first else "return") if leg.position else None
 
 
-def decide(s: TrendLegs, coins: Mapping[str, Market], book: Mapping[str, Leg], last: Mapping[str, int], lists: Lists, room: Room) -> dict[str, Wish]:
+def decide(s: TrendLegs, coins: Mapping[str, CoinNow], book: Mapping[str, Leg], last: Mapping[str, int], lists: Lists, room: Room) -> dict[str, Wish]:
     """What is wanted for every coin that is held or opened. `book` holds only what was really filled; `last` is the side of the last leg of a
     coin that has none now. A held coin that left the list ends under its own rules. New legs go by place, the long one first."""
     out = {}

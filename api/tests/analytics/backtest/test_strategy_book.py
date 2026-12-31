@@ -1,0 +1,532 @@
+"""Several strategies on one account (T7 to T13). The prices, the settings and the wishes are made up; the numbers are worked out by hand."""
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import replace
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from api.analytics.backtest import book_report, compass, engine, market, run as runs, spec as specs, strategy_book as books
+from api.analytics.backtest.costs import HEADLINE
+from api.analytics.backtest.data import OutcomeFrame
+from api.analytics.backtest.engine import Ask, Wild
+from api.analytics.backtest.ledger import MICRO, Account
+from api.analytics.backtest.market import Gone, Hours, Market
+from api.analytics.strategies.room import Leg, Wish
+from api.analytics.strategies.selection import Lists
+from api.scripts import made_up_store as made
+from api.tests.analytics.backtest.conftest import copy_of, reading
+from api.tests.analytics.backtest.test_engine import AT_OPEN, BOOK, FREE, H, MIN, amounts, anything, go, hours
+from api.tests.analytics.backtest.test_fast_path import a_spec, files
+
+D = 24 * H
+WILD = Wild(0.10, {"BTC": 0.03, "ETH": 0.03}, 0.10)
+NOON = 12 * H + 10 * MIN
+
+
+def flat(n: int, price: float = 100.0, **change) -> Hours:
+    return hours([price] * n, **change)
+
+
+# ---------------------------------------------------------------- T9, the stops
+
+def one(bars: Hours, *, side: int = 1, stop: float = 90.0, wild: Wild | None = None, coin: str = "X", **kw) -> engine.Run:
+    """10,000 dollars of one coin from 01:00 on, with a stop."""
+    account = Account(10_000.0)
+    return engine.replay(Market(0, {"s/X": bars}, {"s/X": coin}), [5 * MIN], lambda k, e: {"s/X": Ask(side * 10_000.0, stop=stop)}, account, FREE,
+                         venue="hyperliquid", leverage=1.0, execution=AT_OPEN, tiers=BOOK, wild=wild, **kw)
+
+
+def fills(run: engine.Run) -> list[tuple[int, float, float]]:
+    return [(f.t_ms // H, round(f.size, 9), pytest.approx(f.price)) for f in run.fills]
+
+
+def test_the_stop_comes_before_the_better_price_of_the_same_hour():
+    run = one(flat(6, low={3: 89}, high={3: 150}))
+    assert fills(run) == [(1, 100, 100), (3, -100, 90)] and run.account.counts["stops"] == 1
+    assert run.account.booked == 9_000 * MICRO
+    assert fills(one(flat(6, low={3: 90.01}))) == [(1, 100, 100), (6, -100, 100)]
+    assert fills(one(flat(6, low={3: 90}))) == [(1, 100, 100), (3, -100, 90)]                # touched is hit
+    assert fills(one(flat(6, high={3: 111}, low={3: 50}), side=-1, stop=110)) == [(1, -100, 100), (3, 100, 110)]
+
+
+def test_the_hour_of_the_entry_counts_too():
+    assert fills(one(flat(6, low={1: 80}))) == [(1, 100, 100), (1, -100, 90)]
+
+
+def test_after_a_jump_the_open_is_the_fill():
+    jump = hours([100, 100, 100, 80, 85, 85])
+    jump.close[2] = jump.low[2] = 100
+    assert fills(one(jump)) == [(1, 100, 100), (3, -100, 80)]
+    up = hours([100, 100, 100, 130, 125, 125])
+    up.close[2] = up.high[2] = 100
+    assert fills(one(up, side=-1, stop=110)) == [(1, -100, 100), (3, 100, 130)]
+
+
+@pytest.mark.parametrize("coin, low, high, stop, side, price", [
+    ("X", 80, 101, 90, 1, 81),                                       # 10% below 90
+    ("X", 85, 101, 90, 1, 85),                                       # not past the worst price of the hour
+    ("BTC", 80, 101, 90, 1, 87.3),                                   # 3%
+    ("X", 89, 98.9, 90, 1, 89),                                      # from 100 to 89 is 11%, also when the high was before
+    ("X", 90, 99, 90, 1, 90),                                        # exactly 10% is not more than 10%
+    ("X", 99, 125, 110, -1, 121), ("ETH", 99, 125, 110, -1, 113.3), ("X", 99, 115, 110, -1, 115),
+])
+def test_a_wild_hour(coin, low, high, stop, side, price):
+    bars = flat(6, low={3: low}, high={3: high})
+    run = one(bars, side=side, stop=stop, wild=WILD, coin=coin)
+    assert fills(run) == [(1, side * 100, 100), (3, -side * 100, price)]
+    assert run.account.counts["wild-stops"] == (abs(high - low) > 10 or low == 89)
+    assert fills(one(bars, side=side, stop=stop, coin=coin))[1] == (3, -side * 100, stop)                # the result without the rule stands beside it
+
+
+def test_a_jump_in_a_wild_hour_takes_the_worse_of_the_two():
+    bars = hours([100, 100, 100, 85, 90, 90], low={3: 70})
+    bars.close[2] = bars.low[2] = 100
+    assert fills(one(bars, wild=WILD))[1] == (3, -100, 81) and fills(one(bars))[1] == (3, -100, 85)
+
+
+def test_the_jump_before_the_hour_counts_in_how_wild_it_is():
+    """From 98 to 89 is 9.2%, from the close of the hour before 11%."""
+    bars = hours([100, 100, 100, 98, 95, 95], low={3: 89})
+    bars.close[2] = 100
+    assert fills(one(bars, wild=WILD))[1] == (3, -100, 89) and fills(one(bars))[1] == (3, -100, 90)
+
+
+def test_the_exchange_closes_first_when_its_price_comes_first():
+    """Four times the account at 100: closed by force at 75.949. A stop at 70 never happens, and one at 80 does."""
+    for stop, counted in ((70.0, "liquidations"), (80.0, "stops")):
+        account = Account(10_000.0)
+        run = engine.replay(Market(0, {"X": flat(6, low={3: 60})}), [5 * MIN], lambda k, e: {"X": Ask(40_000.0, stop=stop)}, account, FREE,       # noqa: B023
+                            venue="hyperliquid", leverage=4.0, execution=AT_OPEN, tiers=BOOK)
+        assert run.account.counts[counted] == 1 and run.account.counts["stops"] + run.account.counts["liquidations"] == 1
+
+
+def test_an_order_is_not_filled_past_its_own_stop():
+    fell = hours([100, 89, 95, 95])
+    run = one(fell)
+    assert run.fills == [] and run.account.counts["opened-past-its-stop"] == 1
+
+
+def test_a_stop_ends_with_its_position():
+    """Sold on the second day, and bought again on the third without a stop: nothing is left of the old one."""
+    asks = [Ask(5_000.0, stop=90), Ask(), Ask(5_000.0)]
+    run = go({"X": flat(96, low={80: 80})}, [k * D + 5 * MIN for k in range(3)], lambda k, e: {"X": asks[k]})
+    assert run.account.counts["stops"] == 0 and len(run.fills) == 4
+
+
+def with_stops(seed: int):
+    """`anything` of the engine's own tests, with stops around the price, wild hours and late orders."""
+    legs, moments, decide, how = anything(seed)
+    rng = np.random.default_rng(seed)
+    away, owned = rng.uniform(0.005, 0.05, len(moments)), seed % 5 == 0
+
+    def ask(k: int, equity: float) -> dict[str, Ask]:
+        i = moments[k] // H
+        return {c: Ask(usd, stop=legs[c].close[i - 1] * (1 - away[k] if usd > 0 else 1 + away[k]) if i and usd else None) for c, usd in decide(k, equity).items() if usd >= 0 or not owned}
+    how |= dict(leverage=1.0, spot=True) if owned else {}
+    how |= dict(wild=Wild(0.03, {"X": 0.03}, 0.10) if seed % 2 else None, late=int(rng.integers(0, 9)))
+    return legs, moments, ask, how
+
+
+def test_300_random_replays_with_stops_add_up():
+    counts = Counter()
+    for seed in range(300):
+        legs, moments, ask, how = with_stops(seed)
+        run = go(legs, moments, ask, **how)
+        assert run.account.booked - run.account.start == sum(run.account.totals().values())
+        assert abs(sum(p.size for p in run.account.positions.values())) == 0
+        assert [e.t_ms for e in run.account.entries] == sorted(e.t_ms for e in run.account.entries)
+        counts += run.account.counts
+    assert counts["stops"] > 1_000 and counts["wild-stops"] > 50 and counts["liquidations"] and counts["opened-past-its-stop"]
+
+
+def test_later_bars_change_no_earlier_stop():
+    for seed in range(60):
+        legs, moments, ask, how = with_stops(seed)
+        n = len(legs["X"].open)
+        cut = n // 2
+        other = {c: replace(h, **{f: np.r_[getattr(h, f)[:cut], getattr(h, f)[cut:] * 1.3] for f in market.PRICES}) for c, h in legs.items()}
+        a, b = (go(world, moments, ask, **how).account.entries for world in (legs, other))
+        assert [e for e in a if e.t_ms < cut * H] == [e for e in b if e.t_ms < cut * H]
+
+
+# ---------------------------------------------------------------- T8, spot
+
+def test_spot_has_no_funding_no_liquidation_and_its_own_fee():
+    bars = flat(6, low={3: 0.5}, rate=np.nan)                        # nobody asks for a rate
+    account = Account(10_000.0)
+    run = engine.replay(Market(0, {"BTC": bars}), [5 * MIN], lambda k, e: {"BTC": Ask(size=50.0)}, account, HEADLINE, venue="hyperliquid", leverage=1.0,
+                        execution=AT_OPEN, tiers=BOOK, spot=True)
+    assert [(f.t_ms // H, f.size) for f in run.fills] == [(1, 50), (6, -50)] and not run.account.counts["liquidations"]
+    assert amounts(run, "funding_hl", "funding_fallback") == []
+    assert [m for _, _, m in amounts(run, "fee")] == [-round(50 * 100 * 1.0001 * 0.0007 * MICRO), -round(50 * 100 * 0.9999 * 0.0007 * MICRO)]
+
+
+def test_spot_never_borrows():
+    run = go({"BTC": flat(6)}, [5 * MIN], lambda k, e: {"BTC": Ask(size=500.0)}, spot=True)
+    assert run.fills[0].size == 100 and run.account.counts["margin-capped"] == 1
+
+
+# ---------------------------------------------------------------- T11, everything later but closing
+
+def test_opening_and_enlarging_come_later_and_closing_does_not():
+    asks = [5_000.0, 8_000.0, 2_000.0, 0.0]
+    how = dict(moments=[k * D + 5 * MIN for k in range(4)], decide=lambda k, e: {"X": asks[k]})
+    assert [f.t_ms // H for f in go({"X": flat(100)}, **how).fills] == [1, 25, 49, 73]
+    late = go({"X": flat(100)}, **how, late=8)
+    assert [(f.t_ms // H, f.size) for f in late.fills] == [(9, 50), (33, 30), (49, -60), (73, -20)]
+    exact = [Ask(size=50.0), Ask(size=80.0), Ask(size=20.0), Ask()]
+    assert go({"X": flat(100)}, how["moments"], lambda k, e: {"X": exact[k]}, late=8).fills == late.fills
+
+
+# ---------------------------------------------------------------- T12, a coin that leaves
+
+def leaves(at: int, n: int = 48) -> Hours:
+    bars = flat(n, low={at - 5: 60}, high={at - 5: 130})
+    for part in (bars.open, bars.high, bars.low, bars.close):
+        part[at:] = np.nan
+    bars.rate[at + 1:] = np.nan
+    return replace(bars, gone=Gone(at, 96.0, "settlement-frozen-oracle", (60.0, 130.0)))
+
+
+@pytest.mark.parametrize("side, how, price", [(1, {}, 96), (-1, {}, 96), (1, {"worst_exit": True}, 60), (-1, {"worst_exit": True}, 130)])
+def test_a_coin_that_leaves_is_settled(side, how, price):
+    run = go({"X": leaves(30)}, [5 * MIN, D + NOON], lambda k, e: {"X": side * 5_000.0} if not k else {}, **how)
+    assert fills(run) == [(1, side * 50, 100), (30, -side * 50, price)]
+    assert run.account.counts["settled"] == 1 and "settlement-frozen-oracle" in run.marks
+
+
+def test_nobody_buys_what_has_left_and_an_order_that_waits_is_dropped():
+    run = go({"X": leaves(30)}, [D + 5 * H + 5 * MIN], lambda k, e: {"X": 5_000.0})          # the first open after it is 06:00, hour 30
+    assert run.fills == [] and run.account.counts["coin-left"] == 1
+
+
+def test_the_day_before_nobody_knows(made_up):
+    """GONE has its last hour on 10 April. No decision before knows it, and the market says it only at that hour."""
+    with reading(made_up):
+        cutoff = runs.data.newest_run()
+        start, end = (int(pd.Timestamp(d, tz="UTC").value // 10 ** 6) for d in ("2026-04-01", "2026-04-20"))
+        got = market.several(["GONE", "BTC"], "hyperliquid", start, end, ingest_cutoff=cutoff).legs
+        gone = got["GONE"].gone
+        assert start + gone.hour * H == int((made.GONE_AT + made.HOUR).value // 10 ** 6) and gone.mark == "settlement-proxy" and got["BTC"].gone is None
+        assert gone.price == got["GONE"].close[gone.hour - 1] and gone.worst[0] == np.nanmin(got["GONE"].low[gone.hour - 24:gone.hour])
+        spec = a_book(cutoff, period=dict(start="2026-04-05", end="2026-04-14"))
+        past = seen(spec)
+        assert not [p for p in past if "GONE" in p.lists.out and p.day_ms < int(pd.Timestamp("2026-04-09", tz="UTC").value // 10 ** 6)]
+        assert past[-1].lists.out["GONE"] == "old-data"
+        few = seen(spec.model_copy(update={"selection": replace(spec.selection, leverage_above=3.0)}))[0].lists.out
+        assert few == {"GONE": "low-leverage"}                       # it is in no table: 3 is assumed
+
+
+@pytest.mark.parametrize("oracle, price, mark", [(2.19, 2.19, "settlement-frozen-oracle"), (2.21, 2.0, "settlement-proxy"), (1.79, 2.0, "settlement-proxy"), (None, 2.0, "settlement-proxy")])
+def test_the_price_that_the_exchange_keeps_showing_counts_when_it_is_near(oracle, price, mark):
+    """The last bar is 23:00 on the first day and closes at 2. The oracle price before the removal is never read."""
+    def rows(sid, at, values):
+        t = pd.to_datetime(at, unit="ms", utc=True)
+        return pd.DataFrame({"series_id": sid, "event_ts_utc": t, "value": values, "quality_flag": "ok"})
+    grid = np.arange(24) * H
+    parts = [rows(f"ohlcv:hyperliquid-perp-all:X:1h:{f}", grid, np.full(24, 2.0)) for f in market.PRICES]
+    parts += [rows(f"ohlcv:hyperliquid-perp-all:X:1d:{f}", [0], [v]) for f, v in (("open", 2.0), ("high", 2.0), ("low", 2.0), ("close", 2.0), ("volume", 5.0))]
+    parts += [rows("perp:hyperliquid-ctx:X:1h:oracle_px", [23 * H] + [24 * H] * (oracle is not None), [2.05] + [oracle] * (oracle is not None))]
+    gone = market._with_days(OutcomeFrame(pd.concat(parts, ignore_index=True), 1), "X", "hyperliquid", 0, 2 * D).gone
+    assert (gone.hour, gone.price, gone.mark) == (24, price, mark)
+
+
+# ---------------------------------------------------------------- days in the place of hours
+
+def test_a_coin_with_days_only(made_up, tmp_path):
+    """The bar of the day stands in its first hour; the rest of the day lies still at the close, where a decision of that day is filled."""
+    with made.opened(copy_of(made_up, tmp_path / "days")):
+        cutoff = runs.data.newest_run()
+        real = market.there
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(market, "there", lambda ids: {s for s in real(ids) if "SOL:1h:" not in s or not s.startswith("ohlcv")})
+            start, end = (int(pd.Timestamp(d, tz="UTC").value // 10 ** 6) for d in ("2026-05-04", "2026-05-08"))
+            sol = market.several(["SOL"], "hyperliquid", start, end, ingest_cutoff=cutoff).legs["SOL"]
+        whole = market.several(["SOL"], "hyperliquid", start, end, ingest_cutoff=cutoff).legs["SOL"]
+    assert sol.days_only and not whole.days_only and sol.gone is None
+    for d in range(4):
+        day, hour = slice(d * 24, d * 24 + 24), d * 24
+        assert (sol.open[hour], sol.high[hour], sol.low[hour]) == (whole.open[hour], whole.high[day].max(), whole.low[day].min())
+        assert set(sol.close[day]) == {whole.close[hour + 23]} == set(sol.open[hour + 1:hour + 24])
+
+
+def test_the_spread_that_was_never_measured_is_a_guess_and_says_so(made_up):
+    with reading(made_up):
+        start, end = (int(pd.Timestamp(d, tz="UTC").value // 10 ** 6) for d in ("2026-05-04", "2026-05-08"))
+        btc = market.several(["BTC"], "hyperliquid", start, end, ingest_cutoff=10 ** 6).legs["BTC"]
+    assert btc.guessed.all() and set(btc.spread) <= {1.0 * 2 * row["half_spread_bps"] for row in runs.costs.PRIOR["table"]}
+    run = go({"X": replace(flat(6), guessed=np.ones(7, bool))}, [5 * MIN], lambda k, e: {"X": 5_000.0})
+    assert "assumed-spread" in run.marks
+
+
+# ---------------------------------------------------------------- the book
+
+SELECTION = dict(median_days=5, min_usd_a_day=0.0, history_days=20, max_age_hours=2.0, leverage_above=0.0, lookback_days=10, skip_days=0, vol_days=10, vol_floor=0.001)
+TREND = dict(history_days=40, entry_days=10, exit=dict(kind="channels", lengths=[10], trail=None), return_days=None, stop=dict(days=10, times=3.0), funding=None,
+             places=4, most_legs=3, size=0.4, most=0.9, risk=None)
+WEEK = dict(history_days=40, weekday=6, each_side=1, long=0.4, short=0.4, stop=dict(days=10, times=3.0))
+SHOCK = dict(limit=5.0, crash=dict(BTC=0.2, ETH=0.25), crash_others=0.5, shorts_that_stay=0.5, rise=dict(BTC=0.15, ETH=0.2), rise_others=0.4, one_coin=1.0, not_alone=["BTC", "ETH"])
+LIMITS = dict(one_side=True, gross=1.0, shorts=0.5, funding=None, shock=SHOCK, change_usd=15.0, change_part=0.1, order_usd=10.0)
+SPOT = dict(money=5_000.0, rule=dict(weights=dict(BTC=0.6, ETH=0.4), keep=0.5, up=["1"], down=["-1"], max_age_hours=8.0))
+ROOM = dict(table={"1": [1.0, 1.0], "0": [1.0, 1.0], "-1": [0.5, 1.0]}, max_age_hours=8.0)
+
+
+def a_book(cutoff, **change):
+    base = a_spec(cutoff).model_dump(mode="json")
+    base = {k: v for k, v in base.items() if k not in ("instrument", "signal_lane", "short_policy", "degraded_policy")}
+    base |= dict(kind="strategy_book", period=dict(start="2026-03-01", end="2026-05-31"), margin=dict(mode="isolated", leverage=1.0), sizing=dict(mode="fixed_notional"),
+                 coins=["BTC", "ETH", "SOL", "GONE"], order=["trend_legs", "strong_weak"], trend_legs=dict(share=0.5, rule=TREND), strong_weak=dict(share=0.5, rule=WEEK),
+                 spot_season=SPOT, compass=dict(lane="ltf"), room=ROOM, selection=SELECTION, select_by="strength", limits=LIMITS, funding_hours=48,
+                 fall=dict(on=0.11, off=0.055, room=0.5), wild_hour=dict(move=0.1, worse=dict(BTC=0.03, ETH=0.03), others=0.1), loss_budget=dict(warn=0.2, pause=0.3),
+                 late_hours=8)
+    return specs.parse(json.dumps(base | change))
+
+
+def seen(spec) -> list[books.Seen]:
+    times = [pd.Timestamp(int(t), unit="ms", tz="UTC") for t in runs.clock.decisions(spec.period, spec.decision_time)]
+    walked = compass.QuickCompass(spec.direction_config, ingest_cutoff=spec.ingest_cutoff, first=times[0], last=times[-1])
+    readings = [walked.at(t) for t in times]
+    return books.seen(spec, times, books.states(spec, walked, times, readings), readings, runs.margin.TierBook.load())
+
+
+class Script:
+    """A book whose strategies want what is written down: per decision and strategy the legs, as `(coin, position)`."""
+
+    def __init__(self, wishes: list[dict[str, dict[str, float]]], prices: Mapping[str, Hours], **change) -> None:
+        self.wishes, days = wishes, len(wishes)
+        self.spec = a_book(1, **dict(spot_season=None, coins=list(prices), limits=LIMITS | dict(shock=None), fall=None, initial_equity=1_000.0) | change)
+        self.moments = [k * D + 10 * MIN for k in range(days)]
+        bars = {c: books.Bars(np.array([0]), *(np.array([100.0]),) * 3) for c in prices}
+        self.past = [books.Seen(0, bars, dict.fromkeys(prices, [0.0] * 48), Lists((), (), {}), None, {}, pd.Timestamp(0, tz="UTC"))] * days
+        names = {f"{s}/{c}": c for s in self.spec.order for c in prices}
+        self.world = book_report.World(Market(0, {n: prices[c] for n, c in names.items()}, names), None)
+        self.player = book_report.Player(self.spec, self.world, self.past, self.moments, BOOK)
+
+    def _ask(self, book, strategy, own, now, room):
+        want = self.wishes[self.k].get(strategy, {})
+        out = {c: Wish(None, "out") for c in own.legs if c not in want}
+        for c, position in want.items():
+            old = own.legs.get(c)
+            out[c] = Wish(old if old and old.side * position > 0 and abs(old.position) == abs(position) else
+                          Leg(1 if position > 0 else -1, abs(position), 1.0, 1.0, 1.0 if position > 0 else 9_999.0, 0, 100.0), "script")
+        return out
+
+    def play(self, monkeypatch, **how):
+        decide = books.Perpetuals.decide
+        script = self
+
+        def counted(book, k, equity):
+            script.k = k
+            return decide(book, k, equity)
+
+        monkeypatch.setattr(books.Perpetuals, "decide", counted)
+        monkeypatch.setattr(books.Perpetuals, "_ask", lambda book, *a: script._ask(book, *a))
+        return self.player.perps(FREE, **how)
+
+
+def legs_of(run) -> list[tuple[str, int, float]]:
+    return [(f.leg, f.t_ms // H, round(f.size, 6)) for f in run.fills]
+
+
+def test_the_first_one_in_keeps_the_side(monkeypatch):
+    """A day after `strong_weak` went short, `trend_legs` wants long: blocked, two days long. On day 4 the coin is free."""
+    long, short = {"trend_legs": {"X": 0.4}}, {"strong_weak": {"X": -0.4}}
+    s = Script([short, long | short, long | short, long, long], {"X": flat(130)})
+    run, book = s.play(monkeypatch)
+    assert legs_of(run) == [("strong_weak/X", 1, -2.0), ("strong_weak/X", 73, 2.0), ("trend_legs/X", 97, 2.0), ("trend_legs/X", 130, -2.0)]
+    assert [(k, n.strategy, n.code) for k, n in book.notes] == [(k, "trend_legs", "blocked-opposite") for k in (1, 2, 3)]
+
+
+def test_two_at_once_go_by_the_fixed_order_and_the_same_side_adds_up(monkeypatch):
+    both = {"trend_legs": {"X": 0.4}, "strong_weak": {"X": -0.4}}
+    assert {f.leg for f in Script([both], {"X": flat(30)}).play(monkeypatch)[0].fills} == {"trend_legs/X"}
+    turned = Script([both], {"X": flat(30)}, order=["strong_weak", "trend_legs"])
+    assert {f.leg for f in turned.play(monkeypatch)[0].fills} == {"strong_weak/X"}
+    same = Script([{"trend_legs": {"X": 0.4}, "strong_weak": {"X": 0.2}}], {"X": flat(30)}).play(monkeypatch)[0]
+    assert legs_of(same)[:2] == [("trend_legs/X", 1, 2.0), ("strong_weak/X", 1, 1.0)]
+
+
+def test_what_the_blocked_trades_would_have_made(monkeypatch):
+    """200 dollars long at 100 on the second day (25:00), out on the fourth (73:00) at 130: 60 dollars. Asked on two days, one trade."""
+    price = [100.0] * 60 + [130.0] * 50
+    long, short = {"trend_legs": {"X": 0.4}}, {"strong_weak": {"X": -0.4}}
+    s = Script([short, long | short, long | short, short], {"X": hours(price)})
+    _, book = s.play(monkeypatch)
+    assert book_report._missed(s.player, book.blocked) == {"trend_legs": {"trades": 1, "days": 2, "would_have_made": pytest.approx(60, abs=0.3)}}
+    alone, own = s.play(monkeypatch, only="trend_legs")
+    assert not own.notes and legs_of(alone) == [("trend_legs/X", 25, 2.0), ("trend_legs/X", 73, -2.0)]   # by itself it is never blocked
+
+
+def test_a_leg_that_stays_the_same_asks_for_no_order_and_less_is_a_part_of_the_coins(monkeypatch):
+    """200 dollars at 100 are 2 coins. The price doubles; half of the leg is one coin, not 100 dollars."""
+    s = Script([{"trend_legs": {"X": p}} for p in (0.4, 0.4, 0.4, 0.2)], {"X": hours([100.0] * 30 + [200.0] * 80)})
+    s.past = s.player.past = [s.past[0]._replace(bars={"X": books.Bars(np.array([0]), *(np.array([p]),) * 3)}) for p in (100.0, 100.0, 200.0, 200.0)]
+    assert legs_of(s.play(monkeypatch)[0])[:2] == [("trend_legs/X", 1, 2.0), ("trend_legs/X", 73, -1.0)]
+
+
+def test_a_step_below_ten_dollars_is_skipped_counted_and_asked_again(monkeypatch):
+    s = Script([{"trend_legs": {"X": p}} for p in (0.03, 0.02, 0.02)], {"X": flat(80)}, limits=LIMITS | dict(shock=None, change_usd=None, change_part=None))
+    run, book = s.play(monkeypatch)
+    assert legs_of(run) == [("trend_legs/X", 1, 0.15), ("trend_legs/X", 80, -0.15)]
+    assert [(k, n.code) for k, n in book.notes] == [(1, "below-smallest-order"), (2, "below-smallest-order")]
+
+
+def test_a_leg_that_was_stopped_is_the_last_leg_and_one_that_never_began_is_not(monkeypatch):
+    s = Script([{"trend_legs": {"X": 0.4}}, {}, {}], {"X": flat(80, low={5: 0.9})}, wild_hour=None)
+    _, book = s.play(monkeypatch)
+    assert book.own["trend_legs"].last == {"X": 1} and not book.own["trend_legs"].legs
+    fell = Script([{"trend_legs": {"X": 0.4}}, {}, {}], {"X": hours([100.0] + [0.5] * 79)}, wild_hour=None)
+    run, book = fell.play(monkeypatch)
+    assert not run.fills and book.own["trend_legs"].last == {}
+
+
+    again = Script([{"trend_legs": {"X": 0.4}}, {}, {"trend_legs": {"X": 0.4}}, {}, {}], {"X": flat(130, low={55: 0.9})}, wild_hour=None)
+    book = again.play(monkeypatch)[1]
+    assert book.own["trend_legs"].last == {"X": 1}                   # the second leg of the same coin too
+
+
+def test_all_that_was_blocked_is_followed_whatever_it_costs(monkeypatch):
+    """Three trades of 500 dollars with 1,000 in the account."""
+    coins = ("X", "Y", "Z")
+    long, short = {"trend_legs": dict.fromkeys(coins, 1.0)}, {"strong_weak": dict.fromkeys(coins, -0.1)}
+    s = Script([short, long | short, short], {c: flat(80) for c in coins}, limits=LIMITS | dict(shock=None, gross=None, shorts=None))
+    _, book = s.play(monkeypatch)
+    ghosts, _ = s.play(monkeypatch, follow=book.blocked)
+    assert [f.size for f in ghosts.fills[:3]] == [5, 5, 5] and not ghosts.account.counts["margin-capped"]
+
+
+# ---------------------------------------------------------------- T10, the shocks
+
+def test_the_shocks_of_a_replay_by_hand():
+    worst = books.Worst(a_book(1))
+    worst(1, {"trend_legs/BTC": 500.0, "strong_weak/SOL": -100.0}, 1_000.0)
+    assert {n: round(f["part"], 9) for n, f in worst.found.items()} == {"crash": round(0.1 - 0.025, 9), "one_coin": 0.1} and worst.worst() == "one_coin"
+    worst(2, {"strong_weak/SOL": -300.0}, 1_000.0)                                           # half of the shorts is taken away: no gain counts here
+    assert worst.found["rise"]["part"] == pytest.approx(0.12) and worst.found["crash"]["t_ms"] == 1
+    worst(3, {"trend_legs/SOL": 200.0, "strong_weak/SOL": 200.0}, 500.0)
+    assert worst.found["one_coin"] == {"part": 0.8, "usd": 400.0, "t_ms": 3, "book": {"trend_legs/SOL": 200.0, "strong_weak/SOL": 200.0}, "coin": "SOL"}
+    before = dict(worst.found)
+    worst(4, {}, 1_000.0)                                            # only spot: the perpetuals lose nothing
+    assert worst.found == before
+
+
+# ---------------------------------------------------------------- T13
+
+def test_the_day_of_the_pause_and_the_result_around_it():
+    days = pd.DataFrame({"day": pd.date_range("2026-01-01", periods=6), "account": np.array([1_100, 1_000, 880, 760, 900, 950]) * MICRO})
+    assert book_report.budget(days, 1_000 * MICRO, 0.2, 0.3) == {
+        "deepest_fall": pytest.approx(1 - 760 / 1_100), "warning": "2026-01-03", "pause": "2026-01-04", "made_until_the_pause": -240, "made_after_it": 190}
+    calm = book_report.budget(days.iloc[:2], 1_000 * MICRO, 0.2, 0.3)
+    assert calm == {"deepest_fall": pytest.approx(1 / 11), "warning": None, "pause": None}
+    at_once = book_report.budget(pd.DataFrame({"day": days["day"][:1], "account": [700 * MICRO]}), 1_000 * MICRO, 0.2, 0.3)
+    assert at_once["pause"] == "2026-01-01"                          # the money it began with is the first top
+
+
+def test_the_yardsticks_by_hand(monkeypatch):
+    """Two coins, four days of 24 hours, money 1,000 at the start. `trend_legs` holds 200 dollars of X from hour 1 to 49, `strong_weak` is short
+    100 of Y from 1 to 25. On average that is 200 x 48 / 96 = 100 of X and -100 x 24 / 96 = -25 of Y."""
+    prices = {c: replace(flat(96), usd=np.full(96, 1e9)) for c in ("X", "Y")}
+    s = Script([{"trend_legs": {"X": 0.4}, "strong_weak": {"Y": -0.2}}, {"trend_legs": {"X": 0.4}}, {}, {}], prices)
+    s.play(monkeypatch)
+    out, _, _ = book_report.play(s.player, 4)
+    mix, long = out["yardsticks"]["constant-mix"]["perps"], out["yardsticks"]["always-long"]["perps"]
+    assert mix["traded"] == pytest.approx(2 * 100 + 2 * 25) and long["traded"] == pytest.approx(2 * 1_000)
+    assert mix["average_exposure"] == pytest.approx(0.075 * 95 / 96, rel=1e-3) and long["average_exposure"] == pytest.approx(95 / 96, rel=2e-3)
+
+
+def test_up_to_which_size_it_may_be_read(monkeypatch):
+    """Bought for 200 dollars in an hour with 50,000 of trade: 1% is 500, so two and a half times."""
+    bars = replace(flat(30), usd=np.r_[1e9, 50_000.0, np.full(28, 1e9)])
+    s = Script([{"trend_legs": {"X": 0.4}}], {"X": bars})
+    run, book = s.play(monkeypatch)
+    got = book_report.scale(s.spec, s.world, book_report.Played(run, None, book, None), 0)
+    assert (got["times"], got["leg"], got["hour_usd"]) == (2.5, "trend_legs/X", 50_000)
+    moving = s.spec.model_copy(update={"sizing": specs.BookSizing(mode="compounding")})
+    assert "not_possible" in book_report.scale(moving, s.world, book_report.Played(run, None, book, None), 0)
+
+
+# ---------------------------------------------------------------- the whole, on the made-up store
+
+@pytest.fixture(scope="module")
+def whole(made_up, tmp_path_factory):
+    folder = tmp_path_factory.mktemp("book")
+    with reading(made_up):
+        spec = a_book(runs.data.newest_run())
+        got = runs.run(spec, folder / "one")
+        runs.run(spec, folder / "slow", walk=compass.Compass)
+    return spec, got, folder
+
+
+def test_the_same_question_gives_the_same_bytes(whole):
+    _, _, folder = whole
+    assert files(folder / "one") == files(folder / "slow")
+
+
+def test_everything_adds_up_to_the_micro_dollar(whole):
+    spec, got, folder = whole
+    head = got["results"]["taker-1x"]
+    for pocket, name, money in (("perps", "ledger", 10_000), ("spot", "spot-ledger", 5_000)):
+        rows = pd.read_parquet(folder / "one" / f"{name}.parquet")
+        assert head[pocket]["account_end"] == pytest.approx(money + rows["micro"].sum() / MICRO, abs=1e-9)
+    rows = pd.read_parquet(folder / "one" / "ledger.parquet")
+    assert sum(s["result"] for s in got["strategies"].values()) == pytest.approx(rows["micro"].sum() / MICRO, abs=1e-6)
+    assert head["account_end"] == pytest.approx(head["perps"]["account_end"] + head["spot"]["account_end"])
+    assert not [k for k in head["spot"]["kinds"] if "funding" in k and head["spot"]["kinds"][k]]
+
+
+def test_every_part_of_the_report_is_there(whole):
+    spec, got, folder = whole
+    assert set(got["results"]) == {f"{r}-{x}x" for r in ("taker", "maker") for x in ("1", "1.5", "2")}
+    assert all(s["legs"] > 2 and s["alone"]["fills"] > 4 for s in got["strategies"].values()), got["strategies"]
+    assert {"assumed-spread", "spot-price-proxy"} <= set(got["marks"]) and got["shocks"]["worst"] in got["shocks"]["found"]
+    assert set(got["yardsticks"]) == {"always-long", "constant-mix"} and got["yardsticks"]["constant-mix"]["spot"]["fills"] > 1
+    assert got["beside"]["late"]["hours"] == 8 and got["beside"]["late"]["account_end"] != got["results"]["taker-1x"]["account_end"]
+    assert got["size"]["times"] > 0 and got["limits"] == ["one_side", "gross", "shorts", "shock", "change_usd", "change_part", "order_usd"]
+    fills_ = pd.read_parquet(folder / "one" / "fills.parquet")
+    decided = pd.read_parquet(folder / "one" / "decisions.parquet")
+    assert (decided["known_ms"] <= decided["t_ms"]).all() and fills_["t_ms"].min() > decided["t_ms"].min()
+
+
+def test_a_book_of_spot_alone(made_up, tmp_path):
+    with reading(made_up):
+        got = runs.run(a_book(runs.data.newest_run(), order=[], trend_legs=None, strong_weak=None, room=None, selection=None, select_by=None), tmp_path / "spot")
+    assert "perps" not in got["results"]["taker-1x"] and "shocks" not in got and got["results"]["taker-1x"]["spot"]["fills"] > 1
+
+
+def test_two_averages_in_the_place_of_the_compass(made_up, tmp_path):
+    room = dict(table=dict(up=[1.0, 0.0], down=[0.0, 1.0]), max_age_hours=8.0)
+    with reading(made_up):
+        got = runs.run(a_book(runs.data.newest_run(), compass=dict(coin="BTC", short=5, long=20), direction_config=None, room=room, spot_season=None), tmp_path / "averages")
+    assert got["without_a_reading"] == 0 and set(pd.read_parquet(tmp_path / "averages" / "decisions.parquet")["state"]) == {"up", "down"}
+
+
+def test_later_rows_change_no_decision(made_up):
+    """What a decision had on 1 May is the same whether the store ends on 10 May or at the end of the month."""
+    with reading(made_up):
+        cutoff = runs.data.newest_run()
+        short, long = (seen(a_book(cutoff, period=dict(start="2026-04-20", end=end))) for end in ("2026-05-10", "2026-05-31"))
+
+    def told(s: books.Seen) -> str:
+        return repr([s.day_ms, {c: [part.tolist() for part in b] for c, b in s.bars.items()}, s.rates, s.lists, s.compass, s.spot, s.known])
+    assert [told(s) for s in short] == [told(s) for s in long[:len(short)]]
+
+
+@pytest.mark.parametrize("change", [
+    dict(order=["trend_legs"]), dict(order=["trend_legs", "trend_legs"]), dict(room=None), dict(coins=["BTC", "BTC"]), dict(venue="binance"), dict(late_hours=24),
+    dict(trend_legs=dict(share=0.6, rule=TREND)), dict(trend_legs=dict(share=0.5, rule=TREND | dict(size=2.0))), dict(trend_legs=dict(share=0.5, rule=TREND | dict(extra=1))),
+    dict(trend_legs=dict(share=0.5, rule={k: v for k, v in TREND.items() if k != "risk"})), dict(limits={k: v for k, v in LIMITS.items() if k != "gross"}),
+    dict(compass=dict(coin="BTC", short=5, long=20)), dict(direction_config=None), dict(loss_budget=dict(warn=0.4, pause=0.3)),
+])
+def test_a_description_that_is_not_whole_is_refused(change):
+    with pytest.raises(specs.SpecError) as e:
+        a_book(1, **change)
+    assert e.value.code == "validation-error"
+
+
+def test_a_description_has_one_name():
+    assert specs.digest(a_book(1)) == specs.digest(specs.parse(a_book(1).model_dump_json())) != specs.digest(a_book(1, late_hours=7))

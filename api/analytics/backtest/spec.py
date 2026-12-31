@@ -9,9 +9,16 @@ import json
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, TypeAdapter, ValidationError, model_validator
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
-from api.models.direction import AnyLane, DirectionConfig, StrictModel
+from api.analytics.strategies.book_rules import Fall, Funding, Limits, Shock
+from api.analytics.strategies.room import RoomRule
+from api.analytics.strategies.rules import Adding, Exit, Trail
+from api.analytics.strategies.selection import SelectionRule
+from api.analytics.strategies.spot_season import SpotSeason
+from api.analytics.strategies.strong_weak import StrongWeak
+from api.analytics.strategies.trend_legs import FundingBrake, TrendLegs
+from api.models.direction import AnyLane, DirectionConfig, FastSettings, StrictModel
 
 EXCHANGE_CLOSE_DELAY = dt.time(0, 1)                              # a bar counts as known one minute after its close
 Finite = Annotated[float, Field(allow_inf_nan=False)]
@@ -152,8 +159,113 @@ class Basket(_Backtest):
         return (*(leg.instrument for leg in self.legs), *((self.hedge.instrument,) if self.hedge else ()))
 
 
-BacktestSpec = Annotated[DirectionSingle | Basket, Field(discriminator="kind")]
-_ADAPTER: TypeAdapter[DirectionSingle | Basket] = TypeAdapter(BacktestSpec)
+for _rules in (Adding, Exit, Trail, RoomRule, SelectionRule, SpotSeason, TrendLegs, FundingBrake, StrongWeak, Shock, Funding, Limits, Fall):
+    _rules.__pydantic_config__ = ConfigDict(extra="forbid")          # the folder of the strategies is pure and knows no pydantic
+
+
+class BookSizing(StrictModel):
+    """A leg is a part of the money of its strategy: of what that money was at the start (`fixed_notional`), or is now."""
+    mode: Literal["compounding", "fixed_notional"]
+
+
+class StateSignal(StrictModel):
+    """The state of the market (RG1 to RG6), which needs the fast lane."""
+    long_rule: Literal["both", "no_objection"]
+    fast: FastSettings
+
+
+class Averages(StrictModel):
+    """"up" or "down", from two averages of daily closes: what stands in the place of the compass in a comparison."""
+    coin: Name
+    short: int = Field(ge=1)
+    long: int = Field(ge=2)
+
+
+class TrendLegsPart(StrictModel):
+    """`share`: the part of the perpetual money that this strategy works with. The owner sets it."""
+    share: Above0
+    rule: TrendLegs
+
+
+class StrongWeakPart(StrictModel):
+    share: Above0
+    rule: StrongWeak
+
+
+class SpotPart(StrictModel):
+    """A pocket of its own. No money goes from one pocket to the other."""
+    money: Above0
+    rule: SpotSeason
+
+
+class WildHour(StrictModel):
+    """How much worse than its trigger a stop is filled in an hour that moves more than `move`; `worse` names coins, `others` is for the rest."""
+    move: Above0
+    worse: dict[Name, Above0]
+    others: Above0
+
+
+class LossBudget(StrictModel):
+    """Falls of a strategy from its own top. Reported, never acted on: going on after a pause needs a signature."""
+    warn: Above0
+    pause: Above0
+
+
+class StrategyBook(_Backtest):
+    """One or more strategies on one account: perpetuals, long and short, and a pocket of spot. `initial_equity` is the perpetual money.
+    `order`: which strategy goes first when two want opposite sides, fixed beforehand."""
+    kind: Literal["strategy_book"]
+    sizing: BookSizing
+    coins: list[Name] = Field(min_length=1, max_length=60)
+    order: list[Literal["trend_legs", "strong_weak"]]
+    trend_legs: TrendLegsPart | None
+    strong_weak: StrongWeakPart | None
+    spot_season: SpotPart | None
+    compass: LaneSignal | StateSignal | Averages
+    direction_config: DirectionConfig | None
+    room: RoomRule | None
+    selection: SelectionRule | None
+    select_by: Literal["strength", "trade"] | None                   # `trade`: the most traded coins, to see what the choice adds
+    limits: Limits
+    funding_hours: int = Field(ge=1, le=24 * 14)                     # over how many hours the limits look at funding
+    fall: Fall | None
+    wild_hour: WildHour | None
+    loss_budget: LossBudget
+    late_hours: int = Field(ge=1, le=23)                             # the run in which opening and enlarging come so much later
+
+    @model_validator(mode="after")
+    def whole(self):
+        there = [name for name in ("trend_legs", "strong_weak") if getattr(self, name)]
+        if sorted(self.order) != sorted(there) or not (there or self.spot_season):
+            raise ValueError("`order` names every perpetual strategy that is there, once")
+        if there and not (self.room and self.selection and self.select_by):
+            raise ValueError("A perpetual strategy needs room and a choice of coins")
+        if sum(getattr(self, name).share for name in there) > 1 + 1e-9:
+            raise ValueError("The strategies together work with at most all the money")
+        if len(set(self.coins)) != len(self.coins):
+            raise ValueError("Every coin once")
+        if isinstance(self.compass, Averages) == (self.direction_config is not None):
+            raise ValueError("A lane or a state needs the compass model it is calculated with, two averages have none")
+        if self.spot_season and self.venue != "hyperliquid":
+            raise ValueError("Only Hyperliquid's spot fees are known")
+        if self.late_hours + self.execution.latency_bars + (self.execution.twap_bars or 1) > 24:
+            raise ValueError("Also the late run is filled before the next decision")
+        if self.loss_budget.warn > self.loss_budget.pause:
+            raise ValueError("The warning comes before the pause")
+        return self
+
+    @property
+    def instruments(self) -> tuple[str, ...]:
+        return tuple(self.coins)
+
+    @property
+    def rules(self) -> dict[str, TrendLegs | StrongWeak]:
+        return {name: getattr(self, name).rule for name in self.order}
+
+
+AnySpec = DirectionSingle | Basket | StrategyBook
+BacktestSpec = Annotated[AnySpec, Field(discriminator="kind")]
+_ADAPTER: TypeAdapter[AnySpec] = TypeAdapter(BacktestSpec)
 
 # What the store can answer for a moment in the past: the sources made from daily bars (`direction_sources.price_sources`) and
 # the reviewed FRED ones. By name, because the modules that calculate them need pandas; a test holds the two together.
@@ -163,7 +275,7 @@ SOURCES = frozenset(
     + [entry["id"] for entry in json.loads((Path(__file__).parent.parent / "direction_source_list.json").read_text(encoding="utf-8"))])
 
 
-def parse(text: str | bytes) -> DirectionSingle | Basket:
+def parse(text: str | bytes) -> AnySpec:
     """A description from JSON, or a `SpecError`."""
     try:
         return _ADAPTER.validate_json(text)
@@ -175,13 +287,14 @@ def parse(text: str | bytes) -> DirectionSingle | Basket:
         raise SpecError(code, f"{where}: {first['msg']}") from None
 
 
-def check(spec: DirectionSingle | Basket, max_leverage: Callable[[str, dt.date], float]) -> None:
+def check(spec: AnySpec, max_leverage: Callable[[str, dt.date], float]) -> None:
     """What the fields say together. `max_leverage`: the most the exchange allows for an instrument on a day."""
     if spec.decision_time.tzinfo is not None or spec.decision_time < EXCHANGE_CLOSE_DELAY:
         raise SpecError("clock-before-availability", "the bar of a day is known at 00:01 UTC; give a time from there on, without a zone")
     leverage = spec.margin.leverage
-    if spec.sizing.gross_exposure > leverage:
-        raise SpecError("gross-above-leverage", f"{spec.sizing.gross_exposure} times the account asks more than leverage {leverage} gives")
+    gross = (spec.limits.gross or 0.0) if spec.kind == "strategy_book" else spec.sizing.gross_exposure
+    if gross > leverage:
+        raise SpecError("gross-above-leverage", f"{gross} times the account asks more than leverage {leverage} gives")
     for name in spec.instruments:
         most = max_leverage(name, spec.period.start)
         if leverage > most:
@@ -194,6 +307,6 @@ def check(spec: DirectionSingle | Basket, max_leverage: Callable[[str, dt.date],
                 raise SpecError("missing-suggestion-rule", source.source_id)
 
 
-def digest(spec: DirectionSingle | Basket) -> str:
+def digest(spec: AnySpec) -> str:
     """The name of this exact description."""
     return hashlib.sha256(json.dumps(spec.model_dump(mode="json"), sort_keys=True, separators=(",", ":")).encode()).hexdigest()
