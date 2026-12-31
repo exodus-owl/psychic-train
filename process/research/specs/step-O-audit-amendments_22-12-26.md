@@ -92,3 +92,21 @@ guard profiles. The variable is `CLOUDFLARE_AI_TOKEN` with `CLOUDFLARE_ACCOUNT_I
 ## A24. Page question (Step Q, approved 23-12-26)
 
 The page question of `/system/operator`: "What did the operator change, and what waits for me?" Its main surface is the list of waiting items. Its PLAN also writes the budget file of the page (Step Q section (b); rule in handover section 7). No change of scope.
+
+## Futures data for every coin, now and later (owner, 31-12-26)
+
+This widens A13b of the r2.3 amendments, which named nine fixed coins.
+
+- **Rule:** every coin that enters the Narrative universe gets every data point of the v4 score by itself, open interest from a
+  futures market included. No list of names in the code or in a test: the coins come from the universe of that day.
+- **State on 31-12-26:** 11 of the 76 coins say "no market": BDX, BGB, GT, HASH, HTX, KCS, LEO, NEXO, PEARL, RAIN, WBT. KCS and
+  HASH came in after A13b was written. Since then collected coins also stay until they leave the top 200, so there will be more.
+- **How:** the daily run of a coin without a market asks the approved venues again, in one fixed order. Found and equal in price
+  (r2.1 3.3): collecting starts the same day, with as much history as the venue gives. One coin's history never mixes venues.
+- **A coin without a futures market anywhere** keeps "no market", with the venues asked and the day. Never 0, never an estimate; its
+  other weights are rescaled. It is asked again every day, so a new listing is found by itself.
+- **KuCoin stays out** (owner). KCS is then only covered when another approved venue lists it.
+- **AC-O-31 becomes:** for every coin of the universe of today, each v4 source is collecting, or states why it cannot exist and what was
+  asked. **AC-O-32:** a made-up new coin with a market on the last venue in the order is collecting after one daily run, without a
+  change in code or settings; a made-up coin with an equal ticker and another price is refused.
+- Spike S9 asks for all coins without a market on the day it runs, not for the nine.
