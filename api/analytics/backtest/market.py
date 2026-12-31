@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from typing import Literal, NamedTuple
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -15,17 +15,13 @@ import pandas as pd
 from api.analytics.backtest import funding
 from api.analytics.backtest.costs import day_spread_bps, prior_spread_bps
 from api.analytics.backtest.data import OutcomeFrame, outcome_frame, there
+from api.analytics.backtest.series import BARS, BINANCE_FUNDING, DAYS, OWN_FUNDING, Venue
 from api.analytics.backtest.spec import SpecError
 
 HOUR, DAY = 3_600_000, 86_400_000
-Venue = Literal["hyperliquid", "binance"]
-BARS = {"hyperliquid": "ohlcv:hyperliquid-perp-all:{}:1h:", "binance": "ohlcv:binance-usdm-hourly:{}USDT:1h:"}
-OWN_FUNDING = "funding:hyperliquid-perp-all:{}:1h:rate"
-BINANCE_FUNDING = {hours: "funding:binance-usdm:{}USDT:" + f"{hours}h:rate" for hours in (1, 2, 4, 8)}
 WITH_FALLBACK = ("BTC", "ETH")                                       # the only coins for which another exchange may stand in
 SPREAD, OLD_SPREAD = "perp:hyperliquid-ctx:{}:1h:impact_spread_bps", "perp:hyperliquid:{}:1d:impact_spread_bps"
 PRICES = ("open", "high", "low", "close")
-DAYS = {"hyperliquid": "ohlcv:hyperliquid-perp-all:{}:1d:", "binance": "ohlcv:binance-usdm:{}USDT:1d:"}
 ORACLE = "perp:hyperliquid-ctx:{}:1h:oracle_px"
 NEAR_THE_LAST_BAR = 0.10                                             # measured: 51 of 58 removed coins (plan P14)
 

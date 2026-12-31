@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 
-from api.analytics.backtest import compass as walker, funding, market
+from api.analytics.backtest import compass as walker, funding, series
 from api.analytics.backtest.data import history, there
 from api.analytics.backtest.engine import Ask
 from api.analytics.backtest.ledger import Account
@@ -57,9 +57,9 @@ def seen(spec: StrategyBook, times: Sequence[pd.Timestamp], states: Sequence[str
     coins, back = tuple(spec.coins) if spec.order else (), _days_back(spec)
     spots = tuple(spec.spot_season.rule.weights) if spec.spot_season else ()
     also = (spec.compass.coin,) if isinstance(spec.compass, Averages) else ()
-    perps, spot_days = market.DAYS[spec.venue], market.DAYS[SPOT_VENUE]
+    perps, spot_days = series.DAYS[spec.venue], series.DAYS[SPOT_VENUE]
     daily = {perps.format(c) + f for c in {*coins, *also} for f in FIELDS} | {spot_days.format(c) + "close" for c in spots}
-    paid = {s.format(c) for c in coins for s in (market.OWN_FUNDING, *market.BINANCE_FUNDING.values())}
+    paid = {s.format(c) for c in coins for s in (series.OWN_FUNDING, *series.BINANCE_FUNDING.values())}
     known = there(daily | paid)
     if missing := sorted(s for s in daily - known if not s.endswith("volume")):
         raise SpecError("series-not-in-lake", ", ".join(missing[:4]))
@@ -103,7 +103,7 @@ def _rates(rows: pd.DataFrame, coins: Sequence[str], t: pd.Timestamp, hours: int
     out = {}
     for c in coins:
         line = np.full(len(ends), np.nan)
-        for name, every in ((market.OWN_FUNDING.format(c), 1), *((s.format(c), h) for h, s in market.BINANCE_FUNDING.items())):
+        for name, every in ((series.OWN_FUNDING.format(c), 1), *((s.format(c), h) for h, s in series.BINANCE_FUNDING.items())):
             if name in by_name:
                 line = np.where(np.isnan(line), funding.from_periods(ends, *by_name[name], every), line)
         there_is = np.flatnonzero(np.isfinite(line))
