@@ -777,14 +777,16 @@ def as_of(series_ids: Iterable[str], t0: Any, *, ingest_cutoff: int | None = Non
     return _read(series_ids, where, params, availability=availability, known_by=at, cutoff=ingest_cutoff, output=output)
 
 
-def latest(series_ids: Iterable[str], *, start: Any = None, end: Any = None, output: str = "pandas") -> Any:
-    """The newest stored value of every key from `start` to `end`, for a page. Not causal: never an input of a calculation."""
+def latest(series_ids: Iterable[str], *, start: Any = None, end: Any = None, ingest_cutoff: int | None = None,
+           output: str = "pandas") -> Any:
+    """The newest stored value of every key from `start` to `end`, for a page, or for what really happened after a decision
+    of a replay (then with the `ingest_cutoff` of `as_of`). Not causal: never an input of a calculation."""
     where, params = "TRUE", []
     for sign, t, name in ((">=", start, "start"), ("<=", end, "end")):
         if t is not None:
             where += f" AND event_ts_utc {sign} ?::TIMESTAMPTZ"
             params.append(_instant(t, name).isoformat())
-    return _read(series_ids, where, params, output=output)
+    return _read(series_ids, where, params, cutoff=ingest_cutoff, output=output)
 
 
 def series_state(dataset_id: str) -> pd.DataFrame:
@@ -839,7 +841,7 @@ CAUSAL_READERS: dict[str, Callable[..., pd.DataFrame]] = {
     "as_of:observed": partial(as_of, availability="observed"),
     "as_of:exchange_close": partial(as_of, availability="exchange_close"),
 }
-CAUSAL_MODULES = ("api/data/catalog_store.py", "api/analytics/transforms/pipeline.py")
+CAUSAL_MODULES = ("api/data/catalog_store.py", "api/analytics/transforms/pipeline.py", "api/analytics/backtest/data.py")
 
 
 # --- today's caches, read in place -------------------------------------------------------------------------------------

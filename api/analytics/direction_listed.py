@@ -163,21 +163,25 @@ def catalogue(cut: datetime) -> list[dict[str, Any]]:
     out = []
     for e in LIST:
         due = f'{last_days(e.period, at - COUNTS_AFTER)[0]:%Y-%m-%d}'
-        seen = max((o for o in stored.get(e.id, ()) if o.last_day <= due), key=lambda o: o.last_day, default=None)
-        value = seen and seen.value
-        if value is None:
-            status, reason = 'unavailable', ('Not read from the research store yet' if seen is None else
-                                             'No value in the last closed period' if seen.last_day == due else 'The last closed period has not been read yet')
-        elif seen.last_day != due:
-            status, reason = 'stale', 'The last closed period has not been read yet'
-        else:
-            status, reason = 'ok', None
-        how = {'change': f'Value at the end of the period minus the value {e.months} months before', 'spread': 'Value at the end of the period',
-               'ratio': f'{e.series[0]} / {e.series[-1]} on the last day that has both'}[e.transform]
-        row = dict(id=e.id, label=e.label, period=e.period, period_label=PERIODS[e.period][1], lanes=e.lanes, unit=e.unit,
-                   transform=how + ', as known when the period closed', value=value, data_day=seen and seen.data_day,
-                   source='FRED: ' + ', '.join(e.series), source_version='listed-v1', status=status,
-                   staleness_limit_days=e.staleness_limit_days, reason=reason)
-        out.append({**row, 'token': digest({**row, 'last_day': seen and seen.last_day}),
-                    'family': e.family, 'mechanism': e.mechanism, 'retired': e.retired})
+        out.append(described(e, max((o for o in stored.get(e.id, ()) if o.last_day <= due), key=lambda o: o.last_day, default=None), due))
     return out
+
+
+def described(e: ListedSource, seen: Observation | None, due: str) -> dict[str, Any]:
+    """One listed source in the form of the catalogue, when the period that ends with `due` counts and `seen` is what there is."""
+    value = seen and seen.value
+    if value is None:
+        status, reason = 'unavailable', ('Not read from the research store yet' if seen is None else
+                                         'No value in the last closed period' if seen.last_day == due else 'The last closed period has not been read yet')
+    elif seen.last_day != due:
+        status, reason = 'stale', 'The last closed period has not been read yet'
+    else:
+        status, reason = 'ok', None
+    how = {'change': f'Value at the end of the period minus the value {e.months} months before', 'spread': 'Value at the end of the period',
+           'ratio': f'{e.series[0]} / {e.series[-1]} on the last day that has both'}[e.transform]
+    row = dict(id=e.id, label=e.label, period=e.period, period_label=PERIODS[e.period][1], lanes=e.lanes, unit=e.unit,
+               transform=how + ', as known when the period closed', value=value, data_day=seen and seen.data_day,
+               source='FRED: ' + ', '.join(e.series), source_version='listed-v1', status=status,
+               staleness_limit_days=e.staleness_limit_days, reason=reason)
+    return {**row, 'token': digest({**row, 'last_day': seen and seen.last_day}),
+            'family': e.family, 'mechanism': e.mechanism, 'retired': e.retired}
