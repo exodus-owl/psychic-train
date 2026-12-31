@@ -384,8 +384,8 @@ test.describe("SyncedStack E2E (S3-G4, S3-G8, S3-G9)", () => {
       { type: "s3-g9-pointer-p50-ms", description: p50.toFixed(2) },
       { type: "s3-g9-pointer-p95-ms", description: p95.toFixed(2) },
     );
-    // In-page pointermove -> readout ceiling (tightened to <= 3x CI p95, never above 160 ms)
-    expect(p95).toBeLessThanOrEqual(160);
+    // In-page pointermove -> readout ceiling: <= 3x measured CI p95 (35.00 ms on 0b377135), never above 160 ms
+    expect(p95).toBeLessThanOrEqual(105);
 
     const rendersAfter = Number(await stack.getAttribute("data-render-count"));
     expect(rendersAfter).toBe(rendersBefore);
