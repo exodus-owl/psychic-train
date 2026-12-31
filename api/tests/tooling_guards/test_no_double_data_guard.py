@@ -25,6 +25,7 @@ DATASET_QUESTIONS: dict[str, tuple[str, str]] = {
     "lake_hl_perp_bars": ("hyperliquid_all_perp_ohlcv", ""),
     "lake_xv_binance_usdm": ("binance_usdm_perp_ohlcv_daily", ""),
     "lake_xv_binance_hourly": ("binance_usdm_perp_ohlcv_hourly", ""),
+    "lake_kraken_history": ("kraken_long_daily_spot_ohlcv", ""),
     "equities_bars": ("equities_and_etf_ohlcv", ""),
 
     # Perp positioning, funding, options & portfolio
