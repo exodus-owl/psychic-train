@@ -218,9 +218,14 @@ def drop_faded_zeros(points: list[tuple[date, float]]) -> list[tuple[date, float
     those zeros made the last two weeks a fake rise (APT +677%, 24 of 57 coins). A series that is only live in its
     last RECENT_LIVE_DAYS days keeps those days and its older non-zero days; its older zeros are missing, never 0.
     The page then needs enough real days in its comparison window before Trends counts for the coin. Applied on
-    read (registry), so the stored pull and its archive stay exactly what Google answered."""
+    read (registry), so the stored pull and its archive stay exactly what Google answered.
+
+    31-12-26: this applies whether or not the whole pull counts as live. SUI's pull of 30 Dec had 36 zeros in 100
+    days, just under TRENDS_MAX_ZERO_DAY_PCT, so it passed as healthy, kept its faded zeros and showed a false +51%
+    (the next day's pull, 47 zeros, gave -30%). A zero older than two weeks next to live recent days is Google's
+    fading, not a quiet day: a term searched enough to be live never gets a true 0 from Google."""
     values = [v for _, v in points]
-    if _live(values) or len(values) <= RECENT_LIVE_DAYS or not _live(values[-RECENT_LIVE_DAYS:]):
+    if len(values) <= RECENT_LIVE_DAYS or not _live(values[-RECENT_LIVE_DAYS:]):
         return points
     cut = len(points) - RECENT_LIVE_DAYS
     return [(d, v) for i, (d, v) in enumerate(points) if i >= cut or v != 0]

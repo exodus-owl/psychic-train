@@ -187,6 +187,18 @@ def _universe_rows() -> list[dict]:
     return out
 
 
+def _fresh_symbols(arg: str | None, current: list[str]) -> list[str]:
+    """31-12-26: the coin list is read again after the universe and ledger steps, so the steps after them use
+    today's snapshot and ledger. Before, the list came from yesterday's snapshot: a coin back inside the top 200
+    (WLFI, 30 Dec) or newly entered lost a day of Wikipedia and CoinGecko. --symbols still wins."""
+    if arg:
+        return current
+    try:
+        return _symbols(None)
+    except Exception:  # noqa: BLE001 - keep the list we have rather than stop the run
+        return current
+
+
 def _symbols(arg: str | None) -> list[str]:
     """--symbols wins; else the universe snapshot; else the wiki_articles.json keys; else DEFAULT_SYMBOLS."""
     if arg:
@@ -1317,6 +1329,7 @@ def main(argv: list[str] | None = None, *, client: httpx.Client | None = None,
                     print(f"{name}: {status}")
                 except Exception as exc:  # noqa: BLE001 - class only, never the message
                     print(f"{name}: unavailable error {type(exc).__name__}")
+                symbols = _fresh_symbols(args.symbols, symbols)
                 continue
             if name == "signals":
                 _snapshot_signals(RUNNERS[name], symbols, client, today, sleep)
@@ -1333,6 +1346,8 @@ def main(argv: list[str] | None = None, *, client: httpx.Client | None = None,
                 if name in ("universe", "categories"):
                     results[name] = "ok"
                     print(f"{name}: snapshot written")
+                    if name == "universe":
+                        symbols = _fresh_symbols(args.symbols, symbols)
                     continue
                 written, store_failed = 0, []
                 if not args.dry_run:

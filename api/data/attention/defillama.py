@@ -103,13 +103,27 @@ def _get_json(client: httpx.Client, path: str):
 
 
 def _coin_ids() -> dict[str, str]:
-    """symbol -> CoinGecko id, from the Discovery universe rows."""
+    """symbol -> CoinGecko id, from the Discovery universe rows, then the latest universe snapshot.
+
+    31-12-26: the universe rows are the top 100 only, so a coin we collect at rank 101-200 (APT, STX, ETHFI, KCS
+    on the PC) had no id, no candidate, and was saved as `no protocol` although DefiLlama has its fees. The
+    snapshot (down to rank 250) fills those in; a top-100 row wins a shared ticker."""
     global _ids_cache
     if _ids_cache is None:
         from api.analytics.attention.universe import load_universe_rows
+        from api.data.attention import universe_store
 
         rows, _ = load_universe_rows()
-        _ids_cache = {str(r["symbol"]).upper(): r["id"] for r in rows if r.get("id")}
+        ids = {str(r["symbol"]).upper(): r["id"] for r in rows if r.get("id")}
+        try:
+            snap = universe_store.read_latest() or {}
+        except Exception:  # noqa: BLE001 - the top-100 ids still work
+            snap = {}
+        coins = snap.get("coins") if isinstance(snap, dict) else None
+        for r in coins if isinstance(coins, list) else []:
+            if isinstance(r, dict) and r.get("symbol") and isinstance(r.get("id"), str) and r["id"]:
+                ids.setdefault(str(r["symbol"]).upper(), r["id"])
+        _ids_cache = ids
     return _ids_cache
 
 
@@ -159,6 +173,8 @@ def _needs_resolve(sym: str, saved: dict, today: date) -> bool:
     if not isinstance(choice, dict) or choice.get("v") != MAP_VERSION:
         return True  # saved before parent groups were read, or the old bare "none"
     if choice.get("none") is True:
+        if not choice.get("gecko"):
+            return True  # saved while the coin had no CoinGecko id (31-12-26 fix): not a fact about the coin
         try:
             checked = date.fromisoformat(str(choice.get("checked")))
         except ValueError:
@@ -209,13 +225,18 @@ def fetch_series(sym: str, client: httpx.Client, today: date) -> SourceSeries:
                 total = _recent(pts, today)
                 if total > 0 and (best is None or total > best[0]):
                     best = (total, (kind, name), pts)
-            if best is None:
+            if gecko is None and isinstance(choice, dict) and not _is_none(choice) and choice.get("kind"):
+                points = _fees(client, choice["kind"], choice["name"])          # keep a working old choice
+            elif gecko is None:
+                return SourceSeries(SOURCE, sym, [], "unavailable", "no protocol")   # no id: not saved, asked again
+            elif best is None:
                 if server_error and isinstance(choice, dict) and not _is_none(choice):
                     # Keep a working old choice through a passing 5xx instead of dropping the coin.
                     points = _fees(client, choice["kind"], choice["name"])
                 else:
                     if not server_error and final:  # a 5xx may be passing: ask again tomorrow, don't save "none"
-                        _save_choice(sym, {"none": True, "checked": today.isoformat(), "v": MAP_VERSION})
+                        _save_choice(sym, {"none": True, "checked": today.isoformat(), "v": MAP_VERSION,
+                                           "gecko": gecko})
                     return SourceSeries(SOURCE, sym, [], "unavailable", "no protocol")
             else:
                 # Without the parent list the choice is kept but resolved again next time (no "v").

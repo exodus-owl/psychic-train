@@ -260,6 +260,10 @@ def test_module_imports_without_pytrends_or_analytics(monkeypatch):
     monkeypatch.setitem(sys.modules, "pytrends", None)
     monkeypatch.setitem(sys.modules, "pytrends.request", None)
     monkeypatch.delitem(sys.modules, "api.data.attention.trends_keywords", raising=False)
+    # 31-12-26: the fresh import also rebinds the package attribute; restore it too, or a later test in the same
+    # worker that patched the old module (test_llm_onboarding_trends_rule) talks to a different module object.
+    import api.data.attention as attention_pkg
+    monkeypatch.setattr(attention_pkg, "trends_keywords", attention_pkg.trends_keywords)
     mod = importlib.import_module("api.data.attention.trends_keywords")
     assert mod.load().entries
     src = Path(mod.__file__).read_text(encoding="utf-8")
