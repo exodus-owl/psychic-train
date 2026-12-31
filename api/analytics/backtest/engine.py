@@ -104,17 +104,18 @@ def replay(market: Market, moments: Sequence[int], decide: Decide, account: Acco
         for name, leg in legs:
             if (p := account.positions.get(name)) is not None and p.size:
                 forward(t, i, name, leg, leg.bar(i))
-        ready = []
-        for name, leg in legs:
-            order = due.get(name)
-            if order is not None and order.at[order.done] == i:
-                size = p.size if (p := account.positions.get(name)) is not None else 0.0
-                if change := order.next(size, leg.bar(i)):
-                    ready.append((abs(size + change) > abs(size), name, leg, change))
-                if order.done == len(order.at):
-                    del due[name]
-        for _, name, leg, change in sorted(ready, key=lambda r: r[0]):
-            trade(t, i, name, leg, change, leg.open[i])
+        if due:
+            ready = []
+            for name, leg in legs:
+                order = due.get(name)
+                if order is not None and order.at[order.done] == i:
+                    size = p.size if (p := account.positions.get(name)) is not None else 0.0
+                    if change := order.next(size, leg.bar(i)):
+                        ready.append((abs(size + change) > abs(size), name, leg, change))
+                    if order.done == len(order.at):
+                        del due[name]
+            for _, name, leg, change in sorted(ready, key=lambda r: r[0]):
+                trade(t, i, name, leg, change, leg.open[i])
         while k < len(moments) and moments[k] < t + HOUR:
             at = clock.fills(moments[k], execution)
             clock.assert_post_decision(moments[k], None if knowledge is None else knowledge[k], at)
@@ -126,7 +127,7 @@ def replay(market: Market, moments: Sequence[int], decide: Decide, account: Acco
                 else:                                                # nothing held and nothing wanted needs no price
                     due.pop(name, None)
             k += 1
-        closed = account.counts["liquidations"]
+        closed = account.counts["liquidations"] if together else 0
         open_now, some_open, booked = 0.0, False, account.booked      # as it was before a liquidation in this hour
         for name, leg in legs:
             p = account.positions.get(name)
