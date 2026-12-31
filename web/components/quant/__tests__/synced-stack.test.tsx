@@ -387,11 +387,13 @@ describe("SyncedStack (v5 bug guards C2, C4, C5, C6, C8, states, keyboard & F-3 
     });
     const initialPrimary = latestSlotPrimary;
 
-    // F6: switching Paper -> Dusk updates existing series options (including candlestick upColor/downColor)
+    // F6 & R2-3: switching Paper -> Dusk updates existing series options WITHOUT calling fitContent again
+    const fitCountBeforeTheme = fake.calls.fitContent;
     document.documentElement.setAttribute("data-palette", "dusk");
     await waitFor(() => {
       expect(fake.calls.seriesApplyOptions.some((o) => "upColor" in o)).toBe(true);
     });
+    expect(fake.calls.fitContent).toBe(fitCountBeforeTheme);
     document.documentElement.removeAttribute("data-palette");
 
     // F7: keyboard ArrowRight calls setCrosshairPosition on chart

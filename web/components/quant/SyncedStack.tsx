@@ -30,7 +30,7 @@ import {
   type CatalogScope,
   type SeriesAnswer,
 } from "@/lib/quant/catalog-client";
-import { getBrush } from "@/lib/quant/epoch-sync";
+import { getBrush, type EpochSource } from "@/lib/quant/epoch-sync";
 import { createGridCoordinateMapper } from "@/lib/quant/stack/grid";
 import { partitionMarkers } from "@/lib/quant/stack/markers";
 import { formatReadoutEntry, formatUtcTimestamp } from "@/lib/quant/stack/readout";
@@ -44,6 +44,8 @@ export const MAX_SERIES_PER_PANE = 6;
 export const MAX_TOTAL_SERIES = 24;
 export const MIN_PANE_HEIGHT_PX = 30;
 const RANGE_DEBOUNCE_MS = 250;
+const MIN_EPOCH_MS = Date.UTC(2009, 0, 1);
+let nextStackSeq = 0;
 
 export const SERIES_STATE_TEXT: Readonly<Record<string, string>> = {
   empty: "No data in this range.",
@@ -54,6 +56,7 @@ export const SERIES_STATE_TEXT: Readonly<Record<string, string>> = {
 };
 
 export interface SyncedStackProps {
+  /** Pane definitions; memoize with `useMemo` so parent re-renders do not trigger redundant catalog queries. */
   panes: readonly PaneDef[];
   fromMs: number;
   toMs: number;
@@ -303,6 +306,13 @@ function SyncedStackInner({
   const suppressRangeChangeRef = useRef(false);
   const suppressTokenRef = useRef(0);
   const hasFittedRef = useRef(false);
+  const fittedEnvelopeRef = useRef<ResponseEnvelope | null>(null);
+  const stackSourceRef = useRef<EpochSource | null>(null);
+  if (stackSourceRef.current === null) {
+    stackSourceRef.current = `island:stack-${++nextStackSeq}`;
+  }
+  const toMsRef = useRef(toMs);
+  toMsRef.current = toMs;
   const lastPaneOrderRef = useRef<string[]>([]);
   const markersByPaneRef = useRef<Record<string, readonly CatalogMarker[]>>({});
   const lonePointsByPaneRef = useRef<Record<string, readonly LonePoint[]>>({});
@@ -402,7 +412,7 @@ function SyncedStackInner({
       writeReadoutAt(state.cursorMs, false);
 
       const chart = chartRef.current;
-      if (chart && source !== "pointer") {
+      if (chart && source !== stackSourceRef.current) {
         if (state.cursorMs === null) {
           ignoreDisposed(() => chart.clearCrosshairPosition?.());
         } else {
@@ -555,26 +565,28 @@ function SyncedStackInner({
       });
       chartRef.current = chart;
       hasFittedRef.current = false;
+      fittedEnvelopeRef.current = null;
       lastPaneOrderRef.current = [];
       setChartReady((n) => n + 1);
 
-      // Crosshair -> rAF-throttled bus update
+      // Crosshair -> rAF-throttled bus update (R2-2: only real pointer events with sourceEvent, never programmatic echoes)
       let pendingCursor: number | null | undefined = undefined;
       chart.subscribeCrosshairMove((param: any) => {
+        if (!param?.sourceEvent) return;
         const ms = typeof param?.time === "number" ? param.time * 1000 : null;
         pendingCursor = ms;
         if (!rafId) {
           rafId = requestAnimationFrame(() => {
             rafId = 0;
             if (pendingCursor !== undefined) {
-              bus?.set({ cursorMs: pendingCursor }, "pointer");
+              bus?.set({ cursorMs: pendingCursor }, stackSourceRef.current ?? "pointer");
               pendingCursor = undefined;
             }
           });
         }
       });
 
-      // Visible range change -> 250ms debounced conditional refetch + notify F-3 view listeners
+      // Visible range change -> 250ms debounced conditional refetch using logical range -> time (R2-1)
       chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
         notifyAllViewListeners();
         if (suppressRangeChangeRef.current) return;
@@ -582,9 +594,27 @@ function SyncedStackInner({
         debounceTimer = setTimeout(() => {
           if (suppressRangeChangeRef.current) return;
           const loaded = loadedRef.current;
-          const range = chart.timeScale().getVisibleRange?.();
-          if (!loaded || !range || typeof range.from !== "number" || typeof range.to !== "number") return;
-          const vis = { fromMs: range.from * 1000, toMs: range.to * 1000 };
+          const currentPlot = plotRef.current;
+          if (!loaded || !currentPlot) return;
+          let visFromMs: number | null = null;
+          let visToMs: number | null = null;
+          const lr = chart.timeScale().getVisibleLogicalRange?.();
+          if (lr && typeof lr.from === "number" && typeof lr.to === "number" && currentPlot.gridTimesSec.length > 0 && currentPlot.gridStepSec > 0) {
+            const firstSec = currentPlot.gridTimesSec[0];
+            visFromMs = Math.round((firstSec + lr.from * currentPlot.gridStepSec) * 1000);
+            visToMs = Math.round((firstSec + lr.to * currentPlot.gridStepSec) * 1000);
+          } else {
+            const range = chart.timeScale().getVisibleRange?.();
+            if (range && typeof range.from === "number" && typeof range.to === "number") {
+              visFromMs = range.from * 1000;
+              visToMs = range.to * 1000;
+            }
+          }
+          if (visFromMs === null || visToMs === null) return;
+          const maxEpochMs = Math.max(Date.now(), toMsRef.current);
+          const clampedFrom = Math.max(MIN_EPOCH_MS, Math.min(maxEpochMs - 60_000, visFromMs));
+          const clampedTo = Math.max(clampedFrom + 60_000, Math.min(maxEpochMs, visToMs));
+          const vis = { fromMs: clampedFrom, toMs: clampedTo };
           if (shouldRefetch(vis, loaded)) {
             void runQuery(vis.fromMs, vis.toMs, "preserve");
           }
@@ -678,8 +708,26 @@ function SyncedStackInner({
       return;
     }
 
-    const prevVis = fitMode === "preserve" ? chart.timeScale().getVisibleRange?.() : null;
+    // Capture current visible time window via logical range BEFORE mutating grid/data (R2-1)
+    let prevTimeRangeMs: readonly [number, number] | null = null;
+    if (fitMode === "preserve") {
+      const oldPlot = plotRef.current;
+      const lr = chart.timeScale().getVisibleLogicalRange?.();
+      if (oldPlot && lr && typeof lr.from === "number" && typeof lr.to === "number" && oldPlot.gridTimesSec.length > 0 && oldPlot.gridStepSec > 0) {
+        const oldFirstSec = oldPlot.gridTimesSec[0];
+        prevTimeRangeMs = [
+          Math.round((oldFirstSec + lr.from * oldPlot.gridStepSec) * 1000),
+          Math.round((oldFirstSec + lr.to * oldPlot.gridStepSec) * 1000),
+        ];
+      } else {
+        const vr = chart.timeScale().getVisibleRange?.();
+        if (vr && typeof vr.from === "number" && typeof vr.to === "number") {
+          prevTimeRangeMs = [vr.from * 1000, vr.to * 1000];
+        }
+      }
+    }
 
+    const activeColors = seriesColorMapRef.current;
     const areaSet = new Set<string>();
     for (const p of panes) {
       for (const s of p.series) {
@@ -691,7 +739,7 @@ function SyncedStackInner({
       fromMs: drawFromMs,
       toMs: drawToMs,
       viewportPx: width,
-      seriesColors: seriesColorMap,
+      seriesColors: activeColors,
       areaSeries: areaSet,
     });
     plotRef.current = plot;
@@ -720,7 +768,7 @@ function SyncedStackInner({
     for (const p of panes) {
       const firstRef = p.series[0]?.refId;
       primaryColorByPaneRef.current[p.paneId] =
-        (firstRef ? seriesColorMap[firstRef] : undefined) ?? themeRef.current.series[0];
+        (firstRef ? activeColors[firstRef] : undefined) ?? themeRef.current.series[0];
     }
 
     const nextPaneIds = new Set(nextPaneOrder);
@@ -792,7 +840,7 @@ function SyncedStackInner({
         // F4: add/update new series FIRST before removing old ones so an existing pane never hits 0 series
         for (const sDef of paneDef.series) {
           const prepSeries: PreparedSeries | undefined = prepPane?.series.find((ps) => ps.refId === sDef.refId);
-          const color = seriesColorMap[sDef.refId] ?? themeRef.current.series[0];
+          const color = activeColors[sDef.refId] ?? themeRef.current.series[0];
           const themeOpts = seriesThemeOptions(sDef.kind, sDef.area, color, themeRef.current);
           let handle: any = rt.seriesHandles.get(sDef.refId);
           if (!handle) {
@@ -928,13 +976,22 @@ function SyncedStackInner({
 
       lastPaneOrderRef.current = nextPaneOrder;
 
-      // F1: programmatic range update must not trigger another refetch;
-      // fitContent only on first draw / prop range / brush zoom, else preserve user's visible range.
-      if (fitMode === "fit" || !hasFittedRef.current) {
+      // F1 & R2-1 & R2-3: consume "fit" once per responseState; preserve range via setVisibleLogicalRange on new grid.
+      if ((fitMode === "fit" && fittedEnvelopeRef.current !== responseState) || !hasFittedRef.current) {
         chart.timeScale().fitContent?.();
         hasFittedRef.current = true;
-      } else if (prevVis && typeof prevVis.from === "number" && typeof prevVis.to === "number") {
-        chart.timeScale().setVisibleRange?.(prevVis);
+        fittedEnvelopeRef.current = responseState;
+      } else if (prevTimeRangeMs && plot.gridStepSec > 0) {
+        const newFromLogical = (prevTimeRangeMs[0] / 1000 - firstSlotSec) / plot.gridStepSec;
+        const newToLogical = (prevTimeRangeMs[1] / 1000 - firstSlotSec) / plot.gridStepSec;
+        if (typeof chart.timeScale().setVisibleLogicalRange === "function") {
+          chart.timeScale().setVisibleLogicalRange({ from: newFromLogical, to: newToLogical });
+        } else {
+          chart.timeScale().setVisibleRange?.({
+            from: Math.floor(prevTimeRangeMs[0] / 1000),
+            to: Math.ceil(prevTimeRangeMs[1] / 1000),
+          });
+        }
       }
       notifyAllViewListeners();
     } catch {
@@ -960,7 +1017,7 @@ function SyncedStackInner({
     }
 
     setPaneDrawErrors(drawErrors);
-  }, [chartReady, notifyAllViewListeners, panes, responseState, seriesColorMap]);
+  }, [chartReady, notifyAllViewListeners, panes, responseState]);
 
   // Shift+drag brush selection on stack container
   const dragStartMsRef = useRef<number | null>(null);
