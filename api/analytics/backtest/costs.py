@@ -7,8 +7,11 @@ import math
 from pathlib import Path
 from typing import NamedTuple
 
-# Hyperliquid, lowest tier, without discounts. Read at the source on 30-12-26.
-FEES = {("perp", "taker"): 0.00045, ("perp", "maker"): 0.00015, ("spot", "taker"): 0.0007, ("spot", "maker"): 0.0004}
+# The lowest tier, without discounts. Hyperliquid: read at the source on 30-12-26. Binance (contracts in USDT): the table of today for
+# all years; until some day after the middle of 2022 a taker paid 0.04 percent, and that day is not known.
+FEES = {("hyperliquid", "perp", "taker"): 0.00045, ("hyperliquid", "perp", "maker"): 0.00015,
+        ("hyperliquid", "spot", "taker"): 0.0007, ("hyperliquid", "spot", "maker"): 0.0004,
+        ("binance", "perp", "taker"): 0.0005, ("binance", "perp", "maker"): 0.0002}
 IMPACT_NOTIONAL = {"BTC": 20_000.0, "ETH": 20_000.0}                 # the size for which the exchange measures the spread
 IMPACT_NOTIONAL_OTHERS = 6_000.0
 PRIOR_PATH = Path(__file__).with_name("spread_prior.json")
@@ -21,8 +24,8 @@ class Cell(NamedTuple):
     role: str
     times: float
 
-    def fee(self, market: str = "perp") -> float:
-        return FEES[market, self.role]
+    def fee(self, market: str = "perp", venue: str = "hyperliquid") -> float:
+        return FEES[venue, market, self.role]
 
     def slip(self, spread_bps: float) -> float:
         """Half the spread, as a share of the price."""

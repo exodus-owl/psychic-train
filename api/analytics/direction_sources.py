@@ -91,9 +91,18 @@ def _observation(identifier, label, period, unit, transform, value, date, source
     return result
 
 
-def price_sources(today, daily=_daily):
+def price_sources(today, daily=_daily, *, closed=closed_bars, wanted=None):
     """The sources that need nothing but daily bars: the first 21, and after them the 200-day distance. `daily(symbol,
-    today)` gives the closed days before `today`; the site reads its cache, the replay the research store."""
+    today)` gives the closed days before `today`; the site reads its cache, the replay the research store.
+
+    `closed` stands in for `closed_bars` where a replay has the same bars ready. `wanted` leaves out every other source,
+    and the bars under the token of a source: only a page needs those."""
+    def asked(*names):
+        return wanted is None or not wanted.isdisjoint(names)
+
+    def rows(bars):
+        return bars[['close', 'date', 'origin']].to_dict('records') if wanted is None else None
+
     result = []
     frames = {}
     errors = {}
@@ -104,13 +113,15 @@ def price_sources(today, daily=_daily):
             frames[symbol] = pd.DataFrame()
             errors[symbol] = 'Cached daily source is unreadable or ambiguous'
     for period in PERIODS:
-        bars = closed_bars(frames['BTC'], period, today)
+        if not asked(*(f'btc.{period}.{key}' for key in ('close', 'change', 'sma12', 'rsi14'))):
+            continue
+        bars = closed(frames['BTC'], period, today)
         n = len(bars)
         date = bars['date'].iloc[-1] if n else None
         source = f"Cached BTC OHLCV · {bars['origin'].iloc[-1]}" if n else 'Cached BTC OHLCV'
         close = float(bars['close'].iloc[-1]) if n else None
         previous = float(bars['close'].iloc[-2]) if n > 1 else None
-        rsi = compute_rsi(bars[['close']], length=14) if n >= 15 else None
+        rsi = compute_rsi(bars[['close']], length=14) if n >= 15 and asked(f'btc.{period}.rsi14') else None
         rsi_value = float(rsi.iloc[-1]) if rsi is not None and math.isfinite(rsi.iloc[-1]) else None
         mean = float(bars['close'].iloc[-12:].mean()) if n >= 12 else None
         features = (
@@ -119,32 +130,35 @@ def price_sources(today, daily=_daily):
             ('sma12', 'BTC distance from SMA 12', '%', '100 × (closed close / 12-period simple mean − 1)', (close / mean - 1) * 100 if mean else None),
             ('rsi14', 'BTC RSI 14', 'RSI', 'Existing Wilder RSI implementation on consecutive complete periods', rsi_value),
         )
-        evidence = bars[['close', 'date', 'origin']].to_dict('records')
+        evidence = rows(bars)
         for key, label, unit, transform, value in features:
-            result.append(_observation(f'btc.{period}.{key}', label, period, unit, transform, value, date, source, today,
-                                       errors.get('BTC', 'Insufficient consecutive complete periods'), evidence,
-                                       (today.tz_localize(None).to_period(PERIODS[period][0]) - 1).end_time.date().isoformat()))
-    btc = closed_bars(frames['BTC'], '1w', today)
-    eth = closed_bars(frames['ETH'], '1w', today)
-    aligned = btc.merge(eth, on='date', suffixes=('_btc', '_eth'))
-    last = aligned.iloc[-1] if not aligned.empty else None
-    result.append(_observation('ethbtc.1w.ratio', 'ETH / BTC closed ratio', '1w', 'BTC per ETH',
-                               'ETH weekly close / BTC weekly close; both weeks complete',
-                               float(last['close_eth'] / last['close_btc']) if last is not None else None,
-                               str(last['date']) if last is not None else None, 'Cached ETH and BTC OHLCV', today,
-                               errors.get('ETH', 'No aligned complete week'),
-                               None if last is None else [float(last['close_eth']), float(last['close_btc'])],
-                               (today.tz_localize(None).to_period('W-SUN') - 1).end_time.date().isoformat()))
-    days = closed_bars(frames['BTC'], '1d', today).iloc[-SEASON_DAYS:]
-    n = len(days)
-    result.append(_observation(
-        'btc.200d.distance', 'BTC distance from its 200-day average', '1d', '%',
-        '100 × (last closed day / simple mean of the last 200 closed days − 1)',
-        float((days['close'].iloc[-1] / days['close'].mean() - 1) * 100) if n == SEASON_DAYS else None,
-        days['date'].iloc[-1] if n else None,
-        f"Cached BTC OHLCV · {days['origin'].iloc[-1]}" if n else 'Cached BTC OHLCV', today,
-        errors.get('BTC', 'Fewer than 200 consecutive closed days'), days[['close', 'date', 'origin']].to_dict('records'),
-        (today - pd.Timedelta(days=1)).date().isoformat(), lanes=['cycle', 'htf']))
+            if asked(f'btc.{period}.{key}'):
+                result.append(_observation(f'btc.{period}.{key}', label, period, unit, transform, value, date, source, today,
+                                           errors.get('BTC', 'Insufficient consecutive complete periods'), evidence,
+                                           (today.tz_localize(None).to_period(PERIODS[period][0]) - 1).end_time.date().isoformat()))
+    if asked('ethbtc.1w.ratio'):
+        btc = closed(frames['BTC'], '1w', today)
+        eth = closed(frames['ETH'], '1w', today)
+        aligned = btc.merge(eth, on='date', suffixes=('_btc', '_eth'))
+        last = aligned.iloc[-1] if not aligned.empty else None
+        result.append(_observation('ethbtc.1w.ratio', 'ETH / BTC closed ratio', '1w', 'BTC per ETH',
+                                   'ETH weekly close / BTC weekly close; both weeks complete',
+                                   float(last['close_eth'] / last['close_btc']) if last is not None else None,
+                                   str(last['date']) if last is not None else None, 'Cached ETH and BTC OHLCV', today,
+                                   errors.get('ETH', 'No aligned complete week'),
+                                   None if last is None else [float(last['close_eth']), float(last['close_btc'])],
+                                   (today.tz_localize(None).to_period('W-SUN') - 1).end_time.date().isoformat()))
+    if asked('btc.200d.distance'):
+        days = closed(frames['BTC'], '1d', today).iloc[-SEASON_DAYS:]
+        n = len(days)
+        result.append(_observation(
+            'btc.200d.distance', 'BTC distance from its 200-day average', '1d', '%',
+            '100 × (last closed day / simple mean of the last 200 closed days − 1)',
+            float((days['close'].iloc[-1] / days['close'].mean() - 1) * 100) if n == SEASON_DAYS else None,
+            days['date'].iloc[-1] if n else None,
+            f"Cached BTC OHLCV · {days['origin'].iloc[-1]}" if n else 'Cached BTC OHLCV', today,
+            errors.get('BTC', 'Fewer than 200 consecutive closed days'), rows(days),
+            (today - pd.Timedelta(days=1)).date().isoformat(), lanes=['cycle', 'htf']))
     return result
 
 

@@ -52,7 +52,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 # NOTE (RFC-002/RFC-003 scope): routers/regime.py (item 42) and
 # routers/narrative.py (item 56) are now both wired in.
 from api import accept_retry
-from api.data import attention_pc_refresh, equities_refresh, freshness_supervisor, logging_config, refresh_worker, spot_volume_refresh
+from api.data import attention_pc_refresh, catalog_store, equities_refresh, freshness_supervisor, logging_config, refresh_worker, spot_volume_refresh
 from api.analytics.perp import registry as perp_registry
 from api.routers import attention as attention_router
 from api.routers import discovery as discovery_router
@@ -86,6 +86,7 @@ async def lifespan(_app: FastAPI):
         refresh_worker.mark_disabled_from_env()
         equities_refresh.mark_disabled_from_env()
     attention_pc_refresh.start_from_env()
+    catalog_store.keep_open()
     warmer = pair_trading_warm.Warmer()
     if refresh_worker.enabled_from_env()[0]:
         timeline_index.manager().prewarm()
@@ -98,6 +99,7 @@ async def lifespan(_app: FastAPI):
             freshness_supervisor.stop_supervisor()
             timeline_index.reset_manager(None)
         finally:
+            catalog_store.let_go()
             try:
                 refresh_worker.stop_worker()
             finally:

@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 
+import numpy as np
 import pandas as pd
 
 from api.analytics.backtest.spec import SpecError
@@ -51,10 +52,41 @@ def decision_frame(series_ids: Iterable[str], t0: Any, *, ingest_cutoff: int, st
     return DecisionFrame(rows, ingest_cutoff, pd.Timestamp(t0))
 
 
+class History:
+    """All that `decision_frame` could give for these series up to one moment, read once (the fast path of a replay)."""
+    def __init__(self, rows: pd.DataFrame, ingest_cutoff: int) -> None:
+        self.cutoff, self.rows = ingest_cutoff, rows.reset_index(drop=True)
+        self._event, self._known = (rows[c].to_numpy("datetime64[ns]").astype("int64") for c in ("event_ts_utc", "effective_ts"))
+        self._key = rows["series_id"].astype("category").cat.codes.to_numpy()
+        self._there = rows["quality_flag"].ne("absent").to_numpy()
+
+    def at(self, t0: pd.Timestamp, *, start: pd.Timestamp | None = None, series_ids: Iterable[str] | None = None) -> DecisionFrame:
+        """The same rows as `decision_frame(...)` at `t0`."""
+        mask = (self._known <= t0.value) & (self._event <= t0.value)
+        if start is not None:
+            mask &= self._event >= start.value
+        if series_ids is not None:
+            mask &= self.rows["series_id"].isin(list(series_ids)).to_numpy()
+        at = np.flatnonzero(mask)                                    # in order of key and moment of knowing: the last of a key counts
+        last = np.r_[(self._key[at[1:]] != self._key[at[:-1]]) | (self._event[at[1:]] != self._event[at[:-1]]), True] if len(at) else np.empty(0, bool)
+        at = at[last]
+        return DecisionFrame(self.rows.iloc[at[self._there[at]]].reset_index(drop=True), self.cutoff, t0)
+
+
+def history(series_ids: Iterable[str], until: Any, *, ingest_cutoff: int, start: Any = None, availability: Availability = "observed") -> History:
+    return History(cs.versions(series_ids, until, ingest_cutoff=ingest_cutoff, start=start, availability=availability), ingest_cutoff)
+
+
 def outcome_frame(series_ids: Iterable[str], start: Any, end: Any, *, ingest_cutoff: int) -> OutcomeFrame:
     """The newest value up to `ingest_cutoff` of every moment from `start` to `end`."""
     only_made_up_prices()
     return OutcomeFrame(cs.latest(series_ids, start=start, end=end, ingest_cutoff=ingest_cutoff), ingest_cutoff)
+
+
+def there(series_ids: Iterable[str]) -> set[str]:
+    """Which of these the store knows by name."""
+    with cs.reader() as con:
+        return set(series_ids) & {r[0] for r in con.execute("SELECT series_id FROM lake.series_registry").fetchall()}
 
 
 def only_made_up_prices() -> None:
@@ -75,4 +107,4 @@ def newest_run() -> int:
 
 
 # For the canary (`test_backtest_canary.py`), like the ones of the store itself.
-CAUSAL_READERS = {"decision_frame": decision_frame}
+CAUSAL_READERS = {"decision_frame": decision_frame, "history": history}

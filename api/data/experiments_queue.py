@@ -33,7 +33,8 @@ SCHEMA_VERSION = 2
 WORKER_ID, WORKER_NAME = "mysite_research_worker", "research-worker"     # its switch, and its heartbeat
 DIAGNOSTIC = "diagnostic_transform"
 REPLAY = "direction_replay"
-KINDS = ("lake_probe", "canary_selftest", DIAGNOSTIC, REPLAY)
+BACKTEST = "backtest_run"
+KINDS = ("lake_probe", "canary_selftest", DIAGNOSTIC, REPLAY, BACKTEST)
 STATUSES = ("pending_input", "queued", "claimed", "done", "failed", "cancelled")
 LEASE = timedelta(minutes=10)
 MAX_ATTEMPTS = 3
