@@ -174,6 +174,10 @@ SQLITE_CONNECT_ALLOWLIST: frozenset[str] = frozenset({
     "api/scripts/refresh_htf.py",
 })
 
+# Outside the frozen lists: these never write the site's own data. They make a copy in a folder of their own (`os.replace`, and
+# SQLite's own backup of a source that is opened read-only), also on a server where only Python's standard library is there yet.
+STANDALONE_ALLOWLIST: frozenset[str] = frozenset({"api/scripts/data_set.py"})
+
 DUCKDB_CONNECT_ALLOWLIST: frozenset[str] = frozenset({
     "api/data/cache.py",
     "api/data/catalog_store.py",  # D-39: the only lake connection
@@ -268,7 +272,7 @@ def find_raw_atomic_write_violations(api_root: Path) -> list[str]:
                 continue
             text = py_path.read_text(encoding="utf-8", errors="ignore")
             rel = _rel_posix(py_path, api_root.parent)
-            if "os.replace(" in text:
+            if "os.replace(" in text and rel not in STANDALONE_ALLOWLIST:
                 violations.append(f"{rel}: raw os.replace(")
             # Exclude `_atomic_to_parquet(` helper calls while rejecting `.to_parquet(`.
             if re.search(r"(?<!_atomic)\.to_parquet\(", text):
@@ -292,7 +296,7 @@ def find_storage_and_db_violations(api_root: Path) -> list[str]:
                         violations.append(f"{rel}: unapproved CACHE_ROOT reference")
                 if re.search(r"Path\(__file__\)\.resolve\(\)\.parents\[", text) and rel not in LEGACY_PARENTS_ALLOWLIST:
                     violations.append(f"{rel}: unapproved Path(__file__).resolve().parents[...] path hack")
-            if "sqlite3.connect(" in text and rel not in SQLITE_CONNECT_ALLOWLIST:
+            if "sqlite3.connect(" in text and rel not in SQLITE_CONNECT_ALLOWLIST | STANDALONE_ALLOWLIST:
                 violations.append(f"{rel}: unapproved sqlite3.connect(")
             if "duckdb.connect(" in text and rel not in DUCKDB_CONNECT_ALLOWLIST:
                 violations.append(f"{rel}: unapproved duckdb.connect(")
