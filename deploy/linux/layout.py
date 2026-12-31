@@ -70,6 +70,9 @@ WEB_CACHE = ("mysite-deploy", "mysite", 0o2775)                          # web/.
 # Locks the stored CoinGecko files. `install.py --make-store-key` makes it, once; the two programs below must have the same one.
 STORE_KEY, STORE_KEY_FILES = "PAIR_TRADING_STORE_KEY", ("api.env", "pair-trading.env")
 
+# How we introduce ourselves to the SEC, who ask for a name and an address. No secret, but it holds spaces
+SEC = "SEC_EDGAR_USER_AGENT"
+
 # Key file -> the names that must get a value. `[]`: nothing secret, may stay empty.
 KEY_FILES: dict[str, list[str]] = {
     "api.env": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "LSE_API_KEY", "FRED_API_KEY", STORE_KEY],
@@ -77,7 +80,7 @@ KEY_FILES: dict[str, list[str]] = {
                       "PAIR_TRADING_COINGECKO_DEMO_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
     "collector.env": [],
     "narrative.env": ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_AI_TOKEN", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
-    "pair-trading.env": ["PAIR_TRADING_COINGECKO_DEMO_KEY", STORE_KEY],
+    "pair-trading.env": ["PAIR_TRADING_COINGECKO_DEMO_KEY", SEC, STORE_KEY],
     "research-worker.env": [],
     "sync.env": ["GITHUB_READ_TOKEN"],
     "watch.env": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEARTBEAT_PING_KEY"],

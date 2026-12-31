@@ -203,17 +203,18 @@ def key_folder(tmp_path, monkeypatch):
 def test_the_keys_of_the_pc_go_to_every_program_that_needs_them(key_folder, capsys):
     sent, keys = key_folder, layout.KEYS
     (keys / "watch.env").write_text("TELEGRAM_BOT_TOKEN=old\nHEARTBEAT_PING_KEY=stays\n")
-    sent.write_bytes(b"TELEGRAM_BOT_TOKEN=123:planted-A\r\nFRED_API_KEY=planted-B\r\n")
+    sent.write_bytes(b"TELEGRAM_BOT_TOKEN=123:planted-A\r\nFRED_API_KEY=planted-B\r\nSEC_EDGAR_USER_AGENT=A Name name@example.org\r\n")
     install.take_keys(sent)
     said = capsys.readouterr().out
     for name, names in layout.KEY_FILES.items():
         got = preflight.value_of((keys / name).read_text(), "TELEGRAM_BOT_TOKEN")
         assert got == ("123:planted-A" if "TELEGRAM_BOT_TOKEN" in names else ""), name
     assert (keys / "watch.env").read_text().count("TELEGRAM_BOT_TOKEN") == 1 and preflight.value_of((keys / "watch.env").read_text(), "HEARTBEAT_PING_KEY") == "stays"
+    assert preflight.value_of((keys / "pair-trading.env").read_text(), layout.SEC) == "A Name name@example.org"
     assert not sent.exists() and "planted" not in said and "api.env: TELEGRAM_BOT_TOKEN, FRED_API_KEY" in said
 
 
-@pytest.mark.parametrize("text", ["", "PATH=/evil/bin", f"{layout.STORE_KEY}=AAAAAAAA", "FRED_API_KEY=a b c d", "FRED_API_KEY=good-one\nGROQ_API_KEY=x\"y$(z)"])
+@pytest.mark.parametrize("text", ["", "PATH=/evil/bin", f"{layout.STORE_KEY}=AAAAAAAA", "FRED_API_KEY=a b c d", "SEC_EDGAR_USER_AGENT=a\"b $(id)", "FRED_API_KEY=good-one\nGROQ_API_KEY=x\"y$(z)"])
 def test_what_is_no_key_changes_nothing_and_is_wiped(key_folder, text):
     before = {p.name: p.read_text() for p in layout.KEYS.iterdir()}
     key_folder.write_text(text)

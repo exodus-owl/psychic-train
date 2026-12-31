@@ -199,7 +199,7 @@ def take_keys(source: Path) -> None:
                     continue
                 if name == layout.STORE_KEY or not any(name in names for names in layout.KEY_FILES.values()):
                     raise Stop(f"{name[:40]!r} is not a key that is brought here. Nothing was changed.")
-                if not re.fullmatch(r"[A-Za-z0-9_:.+/=@~-]{4,400}", value):
+                if not re.fullmatch(r"[A-Za-z0-9_:.+/=@~-]{4,400}", value.replace(" ", "_") if name == layout.SEC else value):
                     raise Stop(f"{name} has a sign in it that does not belong in a key. Nothing was changed.")
                 found[name] = value
             if not found:

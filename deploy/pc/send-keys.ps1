@@ -14,11 +14,14 @@ if ($Heartbeat) {
     Import-TelegramConfig; Import-FredApiKey; Import-LseApiKey; Import-LlmKeys
     $stream = Import-StreamKeys
     foreach ($k in $stream.Keys) { [Environment]::SetEnvironmentVariable($k, $stream[$k], "Process") }
-    if (-not $env:PAIR_TRADING_COINGECKO_DEMO_KEY) {
-        $env:PAIR_TRADING_COINGECKO_DEMO_KEY = [Environment]::GetEnvironmentVariable("PAIR_TRADING_COINGECKO_DEMO_KEY", "User")
+    foreach ($n in "PAIR_TRADING_COINGECKO_DEMO_KEY", "SEC_EDGAR_USER_AGENT") {
+        if (-not [Environment]::GetEnvironmentVariable($n, "Process")) {
+            [Environment]::SetEnvironmentVariable($n, [Environment]::GetEnvironmentVariable($n, "User"), "Process")
+        }
     }
     $names = @("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "FRED_API_KEY", "LSE_API_KEY", "PAIR_TRADING_COINGECKO_DEMO_KEY", "CLOUDFLARE_ACCOUNT_ID",
-        "CLOUDFLARE_AI_TOKEN", "GROQ_API_KEY", "NARRATIVE_GITHUB_TOKEN", "NARRATIVE_YOUTUBE_KEY", "NARRATIVE_NEYNAR_KEY", "NARRATIVE_MONID_KEY")
+        "CLOUDFLARE_AI_TOKEN", "GROQ_API_KEY", "NARRATIVE_GITHUB_TOKEN", "NARRATIVE_YOUTUBE_KEY", "NARRATIVE_NEYNAR_KEY", "NARRATIVE_MONID_KEY",
+        "SEC_EDGAR_USER_AGENT")
 }
 $lines = foreach ($n in $names) {
     $value = [Environment]::GetEnvironmentVariable($n, "Process")
