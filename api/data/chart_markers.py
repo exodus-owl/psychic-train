@@ -18,6 +18,12 @@ from zoneinfo import ZoneInfo
 from pydantic import ValidationError
 
 from api.data import cache, watchlist
+from api.data.revision_guard import (
+    RevisionConflictError,
+    RevisionOverflowError,
+    RevisionValidationError,
+    check_revision,
+)
 from api.models.chart_markers import ChartMarker, ChartMarkerCollection, ChartMarkerCreate, ChartMarkerFile
 
 _LOCK = threading.Lock()
@@ -94,12 +100,14 @@ def resolve_timestamp(body: ChartMarkerCreate) -> str:
 
 
 def _check_revision(revision: int, current: ChartMarkerCollection) -> None:
-    if type(revision) is not int or revision < 0 or revision > 9007199254740991:
-        raise MarkerError("validation-error", "revision must be a nonnegative safe integer")
-    if revision != current.revision:
-        raise MarkerError("revision-conflict", "Markers changed elsewhere; review current state before resubmitting.", 409, current=current)
-    if revision == 9007199254740991:
-        raise _storage_error()
+    try:
+        check_revision(revision, current.revision)
+    except RevisionValidationError as exc:
+        raise MarkerError("validation-error", "revision must be a nonnegative safe integer") from exc
+    except RevisionConflictError as exc:
+        raise MarkerError("revision-conflict", "Markers changed elsewhere; review current state before resubmitting.", 409, current=current) from exc
+    except RevisionOverflowError as exc:
+        raise _storage_error() from exc
 
 
 def _replace(path: Path, authority: ChartMarkerCollection) -> None:
