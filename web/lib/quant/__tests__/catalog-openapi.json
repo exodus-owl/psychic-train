@@ -1,17 +1,34 @@
 {
+  "openapi": "3.1.0",
+  "live_schema_names": [
+    "CatalogMarker",
+    "CatalogQueryResponse",
+    "CatalogSeriesList",
+    "ChartHealth",
+    "Decimation",
+    "DoneStep",
+    "Extras",
+    "OhlcValues",
+    "PaneAnswer",
+    "SeriesAnswer",
+    "SeriesMeta"
+  ],
   "components": {
     "schemas": {
       "CatalogMarker": {
-        "additionalProperties": false,
         "properties": {
+          "timestamp_ms": {
+            "type": "integer",
+            "title": "Timestamp Ms"
+          },
           "kind": {
+            "type": "string",
             "enum": [
               "user",
               "change_point",
               "event"
             ],
-            "title": "Kind",
-            "type": "string"
+            "title": "Kind"
           },
           "label": {
             "anyOf": [
@@ -24,17 +41,6 @@
             ],
             "title": "Label"
           },
-          "op": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Op"
-          },
           "ref_id": {
             "anyOf": [
               {
@@ -46,11 +52,20 @@
             ],
             "title": "Ref Id"
           },
-          "timestamp_ms": {
-            "title": "Timestamp Ms",
-            "type": "integer"
+          "op": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Op"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "timestamp_ms",
           "kind",
@@ -58,12 +73,38 @@
           "ref_id",
           "op"
         ],
-        "title": "CatalogMarker",
-        "type": "object"
+        "title": "CatalogMarker"
       },
       "CatalogQuery": {
         "additionalProperties": false,
         "properties": {
+          "from_ms": {
+            "maximum": 4102444800000,
+            "minimum": 0,
+            "title": "From Ms",
+            "type": "integer"
+          },
+          "to_ms": {
+            "maximum": 4102444800000,
+            "minimum": 0,
+            "title": "To Ms",
+            "type": "integer"
+          },
+          "viewport_px": {
+            "maximum": 4096,
+            "minimum": 50,
+            "title": "Viewport Px",
+            "type": "integer"
+          },
+          "scope": {
+            "default": "monitoring",
+            "enum": [
+              "monitoring",
+              "research"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
           "as_of_ms": {
             "anyOf": [
               {
@@ -77,12 +118,6 @@
             ],
             "default": null,
             "title": "As Of Ms"
-          },
-          "from_ms": {
-            "maximum": 4102444800000,
-            "minimum": 0,
-            "title": "From Ms",
-            "type": "integer"
           },
           "ingest_cutoff": {
             "anyOf": [
@@ -104,27 +139,6 @@
             "maxItems": 8,
             "title": "Panes",
             "type": "array"
-          },
-          "scope": {
-            "default": "monitoring",
-            "enum": [
-              "monitoring",
-              "research"
-            ],
-            "title": "Scope",
-            "type": "string"
-          },
-          "to_ms": {
-            "maximum": 4102444800000,
-            "minimum": 0,
-            "title": "To Ms",
-            "type": "integer"
-          },
-          "viewport_px": {
-            "maximum": 4096,
-            "minimum": 50,
-            "title": "Viewport Px",
-            "type": "integer"
           }
         },
         "required": [
@@ -137,15 +151,22 @@
         "type": "object"
       },
       "CatalogQueryResponse": {
-        "additionalProperties": false,
         "properties": {
+          "generated_at": {
+            "type": "string",
+            "title": "Generated At"
+          },
+          "request_sha256": {
+            "type": "string",
+            "title": "Request Sha256"
+          },
           "as_of_mode": {
+            "type": "string",
             "enum": [
               "as_of",
               "latest"
             ],
-            "title": "As Of Mode",
-            "type": "string"
+            "title": "As Of Mode"
           },
           "as_of_ms": {
             "anyOf": [
@@ -158,10 +179,6 @@
             ],
             "title": "As Of Ms"
           },
-          "generated_at": {
-            "title": "Generated At",
-            "type": "string"
-          },
           "ingest_cutoff": {
             "anyOf": [
               {
@@ -173,33 +190,31 @@
             ],
             "title": "Ingest Cutoff"
           },
-          "markers": {
-            "items": {
-              "$ref": "#/components/schemas/CatalogMarker"
-            },
-            "title": "Markers",
-            "type": "array"
-          },
           "panes": {
             "items": {
               "$ref": "#/components/schemas/PaneAnswer"
             },
-            "title": "Panes",
-            "type": "array"
+            "type": "array",
+            "title": "Panes"
+          },
+          "markers": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogMarker"
+            },
+            "type": "array",
+            "title": "Markers"
           },
           "problems": {
             "additionalProperties": {
               "type": "string"
             },
-            "default": {},
+            "type": "object",
             "title": "Problems",
-            "type": "object"
-          },
-          "request_sha256": {
-            "title": "Request Sha256",
-            "type": "string"
+            "default": {}
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "generated_at",
           "request_sha256",
@@ -209,23 +224,20 @@
           "panes",
           "markers"
         ],
-        "title": "CatalogQueryResponse",
-        "type": "object"
+        "title": "CatalogQueryResponse"
       },
       "CatalogSeriesList": {
-        "additionalProperties": false,
         "properties": {
           "generated_at": {
-            "title": "Generated At",
-            "type": "string"
+            "type": "string",
+            "title": "Generated At"
           },
-          "missing": {
-            "default": [],
+          "series": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/SeriesMeta"
             },
-            "title": "Missing",
-            "type": "array"
+            "type": "array",
+            "title": "Series"
           },
           "next_cursor": {
             "anyOf": [
@@ -238,31 +250,61 @@
             ],
             "title": "Next Cursor"
           },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing",
+            "default": []
+          },
           "problems": {
             "additionalProperties": {
               "type": "string"
             },
-            "default": {},
+            "type": "object",
             "title": "Problems",
-            "type": "object"
-          },
-          "series": {
-            "items": {
-              "$ref": "#/components/schemas/SeriesMeta"
-            },
-            "title": "Series",
-            "type": "array"
+            "default": {}
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "generated_at",
           "series"
         ],
-        "title": "CatalogSeriesList",
-        "type": "object"
+        "title": "CatalogSeriesList"
       },
       "ChartHealth": {
         "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "current",
+              "warning",
+              "unavailable"
+            ],
+            "title": "State",
+            "default": "unavailable"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
           "as_of": {
             "anyOf": [
               {
@@ -285,17 +327,6 @@
             ],
             "title": "Fetched At"
           },
-          "next_attempt_utc": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Attempt Utc"
-          },
           "reason": {
             "anyOf": [
               {
@@ -307,34 +338,6 @@
             ],
             "title": "Reason"
           },
-          "reasons": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Reasons",
-            "type": "array"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          },
-          "state": {
-            "default": "unavailable",
-            "enum": [
-              "current",
-              "warning",
-              "unavailable"
-            ],
-            "title": "State",
-            "type": "string"
-          },
           "upstream_dataset": {
             "anyOf": [
               {
@@ -345,14 +348,34 @@
               }
             ],
             "title": "Upstream Dataset"
+          },
+          "next_attempt_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt Utc"
           }
         },
-        "title": "ChartHealth",
-        "type": "object"
+        "type": "object",
+        "title": "ChartHealth"
       },
       "Decimation": {
-        "additionalProperties": false,
         "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "none",
+              "ohlc",
+              "minmax",
+              "lttb"
+            ],
+            "title": "Method"
+          },
           "bucket_ms": {
             "anyOf": [
               {
@@ -364,33 +387,25 @@
             ],
             "title": "Bucket Ms"
           },
-          "loaded_from_ms": {
-            "title": "Loaded From Ms",
-            "type": "integer"
-          },
-          "loaded_to_ms": {
-            "title": "Loaded To Ms",
-            "type": "integer"
-          },
-          "method": {
-            "enum": [
-              "none",
-              "ohlc",
-              "minmax",
-              "lttb"
-            ],
-            "title": "Method",
-            "type": "string"
-          },
           "native_points": {
-            "title": "Native Points",
-            "type": "integer"
+            "type": "integer",
+            "title": "Native Points"
           },
           "output_points": {
-            "title": "Output Points",
-            "type": "integer"
+            "type": "integer",
+            "title": "Output Points"
+          },
+          "loaded_from_ms": {
+            "type": "integer",
+            "title": "Loaded From Ms"
+          },
+          "loaded_to_ms": {
+            "type": "integer",
+            "title": "Loaded To Ms"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "method",
           "bucket_ms",
@@ -399,37 +414,37 @@
           "loaded_from_ms",
           "loaded_to_ms"
         ],
-        "title": "Decimation",
-        "type": "object"
+        "title": "Decimation"
       },
       "DoneStep": {
-        "additionalProperties": false,
         "properties": {
+          "op": {
+            "type": "string",
+            "title": "Op"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "op_class": {
+            "type": "string",
+            "title": "Op Class"
+          },
           "inputs": {
             "additionalProperties": {
               "type": "string"
             },
-            "title": "Inputs",
-            "type": "object"
-          },
-          "op": {
-            "title": "Op",
-            "type": "string"
-          },
-          "op_class": {
-            "title": "Op Class",
-            "type": "string"
+            "type": "object",
+            "title": "Inputs"
           },
           "params": {
             "additionalProperties": true,
-            "title": "Params",
-            "type": "object"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
+            "type": "object",
+            "title": "Params"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "op",
           "version",
@@ -437,11 +452,9 @@
           "inputs",
           "params"
         ],
-        "title": "DoneStep",
-        "type": "object"
+        "title": "DoneStep"
       },
       "Extras": {
-        "additionalProperties": false,
         "properties": {
           "aligned": {
             "additionalProperties": {
@@ -457,39 +470,26 @@
               },
               "type": "array"
             },
-            "title": "Aligned",
-            "type": "object"
+            "type": "object",
+            "title": "Aligned"
           },
           "static": {
             "additionalProperties": true,
-            "title": "Static",
-            "type": "object"
+            "type": "object",
+            "title": "Static"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "aligned",
           "static"
         ],
-        "title": "Extras",
-        "type": "object"
-      },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "title": "Detail",
-            "type": "array"
-          }
-        },
-        "title": "HTTPValidationError",
-        "type": "object"
+        "title": "Extras"
       },
       "OhlcValues": {
-        "additionalProperties": false,
         "properties": {
-          "close": {
+          "open": {
             "items": {
               "anyOf": [
                 {
@@ -500,8 +500,8 @@
                 }
               ]
             },
-            "title": "Close",
-            "type": "array"
+            "type": "array",
+            "title": "Open"
           },
           "high": {
             "items": {
@@ -514,8 +514,8 @@
                 }
               ]
             },
-            "title": "High",
-            "type": "array"
+            "type": "array",
+            "title": "High"
           },
           "low": {
             "items": {
@@ -528,10 +528,10 @@
                 }
               ]
             },
-            "title": "Low",
-            "type": "array"
+            "type": "array",
+            "title": "Low"
           },
-          "open": {
+          "close": {
             "items": {
               "anyOf": [
                 {
@@ -542,8 +542,8 @@
                 }
               ]
             },
-            "title": "Open",
-            "type": "array"
+            "type": "array",
+            "title": "Close"
           },
           "volume": {
             "items": {
@@ -556,10 +556,12 @@
                 }
               ]
             },
-            "title": "Volume",
-            "type": "array"
+            "type": "array",
+            "title": "Volume"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "open",
           "high",
@@ -567,30 +569,29 @@
           "close",
           "volume"
         ],
-        "title": "OhlcValues",
-        "type": "object"
+        "title": "OhlcValues"
       },
       "PaneAnswer": {
-        "additionalProperties": false,
         "properties": {
           "pane_id": {
-            "title": "Pane Id",
-            "type": "string"
+            "type": "string",
+            "title": "Pane Id"
           },
           "series": {
             "items": {
               "$ref": "#/components/schemas/SeriesAnswer"
             },
-            "title": "Series",
-            "type": "array"
+            "type": "array",
+            "title": "Series"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "pane_id",
           "series"
         ],
-        "title": "PaneAnswer",
-        "type": "object"
+        "title": "PaneAnswer"
       },
       "PaneQuestion": {
         "additionalProperties": false,
@@ -618,139 +619,10 @@
         "type": "object"
       },
       "SeriesAnswer": {
-        "additionalProperties": false,
         "properties": {
-          "anchor_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Anchor Ms"
-          },
-          "as_of_dates": {
-            "default": [],
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "title": "As Of Dates",
-            "type": "array"
-          },
-          "badge": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Badge"
-          },
-          "cadence": {
-            "title": "Cadence",
-            "type": "string"
-          },
-          "causal": {
-            "default": true,
-            "title": "Causal",
-            "type": "boolean"
-          },
-          "chart_health": {
-            "$ref": "#/components/schemas/ChartHealth"
-          },
-          "decimation": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Decimation"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "extras": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Extras"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "gap_flags": {
-            "default": [],
-            "items": {
-              "type": "boolean"
-            },
-            "title": "Gap Flags",
-            "type": "array"
-          },
-          "job_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Job Id"
-          },
-          "kind": {
-            "enum": [
-              "line",
-              "ohlc"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "native_step_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Native Step Ms"
-          },
-          "ohlc": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OhlcValues"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "ohlc_group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ohlc Group"
-          },
           "ref_id": {
-            "title": "Ref Id",
-            "type": "string"
+            "type": "string",
+            "title": "Ref Id"
           },
           "series_id": {
             "anyOf": [
@@ -763,7 +635,42 @@
             ],
             "title": "Series Id"
           },
+          "ohlc_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ohlc Group"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "line",
+              "ohlc"
+            ],
+            "title": "Kind"
+          },
+          "cadence": {
+            "type": "string",
+            "title": "Cadence"
+          },
+          "native_step_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Native Step Ms"
+          },
           "state": {
+            "type": "string",
             "enum": [
               "ok",
               "empty",
@@ -772,24 +679,26 @@
               "queued",
               "failed"
             ],
-            "title": "State",
-            "type": "string"
+            "title": "State"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
           },
           "timestamps_ms": {
-            "default": [],
             "items": {
               "type": "integer"
             },
+            "type": "array",
             "title": "Timestamps Ms",
-            "type": "array"
-          },
-          "transform_chain": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/DoneStep"
-            },
-            "title": "Transform Chain",
-            "type": "array"
+            "default": []
           },
           "values": {
             "anyOf": [
@@ -811,8 +720,101 @@
               }
             ],
             "title": "Values"
+          },
+          "ohlc": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OhlcValues"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gap_flags": {
+            "items": {
+              "type": "boolean"
+            },
+            "type": "array",
+            "title": "Gap Flags",
+            "default": []
+          },
+          "as_of_dates": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "As Of Dates",
+            "default": []
+          },
+          "transform_chain": {
+            "items": {
+              "$ref": "#/components/schemas/DoneStep"
+            },
+            "type": "array",
+            "title": "Transform Chain",
+            "default": []
+          },
+          "causal": {
+            "type": "boolean",
+            "title": "Causal",
+            "default": true
+          },
+          "badge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Badge"
+          },
+          "decimation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Decimation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "extras": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Extras"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "anchor_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Ms"
+          },
+          "chart_health": {
+            "$ref": "#/components/schemas/ChartHealth"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "ref_id",
           "series_id",
@@ -823,73 +825,29 @@
           "state",
           "chart_health"
         ],
-        "title": "SeriesAnswer",
-        "type": "object"
+        "title": "SeriesAnswer"
       },
       "SeriesMeta": {
-        "additionalProperties": false,
         "properties": {
-          "cadence": {
-            "title": "Cadence",
-            "type": "string"
-          },
-          "causal_availability_rule": {
-            "enum": [
-              "as_of_knowledge_ts",
-              "exchange_close_backfill_opt_in",
-              "not_causal_mutable"
-            ],
-            "title": "Causal Availability Rule",
-            "type": "string"
-          },
-          "dataset_id": {
-            "title": "Dataset Id",
-            "type": "string"
-          },
-          "default_scale": {
-            "enum": [
-              "linear",
-              "log",
-              "percent",
-              "bps",
-              "zscore",
-              "rank_0_100"
-            ],
-            "title": "Default Scale",
-            "type": "string"
-          },
-          "display_name": {
-            "title": "Display Name",
-            "type": "string"
+          "series_id": {
+            "type": "string",
+            "title": "Series Id"
           },
           "domain": {
-            "title": "Domain",
-            "type": "string"
+            "type": "string",
+            "title": "Domain"
           },
-          "first_event_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Event Ms"
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
           },
-          "freshness": {
-            "$ref": "#/components/schemas/ChartHealth"
+          "unit": {
+            "type": "string",
+            "title": "Unit"
           },
-          "last_event_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Event Ms"
+          "cadence": {
+            "type": "string",
+            "title": "Cadence"
           },
           "native_step_ms": {
             "anyOf": [
@@ -902,6 +860,75 @@
             ],
             "title": "Native Step Ms"
           },
+          "default_scale": {
+            "type": "string",
+            "enum": [
+              "linear",
+              "log",
+              "percent",
+              "bps",
+              "zscore",
+              "rank_0_100"
+            ],
+            "title": "Default Scale"
+          },
+          "vintage_class": {
+            "type": "string",
+            "enum": [
+              "bitemporal_alfred",
+              "immutable_snapshot",
+              "raw_exchange",
+              "mutable_warning"
+            ],
+            "title": "Vintage Class"
+          },
+          "causal_availability_rule": {
+            "type": "string",
+            "enum": [
+              "as_of_knowledge_ts",
+              "exchange_close_backfill_opt_in",
+              "not_causal_mutable"
+            ],
+            "title": "Causal Availability Rule"
+          },
+          "first_event_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Event Ms"
+          },
+          "last_event_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Event Ms"
+          },
+          "dataset_id": {
+            "type": "string",
+            "title": "Dataset Id"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/ChartHealth"
+          },
+          "source_kind": {
+            "type": "string",
+            "enum": [
+              "lake",
+              "cache",
+              "page_analytics"
+            ],
+            "title": "Source Kind"
+          },
           "ohlc_group": {
             "anyOf": [
               {
@@ -913,34 +940,14 @@
             ],
             "title": "Ohlc Group"
           },
-          "series_id": {
-            "title": "Series Id",
-            "type": "string"
-          },
-          "source_kind": {
-            "enum": [
-              "lake",
-              "cache",
-              "page_analytics"
-            ],
-            "title": "Source Kind",
-            "type": "string"
-          },
-          "unit": {
-            "title": "Unit",
-            "type": "string"
-          },
-          "vintage_class": {
-            "enum": [
-              "bitemporal_alfred",
-              "immutable_snapshot",
-              "raw_exchange",
-              "mutable_warning"
-            ],
-            "title": "Vintage Class",
-            "type": "string"
+          "trading_allowed": {
+            "type": "boolean",
+            "title": "Trading Allowed",
+            "default": false
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "series_id",
           "domain",
@@ -958,31 +965,15 @@
           "source_kind",
           "ohlc_group"
         ],
-        "title": "SeriesMeta",
-        "type": "object"
+        "title": "SeriesMeta"
       },
       "SeriesQuestion": {
         "additionalProperties": false,
         "properties": {
-          "availability": {
-            "default": "observed",
-            "enum": [
-              "observed",
-              "exchange_close"
-            ],
-            "title": "Availability",
-            "type": "string"
-          },
-          "decimation": {
-            "default": "auto",
-            "enum": [
-              "auto",
-              "minmax",
-              "ohlc",
-              "lttb",
-              "none"
-            ],
-            "title": "Decimation",
+          "ref_id": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Ref Id",
             "type": "string"
           },
           "kind": {
@@ -991,26 +982,6 @@
               "ohlc"
             ],
             "title": "Kind",
-            "type": "string"
-          },
-          "ohlc_group": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Ohlc Group"
-          },
-          "ref_id": {
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "Ref Id",
             "type": "string"
           },
           "series_id": {
@@ -1027,6 +998,29 @@
             "default": null,
             "title": "Series Id"
           },
+          "ohlc_group": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ohlc Group"
+          },
+          "availability": {
+            "default": "observed",
+            "enum": [
+              "observed",
+              "exchange_close"
+            ],
+            "title": "Availability",
+            "type": "string"
+          },
           "transforms": {
             "default": [],
             "items": {
@@ -1035,6 +1029,18 @@
             "maxItems": 6,
             "title": "Transforms",
             "type": "array"
+          },
+          "decimation": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "minmax",
+              "ohlc",
+              "lttb",
+              "none"
+            ],
+            "title": "Decimation",
+            "type": "string"
           }
         },
         "required": [
@@ -1048,6 +1054,12 @@
         "additionalProperties": true,
         "description": "One operation. Everything besides `op` and `inputs` is a setting of the operation and is checked by it.",
         "properties": {
+          "op": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Op",
+            "type": "string"
+          },
           "inputs": {
             "anyOf": [
               {
@@ -1067,12 +1079,6 @@
             ],
             "default": null,
             "title": "Inputs"
-          },
-          "op": {
-            "maxLength": 40,
-            "minLength": 1,
-            "title": "Op",
-            "type": "string"
           }
         },
         "required": [
@@ -1080,225 +1086,6 @@
         ],
         "title": "TransformStep",
         "type": "object"
-      },
-      "ValidationError": {
-        "properties": {
-          "ctx": {
-            "title": "Context",
-            "type": "object"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "title": "Location",
-            "type": "array"
-          },
-          "msg": {
-            "title": "Message",
-            "type": "string"
-          },
-          "type": {
-            "title": "Error Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError",
-        "type": "object"
-      }
-    }
-  },
-  "paths": {
-    "/api/catalog/query": {
-      "post": {
-        "operationId": "post_query_api_catalog_query_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CatalogQueryResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Post Query",
-        "tags": [
-          "catalog"
-        ]
-      }
-    },
-    "/api/catalog/series": {
-      "get": {
-        "operationId": "get_series_api_catalog_series_get",
-        "parameters": [
-          {
-            "description": "Part of an id or a name",
-            "in": "query",
-            "name": "q",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 64,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Part of an id or a name",
-              "title": "Q"
-            }
-          },
-          {
-            "in": "query",
-            "name": "domain",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 32,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Domain"
-            }
-          },
-          {
-            "in": "query",
-            "name": "vintage_class",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "bitemporal_alfred",
-                    "immutable_snapshot",
-                    "raw_exchange",
-                    "mutable_warning"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vintage Class"
-            }
-          },
-          {
-            "in": "query",
-            "name": "family",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "pattern": "^[a-z0-9_]{1,32}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Family"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 200,
-              "maximum": 500,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 400,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Cursor"
-            }
-          },
-          {
-            "description": "Ids, separated by commas; answered in this order",
-            "in": "query",
-            "name": "ids",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 8000,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Ids, separated by commas; answered in this order",
-              "title": "Ids"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CatalogSeriesList"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Series",
-        "tags": [
-          "catalog"
-        ]
       }
     }
   }

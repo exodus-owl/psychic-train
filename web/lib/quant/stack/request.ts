@@ -27,8 +27,8 @@ export function buildCatalogQuery(input: BuildQueryInput): CatalogQuery {
       const q: SeriesQuestion = {
         ref_id: s.refId,
         kind: s.kind,
-        series_id: s.seriesId ?? null,
-        ohlc_group: s.ohlcGroup ?? null,
+        series_id: s.kind === "line" ? (s.seriesId ?? null) : null,
+        ohlc_group: s.kind === "ohlc" ? (s.ohlcGroup ?? null) : null,
         availability: s.availability ?? "observed",
         transforms: s.transforms ? [...s.transforms] : [],
         decimation: s.decimation ?? "auto",

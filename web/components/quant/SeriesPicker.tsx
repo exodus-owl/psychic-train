@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CatalogClientError,
   fetchCatalogSeries,
@@ -8,13 +8,31 @@ import {
   type VintageClass,
 } from "@/lib/quant/catalog-client";
 
+export const CATALOG_DOMAINS = [
+  "screener",
+  "regime",
+  "bitcoin_context",
+  "onchain",
+  "perp",
+  "research_lake",
+  "narrative",
+  "pair_trading",
+] as const;
+
+export const CATALOG_CADENCES = ["15m", "1h", "2h", "4h", "8h", "1d", "1w", "event"] as const;
+
+const PAGE_LIMIT = 60;
+const MAX_CURSOR_PAGES = 25;
+
 export interface SeriesPickerProps {
   onAddSeries: (meta: SeriesMeta, mode: "line" | "ohlc", targetPaneId: string | null) => void;
   paneIds: readonly string[];
+  canAddNewPane?: boolean;
+  canAddToPane?: (paneId: string) => boolean;
+  limitNotice?: string | null;
   fetchImpl?: typeof fetch;
 }
 
-const DOMAIN_OPTIONS = ["", "market", "macro", "onchain", "perp", "narrative", "pairs"] as const;
 const VINTAGE_OPTIONS: readonly { value: "" | VintageClass; label: string }[] = [
   { value: "", label: "All vintages" },
   { value: "bitemporal_alfred", label: "Bitemporal (ALFRED)" },
@@ -22,7 +40,6 @@ const VINTAGE_OPTIONS: readonly { value: "" | VintageClass; label: string }[] = 
   { value: "raw_exchange", label: "Raw exchange" },
   { value: "mutable_warning", label: "Mutable (may be revised)" },
 ];
-const CADENCE_OPTIONS = ["", "15m", "1h", "4h", "1d", "1w", "1m"] as const;
 
 const VINTAGE_LABELS: Record<VintageClass, string> = {
   bitemporal_alfred: "Bitemporal",
@@ -31,7 +48,14 @@ const VINTAGE_LABELS: Record<VintageClass, string> = {
   mutable_warning: "Mutable",
 };
 
-export function SeriesPicker({ onAddSeries, paneIds, fetchImpl }: SeriesPickerProps) {
+export function SeriesPicker({
+  onAddSeries,
+  paneIds,
+  canAddNewPane = true,
+  canAddToPane,
+  limitNotice = null,
+  fetchImpl,
+}: SeriesPickerProps) {
   const [q, setQ] = useState("");
   const [domain, setDomain] = useState("");
   const [family, setFamily] = useState("");
@@ -39,6 +63,7 @@ export function SeriesPicker({ onAddSeries, paneIds, fetchImpl }: SeriesPickerPr
   const [cadence, setCadence] = useState("");
   const [targetPane, setTargetPane] = useState<string>("");
   const [items, setItems] = useState<SeriesMeta[]>([]);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,26 +72,57 @@ export function SeriesPicker({ onAddSeries, paneIds, fetchImpl }: SeriesPickerPr
     const timer = setTimeout(() => {
       setLoading(true);
       setError(null);
-      void fetchCatalogSeries(
-        {
-          q: q.trim() || undefined,
-          domain: domain || undefined,
-          family: family.trim() || undefined,
-          vintage_class: vintageClass || undefined,
-          limit: 60,
-        },
-        { signal: controller.signal, fetchImpl },
-      )
-        .then((res) => {
-          if (!controller.signal.aborted) {
-            setItems(res.series);
+      const needle = cadence.toLowerCase();
+
+      void (async () => {
+        const collected: SeriesMeta[] = [];
+        let cursor: string | undefined = undefined;
+        let more = false;
+        const maxPages = needle ? MAX_CURSOR_PAGES : 1;
+
+        for (let page = 0; page < maxPages; page += 1) {
+          const res = await fetchCatalogSeries(
+            {
+              q: q.trim() || undefined,
+              domain: domain || undefined,
+              family: family.trim() || undefined,
+              vintage_class: vintageClass || undefined,
+              limit: PAGE_LIMIT,
+              cursor,
+            },
+            { signal: controller.signal, fetchImpl },
+          );
+          if (controller.signal.aborted) return;
+
+          for (const s of res.series) {
+            if (!needle || s.cadence.toLowerCase() === needle) {
+              collected.push(s);
+              if (collected.length >= PAGE_LIMIT) {
+                more = Boolean(res.next_cursor) || res.series.length > 0;
+                break;
+              }
+            }
           }
-        })
+          if (collected.length >= PAGE_LIMIT) break;
+          if (!res.next_cursor) {
+            more = false;
+            break;
+          }
+          cursor = res.next_cursor;
+          more = true;
+        }
+
+        if (!controller.signal.aborted) {
+          setItems(collected);
+          setHasMore(more);
+        }
+      })()
         .catch((err) => {
           if (controller.signal.aborted) return;
           const msg = err instanceof CatalogClientError ? err.userMessage : "Could not load catalog series.";
           setError(msg);
           setItems([]);
+          setHasMore(false);
         })
         .finally(() => {
           if (!controller.signal.aborted) setLoading(false);
@@ -77,14 +133,14 @@ export function SeriesPicker({ onAddSeries, paneIds, fetchImpl }: SeriesPickerPr
       clearTimeout(timer);
       controller.abort();
     };
-  }, [q, domain, family, vintageClass, fetchImpl]);
+  }, [q, domain, family, vintageClass, cadence, fetchImpl]);
 
-  // D2: client-side cadence filter
-  const visibleItems = useMemo(() => {
-    if (!cadence) return items;
-    const needle = cadence.toLowerCase();
-    return items.filter((s) => s.cadence.toLowerCase() === needle);
-  }, [items, cadence]);
+  const effectiveTarget = targetPane && paneIds.includes(targetPane) ? targetPane : "";
+  const addDisabled = effectiveTarget
+    ? canAddToPane
+      ? !canAddToPane(effectiveTarget)
+      : false
+    : !canAddNewPane;
 
   return (
     <section className="wb-picker" data-testid="series-picker" aria-label="Series catalog">
@@ -103,7 +159,7 @@ export function SeriesPicker({ onAddSeries, paneIds, fetchImpl }: SeriesPickerPr
           <span>Domain</span>
           <select value={domain} onChange={(e) => setDomain(e.target.value)} data-testid="picker-domain">
             <option value="">All domains</option>
-            {DOMAIN_OPTIONS.filter(Boolean).map((d) => (
+            {CATALOG_DOMAINS.map((d) => (
               <option key={d} value={d}>
                 {d}
               </option>
@@ -138,7 +194,7 @@ export function SeriesPicker({ onAddSeries, paneIds, fetchImpl }: SeriesPickerPr
           <span>Cadence</span>
           <select value={cadence} onChange={(e) => setCadence(e.target.value)} data-testid="picker-cadence">
             <option value="">All cadences</option>
-            {CADENCE_OPTIONS.filter(Boolean).map((c) => (
+            {CATALOG_CADENCES.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
@@ -147,16 +203,24 @@ export function SeriesPicker({ onAddSeries, paneIds, fetchImpl }: SeriesPickerPr
         </label>
         <label className="wb-field">
           <span>Add to</span>
-          <select value={targetPane} onChange={(e) => setTargetPane(e.target.value)} data-testid="picker-target-pane">
-            <option value="">New pane</option>
+          <select value={effectiveTarget} onChange={(e) => setTargetPane(e.target.value)} data-testid="picker-target-pane">
+            <option value="" disabled={!canAddNewPane}>
+              New pane
+            </option>
             {paneIds.map((pid, i) => (
-              <option key={pid} value={pid}>
+              <option key={pid} value={pid} disabled={canAddToPane ? !canAddToPane(pid) : false}>
                 Pane {i + 1} ({pid})
               </option>
             ))}
           </select>
         </label>
       </div>
+
+      {limitNotice && (
+        <div className="wb-notice" role="status" data-testid="picker-limit-notice">
+          {limitNotice}
+        </div>
+      )}
 
       {error && (
         <div className="wb-notice wb-notice--error" role="alert" data-testid="picker-error">
@@ -165,12 +229,12 @@ export function SeriesPicker({ onAddSeries, paneIds, fetchImpl }: SeriesPickerPr
       )}
 
       <div className="wb-picker__list" data-testid="picker-results">
-        {loading && visibleItems.length === 0 ? (
+        {loading && items.length === 0 ? (
           <div className="wb-picker__empty">Loading catalog…</div>
-        ) : visibleItems.length === 0 ? (
+        ) : items.length === 0 ? (
           <div className="wb-picker__empty">No matching series found.</div>
         ) : (
-          visibleItems.map((meta) => (
+          items.map((meta) => (
             <div key={meta.series_id} className="wb-picker__row" data-testid="picker-row">
               <div className="wb-picker__info">
                 <div className="wb-picker__title">
@@ -192,7 +256,8 @@ export function SeriesPicker({ onAddSeries, paneIds, fetchImpl }: SeriesPickerPr
                 <button
                   type="button"
                   className="wb-btn"
-                  onClick={() => onAddSeries(meta, "line", targetPane || null)}
+                  disabled={addDisabled}
+                  onClick={() => onAddSeries(meta, "line", effectiveTarget || null)}
                   data-testid={`picker-add-line-${meta.series_id}`}
                 >
                   Add line
@@ -201,7 +266,8 @@ export function SeriesPicker({ onAddSeries, paneIds, fetchImpl }: SeriesPickerPr
                   <button
                     type="button"
                     className="wb-btn wb-btn--secondary"
-                    onClick={() => onAddSeries(meta, "ohlc", targetPane || null)}
+                    disabled={addDisabled}
+                    onClick={() => onAddSeries(meta, "ohlc", effectiveTarget || null)}
                     data-testid={`picker-add-ohlc-${meta.series_id}`}
                   >
                     Add OHLC
@@ -212,6 +278,12 @@ export function SeriesPicker({ onAddSeries, paneIds, fetchImpl }: SeriesPickerPr
           ))
         )}
       </div>
+
+      {hasMore && (
+        <div className="wb-picker__more" data-testid="picker-has-more">
+          Showing first {items.length} matches — more series exist, refine your search or filters.
+        </div>
+      )}
     </section>
   );
 }

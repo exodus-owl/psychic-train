@@ -4,24 +4,25 @@ import {
   collectPaneSeriesIds,
   decodeWorkbenchUrl,
   encodeWorkbenchUrl,
+  maxIdNumber,
   type WorkbenchUrlState,
 } from "@/lib/quant/workbench-url";
 
 describe("workbench-url codec", () => {
-  it("round-trips panes, from, to, and asof", () => {
+  it("round-trips panes (stripping label/unit), from, to, and asof", () => {
     const state: WorkbenchUrlState = {
       panes: [
         {
-          paneId: "p1",
+          paneId: "pane-1",
           stretch: 2,
           scale: "log",
-          series: [{ refId: "btc", kind: "ohlc", ohlcGroup: "ohlcv:hl:BTC:1d", label: "BTC 1d" }],
+          series: [{ refId: "s-1", kind: "ohlc", ohlcGroup: "ohlcv:hl:BTC:1d", label: "BTC 1d", unit: "USD" }],
         },
         {
-          paneId: "p2",
+          paneId: "pane-2",
           stretch: 1,
           scale: "linear",
-          series: [{ refId: "liq", kind: "line", seriesId: "macro:fred:WALCL:1w:value", label: "WALCL" }],
+          series: [{ refId: "s-2", kind: "line", seriesId: "macro:fred:WALCL:1w:value", label: "WALCL" }],
         },
       ],
       fromMs: 1735689600000,
@@ -35,20 +36,35 @@ describe("workbench-url codec", () => {
     expect(encoded.panesBytes).toBeLessThanOrEqual(MAX_PANES_URL_BYTES);
 
     const decoded = decodeWorkbenchUrl(encoded.queryString);
-    expect(decoded).toEqual(state);
+    expect(decoded).toEqual({
+      panes: [
+        {
+          paneId: "pane-1",
+          stretch: 2,
+          scale: "log",
+          series: [{ refId: "s-1", kind: "ohlc", ohlcGroup: "ohlcv:hl:BTC:1d" }],
+        },
+        {
+          paneId: "pane-2",
+          series: [{ refId: "s-2", kind: "line", seriesId: "macro:fred:WALCL:1w:value" }],
+        },
+      ],
+      fromMs: 1735689600000,
+      toMs: 1767225600000,
+      asOfMs: 1751328000000,
+    });
   });
 
   it("flags exceededLimit and omits panes when serialized panes exceed 2,048 bytes", () => {
-    const hugePanes = Array.from({ length: 24 }, (_, idx) => ({
+    const hugePanes = Array.from({ length: 30 }, (_, idx) => ({
       paneId: `pane-${idx}`,
-      stretch: 1,
-      scale: "linear" as const,
+      stretch: 2,
+      scale: "log" as const,
       series: [
         {
-          refId: `ref-${idx}`,
+          refId: `s-${idx}`,
           kind: "line" as const,
           seriesId: `domain:source:very-long-series-identifier-${idx}-with-padding-to-exceed-two-kilobytes`,
-          label: `Series ${idx} with long descriptive title`,
         },
       ],
     }));
@@ -65,12 +81,32 @@ describe("workbench-url codec", () => {
     expect(encoded.queryString).toContain("from=1735689600000");
   });
 
-  it("rejects malformed base64url, non-integer timestamps, and invalid scales cleanly", () => {
-    const decoded = decodeWorkbenchUrl("panes=!!!not-base64!!!&from=123.45&to=abc&asof=1751328000000");
-    expect(decoded.panes).toEqual([]);
+  it("rejects out-of-range timestamps (R1-7), deduplicates ids (R1-3), and strips mismatched ohlc/line ids (R1-1)", () => {
+    const dirty = [
+      {
+        paneId: "pane-3",
+        series: [
+          { refId: "s-5", kind: "ohlc", ohlcGroup: "ohlcv:hl:BTC:1d", seriesId: "should-be-stripped" },
+          { refId: "s-5", kind: "line", seriesId: "dup-ref-dropped" },
+        ],
+      },
+      {
+        paneId: "pane-3", // duplicate paneId dropped
+        series: [{ refId: "s-9", kind: "line", seriesId: "dropped-pane" }],
+      },
+    ];
+    const b64 = Buffer.from(JSON.stringify(dirty)).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const decoded = decodeWorkbenchUrl(`panes=${b64}&asof=9007199254740991&from=100&to=1767225600000`);
+    expect(decoded.asOfMs).toBeNull();
     expect(decoded.fromMs).toBeNull();
-    expect(decoded.toMs).toBeNull();
-    expect(decoded.asOfMs).toBe(1751328000000);
+    expect(decoded.toMs).toBe(1767225600000);
+    expect(decoded.panes).toEqual([
+      {
+        paneId: "pane-3",
+        series: [{ refId: "s-5", kind: "ohlc", ohlcGroup: "ohlcv:hl:BTC:1d" }],
+      },
+    ]);
+    expect(maxIdNumber(decoded.panes)).toBe(5);
   });
 
   it("collects unique seriesIds across panes", () => {

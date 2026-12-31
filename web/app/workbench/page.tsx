@@ -12,12 +12,18 @@ import {
   collectPaneSeriesIds,
   decodeWorkbenchUrl,
   encodeWorkbenchUrl,
+  maxIdNumber,
+  MIN_URL_EPOCH_MS,
+  MAX_URL_EPOCH_MS,
   type WorkbenchPaneSpec,
 } from "@/lib/quant/workbench-url";
 import "./workbench.css";
 
 const DAY_MS = 86_400_000;
 const DEFAULT_LOOKBACK_DAYS = 180;
+const MAX_PANES = 8;
+const MAX_SERIES_PER_PANE = 6;
+const MAX_TOTAL_SERIES = 24;
 
 function defaultRange(): { fromMs: number; toMs: number } {
   const nowDay = Math.floor(Date.now() / DAY_MS) * DAY_MS;
@@ -25,14 +31,19 @@ function defaultRange(): { fromMs: number; toMs: number } {
 }
 
 function toUtcInputValue(ms: number | null): string {
-  if (ms === null || !Number.isFinite(ms)) return "";
-  return new Date(ms).toISOString().slice(0, 16);
+  if (ms === null || !Number.isFinite(ms) || ms < MIN_URL_EPOCH_MS || ms > MAX_URL_EPOCH_MS) return "";
+  try {
+    return new Date(ms).toISOString().slice(0, 16);
+  } catch {
+    return "";
+  }
 }
 
 function fromUtcInputValue(raw: string): number | null {
   if (!raw.trim()) return null;
   const parsed = Date.parse(raw.endsWith("Z") ? raw : `${raw}:00Z`);
-  return Number.isFinite(parsed) ? Math.trunc(parsed) : null;
+  if (!Number.isFinite(parsed) || parsed < MIN_URL_EPOCH_MS || parsed > MAX_URL_EPOCH_MS) return null;
+  return Math.trunc(parsed);
 }
 
 function toPaneDefs(specs: readonly WorkbenchPaneSpec[], metaMap: ReadonlyMap<string, SeriesMeta>): PaneDef[] {
@@ -45,8 +56,8 @@ function toPaneDefs(specs: readonly WorkbenchPaneSpec[], metaMap: ReadonlyMap<st
       return {
         refId: s.refId,
         kind: s.kind,
-        seriesId: s.seriesId,
-        ohlcGroup: s.ohlcGroup,
+        seriesId: s.kind === "line" ? s.seriesId : undefined,
+        ohlcGroup: s.kind === "ohlc" ? s.ohlcGroup : undefined,
         label: s.label ?? meta?.display_name ?? s.seriesId ?? s.ohlcGroup ?? s.refId,
         unit: s.unit ?? meta?.unit ?? "",
       };
@@ -62,10 +73,15 @@ function WorkbenchInner() {
   const initial = useMemo(() => {
     const decoded = decodeWorkbenchUrl(searchParams.toString());
     const fallback = defaultRange();
+    // R1-7: use default window when from >= to or either is missing
+    const validRange =
+      decoded.fromMs !== null && decoded.toMs !== null && decoded.fromMs < decoded.toMs
+        ? { fromMs: decoded.fromMs, toMs: decoded.toMs }
+        : fallback;
     return {
       panes: decoded.panes,
-      fromMs: decoded.fromMs ?? fallback.fromMs,
-      toMs: decoded.toMs ?? fallback.toMs,
+      fromMs: validRange.fromMs,
+      toMs: validRange.toMs,
       asOfMs: decoded.asOfMs,
     };
     // Parse initial URL once on mount
@@ -75,21 +91,29 @@ function WorkbenchInner() {
   const [paneSpecs, setPaneSpecs] = useState<WorkbenchPaneSpec[]>(initial.panes);
   const [fromMs, setFromMs] = useState<number>(initial.fromMs);
   const [toMs, setToMs] = useState<number>(initial.toMs);
+  const [rangeResetSeq, setRangeResetSeq] = useState<number>(0);
   const [asOfMs, setAsOfMs] = useState<number | null>(initial.asOfMs);
   const [metaMap, setMetaMap] = useState<Map<string, SeriesMeta>>(() => new Map());
   const [missingIds, setMissingIds] = useState<string[]>([]);
+  const [catalogInitError, setCatalogInitError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [urlLimitExceeded, setUrlLimitExceeded] = useState(false);
   const [sharePath, setSharePath] = useState("");
+  const [origin, setOrigin] = useState("");
   const initializedDefaultRef = useRef(initial.panes.length > 0);
-  const seqRef = useRef(initial.panes.length + 1);
+  // R1-3: start sequence above any existing pane-N / s-N in the URL
+  const seqRef = useRef(maxIdNumber(initial.panes));
+
+  useEffect(() => {
+    if (typeof window !== "undefined") setOrigin(window.location.origin);
+  }, []);
 
   // Sync asOfMs onto the epoch bus
   useEffect(() => {
     bus?.set({ asofMs: asOfMs }, "url");
   }, [asOfMs, bus]);
 
-  // Batch-resolve URL series ids (R2) or load one default series if URL had none
+  // Batch-resolve URL series ids (R2) or load BTC candles (or first available series) if URL had none
   useEffect(() => {
     const controller = new AbortController();
     const ids = collectPaneSeriesIds(initial.panes);
@@ -97,6 +121,7 @@ function WorkbenchInner() {
       void fetchCatalogSeries({ ids }, { signal: controller.signal })
         .then((res) => {
           if (controller.signal.aborted) return;
+          setCatalogInitError(null);
           setMetaMap((prev) => {
             const next = new Map(prev);
             for (const s of res.series) next.set(s.series_id, s);
@@ -105,48 +130,58 @@ function WorkbenchInner() {
           setMissingIds(res.missing ?? []);
         })
         .catch(() => {
-          // Handled by chart empty/error state
+          if (!controller.signal.aborted) {
+            setCatalogInitError("The catalog did not answer while loading saved series.");
+          }
         });
     } else if (!initializedDefaultRef.current) {
       initializedDefaultRef.current = true;
-      void fetchCatalogSeries({ limit: 4 }, { signal: controller.signal })
-        .then((res) => {
-          if (controller.signal.aborted || res.series.length === 0) return;
-          const first = res.series[0];
-          setMetaMap((prev) => {
-            const next = new Map(prev);
-            for (const s of res.series) next.set(s.series_id, s);
-            return next;
-          });
-          setPaneSpecs([
-            {
-              paneId: "pane-1",
-              stretch: 1,
-              scale: first.default_scale === "log" ? "log" : "linear",
-              series: [
-                first.ohlc_group
-                  ? {
-                      refId: "s-1",
-                      kind: "ohlc",
-                      ohlcGroup: first.ohlc_group,
-                      seriesId: first.series_id,
-                      label: first.display_name,
-                      unit: first.unit,
-                    }
-                  : {
-                      refId: "s-1",
-                      kind: "line",
-                      seriesId: first.series_id,
-                      label: first.display_name,
-                      unit: first.unit,
-                    },
-              ],
-            },
-          ]);
-        })
-        .catch(() => {
-          // Leave empty stack prompt
+      void (async () => {
+        // Low: prefer BTC candles when the catalog has them, else fall back to first available series
+        let res = await fetchCatalogSeries({ q: "BTC", limit: 20 }, { signal: controller.signal });
+        let chosen = res.series.find((s) => Boolean(s.ohlc_group)) ?? res.series[0];
+        if (!chosen && !controller.signal.aborted) {
+          res = await fetchCatalogSeries({ limit: 4 }, { signal: controller.signal });
+          chosen = res.series[0];
+        }
+        if (controller.signal.aborted || !chosen) return;
+        setCatalogInitError(null);
+        setMetaMap((prev) => {
+          const next = new Map(prev);
+          for (const s of res.series) next.set(s.series_id, s);
+          return next;
         });
+        const idNum = ++seqRef.current;
+        setPaneSpecs([
+          {
+            paneId: `pane-${idNum}`,
+            stretch: 1,
+            scale: chosen.default_scale === "log" ? "log" : "linear",
+            series: [
+              // R1-1: OHLC sets only ohlcGroup, never seriesId
+              chosen.ohlc_group
+                ? {
+                    refId: `s-${idNum}`,
+                    kind: "ohlc",
+                    ohlcGroup: chosen.ohlc_group,
+                    label: chosen.display_name,
+                    unit: chosen.unit,
+                  }
+                : {
+                    refId: `s-${idNum}`,
+                    kind: "line",
+                    seriesId: chosen.series_id,
+                    label: chosen.display_name,
+                    unit: chosen.unit,
+                  },
+            ],
+          },
+        ]);
+      })().catch(() => {
+        if (!controller.signal.aborted) {
+          setCatalogInitError("The catalog did not answer.");
+        }
+      });
     }
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -165,46 +200,78 @@ function WorkbenchInner() {
 
   const paneDefs = useMemo(() => toPaneDefs(paneSpecs, metaMap), [paneSpecs, metaMap]);
 
-  const handleAddSeries = useCallback((meta: SeriesMeta, mode: "line" | "ohlc", targetPaneId: string | null) => {
-    const n = ++seqRef.current;
-    setMetaMap((prev) => {
-      const next = new Map(prev);
-      next.set(meta.series_id, meta);
-      return next;
-    });
-    const newSeries =
-      mode === "ohlc" && meta.ohlc_group
-        ? {
-            refId: `s-${n}`,
-            kind: "ohlc" as const,
-            ohlcGroup: meta.ohlc_group,
-            seriesId: meta.series_id,
-            label: meta.display_name,
-            unit: meta.unit,
-          }
-        : {
-            refId: `s-${n}`,
-            kind: "line" as const,
-            seriesId: meta.series_id,
-            label: meta.display_name,
-            unit: meta.unit,
-          };
+  const totalSeriesCount = useMemo(
+    () => paneSpecs.reduce((acc, p) => acc + p.series.length, 0),
+    [paneSpecs],
+  );
+  const canAddNewPane = paneSpecs.length < MAX_PANES && totalSeriesCount < MAX_TOTAL_SERIES;
+  const canAddToPane = useCallback(
+    (paneId: string) => {
+      if (totalSeriesCount >= MAX_TOTAL_SERIES) return false;
+      const pane = paneSpecs.find((p) => p.paneId === paneId);
+      return pane ? pane.series.length < MAX_SERIES_PER_PANE : false;
+    },
+    [paneSpecs, totalSeriesCount],
+  );
+  const limitNotice = useMemo(() => {
+    if (totalSeriesCount >= MAX_TOTAL_SERIES) {
+      return `Maximum of ${MAX_TOTAL_SERIES} series reached; remove a series or pane to add another.`;
+    }
+    if (paneSpecs.length >= MAX_PANES) {
+      return `Maximum of ${MAX_PANES} panes reached; add to an existing pane or remove one.`;
+    }
+    return null;
+  }, [paneSpecs.length, totalSeriesCount]);
 
-    setPaneSpecs((prev) => {
-      if (targetPaneId) {
-        return prev.map((p) => (p.paneId === targetPaneId ? { ...p, series: [...p.series, newSeries] } : p));
-      }
-      return [
-        ...prev,
-        {
-          paneId: `pane-${n}`,
-          stretch: 1,
-          scale: meta.default_scale === "log" ? "log" : "linear",
-          series: [newSeries],
-        },
-      ];
-    });
-  }, []);
+  const handleAddSeries = useCallback(
+    (meta: SeriesMeta, mode: "line" | "ohlc", targetPaneId: string | null) => {
+      setMetaMap((prev) => {
+        const next = new Map(prev);
+        next.set(meta.series_id, meta);
+        return next;
+      });
+      setPaneSpecs((prev) => {
+        const count = prev.reduce((acc, p) => acc + p.series.length, 0);
+        if (count >= MAX_TOTAL_SERIES) return prev;
+        if (!targetPaneId && prev.length >= MAX_PANES) return prev;
+        if (targetPaneId) {
+          const target = prev.find((p) => p.paneId === targetPaneId);
+          if (!target || target.series.length >= MAX_SERIES_PER_PANE) return prev;
+        }
+        const n = ++seqRef.current;
+        // R1-1: OHLC sets only ohlcGroup, never seriesId
+        const newSeries =
+          mode === "ohlc" && meta.ohlc_group
+            ? {
+                refId: `s-${n}`,
+                kind: "ohlc" as const,
+                ohlcGroup: meta.ohlc_group,
+                label: meta.display_name,
+                unit: meta.unit,
+              }
+            : {
+                refId: `s-${n}`,
+                kind: "line" as const,
+                seriesId: meta.series_id,
+                label: meta.display_name,
+                unit: meta.unit,
+              };
+        if (targetPaneId) {
+          return prev.map((p) => (p.paneId === targetPaneId ? { ...p, series: [...p.series, newSeries] } : p));
+        }
+        return [
+          ...prev,
+          {
+            paneId: `pane-${n}`,
+            stretch: 1,
+            scale: meta.default_scale === "log" ? "log" : "linear",
+            series: [newSeries],
+          },
+        ];
+      });
+    },
+    [],
+  );
 
   const handleRemovePane = useCallback((paneId: string) => {
     setPaneSpecs((prev) => prev.filter((p) => p.paneId !== paneId));
@@ -234,18 +301,28 @@ function WorkbenchInner() {
     const end = Math.floor(Date.now() / DAY_MS) * DAY_MS + DAY_MS;
     setFromMs(end - days * DAY_MS);
     setToMs(end);
+    setRangeResetSeq((n) => n + 1);
   }, []);
+
+  const handleVisibleRangeChange = useCallback((nextFrom: number, nextTo: number) => {
+    if (nextFrom < nextTo) {
+      setFromMs(nextFrom);
+      setToMs(nextTo);
+    }
+  }, []);
+
+  const fullShareUrl = origin ? `${origin}${sharePath}` : sharePath;
 
   return (
     <div className="wb-page" data-testid="workbench-page">
       <FreshnessStrip />
 
       <header className="wb-header">
-        <div>
+        <div className="wb-header__left">
           <h1 className="wb-header__title">Workbench</h1>
-          <p className="wb-header__subtitle" data-testid="workbench-subtitle">
+          <span className="wb-header__subtitle" data-testid="workbench-subtitle">
             Research workspace: data and transforms, no signals.
-          </p>
+          </span>
         </div>
         <button
           type="button"
@@ -259,51 +336,47 @@ function WorkbenchInner() {
       </header>
 
       <div className="wb-controls" data-testid="workbench-controls">
-        <div className="wb-field">
-          <span>Window</span>
-          <div style={{ display: "flex", gap: 4 }}>
-            {[30, 90, 180, 365].map((d) => (
-              <button
-                key={d}
-                type="button"
-                className="wb-btn"
-                onClick={() => handlePresetDays(d)}
-                data-testid={`wb-range-${d}d`}
-              >
-                {d}d
-              </button>
-            ))}
-          </div>
+        <div className="wb-ctrl-inline">
+          <span className="wb-ctrl-label">Window</span>
+          {[30, 90, 180, 365].map((d) => (
+            <button
+              key={d}
+              type="button"
+              className="wb-btn"
+              onClick={() => handlePresetDays(d)}
+              data-testid={`wb-range-${d}d`}
+            >
+              {d}d
+            </button>
+          ))}
         </div>
 
-        <label className="wb-field">
-          <span>As known on (UTC)</span>
-          <div style={{ display: "flex", gap: 4 }}>
-            <input
-              type="datetime-local"
-              value={toUtcInputValue(asOfMs)}
-              onChange={(e) => setAsOfMs(fromUtcInputValue(e.target.value))}
-              data-testid="workbench-asof-input"
-            />
-            {asOfMs !== null && (
-              <button
-                type="button"
-                className="wb-btn wb-btn--secondary"
-                onClick={() => setAsOfMs(null)}
-                data-testid="workbench-asof-clear"
-              >
-                Latest
-              </button>
-            )}
-          </div>
+        <label className="wb-ctrl-inline">
+          <span className="wb-ctrl-label">As known on (UTC)</span>
+          <input
+            type="datetime-local"
+            value={toUtcInputValue(asOfMs)}
+            onChange={(e) => setAsOfMs(fromUtcInputValue(e.target.value))}
+            data-testid="workbench-asof-input"
+          />
+          {asOfMs !== null && (
+            <button
+              type="button"
+              className="wb-btn wb-btn--secondary"
+              onClick={() => setAsOfMs(null)}
+              data-testid="workbench-asof-clear"
+            >
+              Latest
+            </button>
+          )}
         </label>
 
-        <label className="wb-field">
-          <span>Workspace URL</span>
+        <label className="wb-ctrl-inline">
+          <span className="wb-ctrl-label">URL</span>
           <input
             type="text"
             readOnly
-            value={sharePath}
+            value={fullShareUrl}
             onFocus={(e) => e.currentTarget.select()}
             className="wb-share-input"
             data-testid="workbench-share-url"
@@ -311,6 +384,12 @@ function WorkbenchInner() {
           />
         </label>
       </div>
+
+      {catalogInitError && (
+        <div className="wb-notice wb-notice--error" role="alert" data-testid="workbench-init-error">
+          {catalogInitError}
+        </div>
+      )}
 
       {missingIds.length > 0 && (
         <div className="wb-notice" role="status" data-testid="workbench-missing-notice">
@@ -328,15 +407,26 @@ function WorkbenchInner() {
         <SeriesPicker
           onAddSeries={handleAddSeries}
           paneIds={paneSpecs.map((p) => p.paneId)}
+          canAddNewPane={canAddNewPane}
+          canAddToPane={canAddToPane}
+          limitNotice={limitNotice}
         />
       )}
 
       <div className="wb-stack-wrap" data-testid="workbench-stack-container">
         {paneDefs.length > 0 ? (
-          <SyncedStack panes={paneDefs} fromMs={fromMs} toMs={toMs} scope="research" asOfMs={asOfMs} />
+          <SyncedStack
+            panes={paneDefs}
+            fromMs={fromMs}
+            toMs={toMs}
+            scope="research"
+            asOfMs={asOfMs}
+            rangeResetSeq={rangeResetSeq}
+            onVisibleRangeChange={handleVisibleRangeChange}
+          />
         ) : (
           <div className="wb-empty" data-testid="workbench-empty">
-            No panes yet. Click “Add series” to build a synced chart stack.
+            {catalogInitError ?? "No panes yet. Click “Add series” to build a synced chart stack."}
           </div>
         )}
       </div>

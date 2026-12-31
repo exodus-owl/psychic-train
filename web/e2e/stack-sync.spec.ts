@@ -3,17 +3,16 @@ import { expect, test } from "./test-base";
 const DAY_MS = 86_400_000;
 const BASE_MS = Date.UTC(2026, 0, 5, 0, 0, 0);
 
-function makeSixPaneFixture(fromMs: number, toMs: number) {
-  const n = 120;
-  const step = Math.max(3_600_000, Math.floor((toMs - fromMs) / n));
+function makeSixPaneFixture(fromMs: number, toMs: number, n = 120) {
+  const step = Math.max(900_000, Math.floor((toMs - fromMs) / n));
   const ts = Array.from({ length: n }, (_, i) => fromMs + i * step);
-  const gapFlags = ts.map((_, i) => i === 60);
+  const gapFlags = ts.map((_, i) => i === Math.floor(n / 2));
   const asOfDates = ts.map((t) => new Date(t).toISOString().slice(0, 10));
   const health = { state: "current", reasons: [], as_of: "2026-12-30T00:00:00Z", reason: "ok", source: "lake" };
 
   return {
     generated_at: "2026-12-31T00:00:00Z",
-    request_sha256: "fixture-6pane",
+    request_sha256: `fixture-6pane-${fromMs}-${toMs}-${n}`,
     as_of_mode: "latest",
     as_of_ms: null,
     ingest_cutoff: null,
@@ -35,10 +34,10 @@ function makeSixPaneFixture(fromMs: number, toMs: number) {
             timestamps_ms: ts,
             values: null,
             ohlc: {
-              open: ts.map((_, i) => 90_000 + i * 50),
-              high: ts.map((_, i) => 90_300 + i * 50),
-              low: ts.map((_, i) => 89_800 + i * 50),
-              close: ts.map((_, i) => 90_100 + i * 50),
+              open: ts.map((_, i) => 90_000 + i * 10),
+              high: ts.map((_, i) => 90_300 + i * 10),
+              low: ts.map((_, i) => 89_800 + i * 10),
+              close: ts.map((_, i) => 90_100 + i * 10),
               volume: ts.map(() => 1000),
             },
             gap_flags: gapFlags,
@@ -73,7 +72,7 @@ function makeSixPaneFixture(fromMs: number, toMs: number) {
             state: "ok",
             job_id: null,
             timestamps_ms: ts,
-            values: ts.map((_, i) => (i === 60 ? null : 100 + idx * 10 + Math.sin(i / 6) * 5)),
+            values: ts.map((_, i) => (i === Math.floor(n / 2) ? null : 100 + idx * 10 + (i % 7))),
             ohlc: null,
             gap_flags: gapFlags,
             as_of_dates: asOfDates,
@@ -98,78 +97,127 @@ function makeSixPaneFixture(fromMs: number, toMs: number) {
   };
 }
 
+function encodeSixPanes(): string {
+  const panes = [
+    { paneId: "p1", stretch: 2, series: [{ refId: "btc_ohlc", kind: "ohlc", ohlcGroup: "ohlcv:hl:BTC:15m" }] },
+    ...["p2", "p3", "p4", "p5", "p6"].map((paneId) => ({
+      paneId,
+      stretch: 1,
+      series: [{ refId: `s_${paneId}`, kind: "line", seriesId: `fixture:domain:${paneId}:1d:value` }],
+    })),
+  ];
+  return Buffer.from(JSON.stringify(panes))
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
 test.describe("SyncedStack E2E (S3-G4, S3-G8, S3-G9)", () => {
-  test("6-pane stack syncs pointer readout, clears cursor on leave, and debounces rapid wheel", async ({ page }) => {
+  test("6-pane stack syncs readout, 1-bucket pan sends 0 requests, zoom refetches once, and rapid wheel debounces", async ({
+    page,
+  }) => {
     const pageErrors: string[] = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));
 
-    let queryCount = 0;
+    const queries: Array<{ from_ms: number; to_ms: number }> = [];
     await page.route("**/api/catalog/series*", async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({
-          generated_at: "2026-12-31T00:00:00Z",
-          series: [],
-          next_cursor: null,
-          missing: [],
-          problems: {},
-        }),
+        body: JSON.stringify({ generated_at: "2026-12-31T00:00:00Z", series: [], next_cursor: null, missing: [], problems: {} }),
       });
     });
     await page.route("**/api/catalog/query", async (route) => {
-      queryCount += 1;
       const body = route.request().postDataJSON() as { from_ms: number; to_ms: number };
+      queries.push({ from_ms: body.from_ms, to_ms: body.to_ms });
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(makeSixPaneFixture(body.from_ms, body.to_ms)),
+        body: JSON.stringify(makeSixPaneFixture(body.from_ms, body.to_ms, 120)),
       });
     });
-
-    const panes = [
-      { paneId: "p1", stretch: 2, series: [{ refId: "btc_ohlc", kind: "ohlc", ohlcGroup: "ohlcv:hl:BTC:15m", label: "BTC 15m" }] },
-      ...["p2", "p3", "p4", "p5", "p6"].map((paneId) => ({
-        paneId,
-        stretch: 1,
-        series: [{ refId: `s_${paneId}`, kind: "line", seriesId: `fixture:domain:${paneId}:1d:value`, label: paneId.toUpperCase() }],
-      })),
-    ];
-    const encoded = Buffer.from(JSON.stringify(panes))
-      .toString("base64")
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
-      .replace(/=+$/, "");
 
     const fromMs = BASE_MS;
     const toMs = BASE_MS + 120 * DAY_MS;
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/workbench?panes=${encoded}&from=${fromMs}&to=${toMs}`);
+    await page.goto(`/workbench?panes=${encodeSixPanes()}&from=${fromMs}&to=${toMs}`);
     await expect(page.getByTestId("quant-synced-stack")).toBeVisible();
     await expect(page.locator('[data-testid="quant-stack-canvas"] canvas').first()).toBeVisible();
+    expect(queries.length).toBeGreaterThanOrEqual(1);
 
-    const canvasBox = await page.getByTestId("quant-stack-canvas").boundingBox();
-    expect(canvasBox).not.toBeNull();
+    const canvasBox = (await page.getByTestId("quant-stack-canvas").boundingBox())!;
 
-    // Pointer move updates readout; pointer leave clears cursor
-    await page.mouse.move(canvasBox!.x + canvasBox!.width * 0.5, canvasBox!.y + 60);
+    // Hover over chart -> readout shows formatted BTC price (90,xxx) from fixture; pointerleave clears it
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.3, canvasBox.y + 60);
     await page.waitForTimeout(80);
-    await expect(page.getByTestId("quant-readout-strip")).not.toContainText("Move pointer");
+    const readoutText = (await page.getByTestId("quant-readout-strip").textContent()) ?? "";
+    expect(readoutText).toMatch(/90,\d{3}/);
 
     await page.mouse.move(2, 2);
     await page.waitForTimeout(80);
     await expect(page.getByTestId("quant-readout-strip")).toContainText("Move pointer");
 
-    // 20 rapid wheel steps yield <= 2 answered requests due to 250ms debounce + abort
-    const beforeWheel = queryCount;
-    await page.mouse.move(canvasBox!.x + canvasBox!.width * 0.5, canvasBox!.y + 80);
+    // 1-bucket pan inside loaded range -> 0 new requests (S3-G4)
+    const beforeTinyPan = queries.length;
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + 80);
+    await page.mouse.down();
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.5 + 8, canvasBox.y + 80, { steps: 3 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    expect(queries.length - beforeTinyPan).toBe(0);
+
+    // 20 rapid wheel zoom-in steps with pointer resting on candle -> <= 2 answered requests and 0 errors (S3-G4)
+    const beforeWheel = queries.length;
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + 60);
     for (let i = 0; i < 20; i += 1) {
-      await page.mouse.wheel(0, -40);
+      await page.mouse.wheel(0, -120);
     }
     await page.waitForTimeout(500);
-    expect(queryCount - beforeWheel).toBeLessThanOrEqual(2);
+    const wheelQueries = queries.length - beforeWheel;
+    expect(wheelQueries).toBeGreaterThanOrEqual(1);
+    expect(wheelQueries).toBeLessThanOrEqual(2);
+    await expect(page.locator('[data-testid="quant-stack-canvas"] canvas').first()).toBeVisible();
 
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("S3-G9 perf probe: 6 panes x 3,200 points has 0 React re-renders during pointer sweep", async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (e) => pageErrors.push(e.message));
+
+    await page.route("**/api/catalog/series*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ generated_at: "2026-12-31T00:00:00Z", series: [], next_cursor: null, missing: [], problems: {} }),
+      });
+    });
+    await page.route("**/api/catalog/query", async (route) => {
+      const body = route.request().postDataJSON() as { from_ms: number; to_ms: number };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(makeSixPaneFixture(body.from_ms, body.to_ms, 3200)),
+      });
+    });
+
+    await page.setViewportSize({ width: 1600, height: 960 });
+    await page.goto(`/workbench?panes=${encodeSixPanes()}&from=${BASE_MS}&to=${BASE_MS + 120 * DAY_MS}`);
+    await expect(page.locator('[data-testid="quant-stack-canvas"] canvas').first()).toBeVisible();
+    await page.waitForTimeout(200);
+
+    const stack = page.getByTestId("quant-synced-stack");
+    const rendersBefore = Number(await stack.getAttribute("data-render-count"));
+    const canvasBox = (await page.getByTestId("quant-stack-canvas").boundingBox())!;
+
+    for (let i = 0; i < 20; i += 1) {
+      await page.mouse.move(canvasBox.x + canvasBox.width * (0.2 + i * 0.03), canvasBox.y + 60);
+    }
+    await page.waitForTimeout(100);
+    const rendersAfter = Number(await stack.getAttribute("data-render-count"));
+    expect(rendersAfter).toBe(rendersBefore);
     expect(pageErrors).toEqual([]);
   });
 

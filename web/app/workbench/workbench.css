@@ -35,13 +35,42 @@
 .wb-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   gap: 6px 12px;
-  padding: 6px 10px;
+  padding: 5px 10px;
   border: 1px solid var(--rule);
   border-radius: 6px;
   background: var(--paper-2);
-  min-height: 44px;
+  min-height: 40px;
+}
+
+.wb-ctrl-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.75rem;
+  color: var(--ink-2);
+}
+
+.wb-ctrl-label {
+  white-space: nowrap;
+}
+
+.wb-ctrl-inline input,
+.wb-ctrl-inline select {
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.8rem;
+}
+
+.wb-picker__more {
+  font-size: 0.78rem;
+  color: var(--ink-2);
+  padding-top: 4px;
 }
 
 .wb-field {

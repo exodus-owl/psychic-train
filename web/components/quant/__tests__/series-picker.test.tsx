@@ -62,13 +62,58 @@ describe("SeriesPicker", () => {
     });
     expect(screen.getByTestId("series-mutable-badge").textContent).toBe("may be revised");
 
-    // Client-side cadence filter
+    // Client-side cadence filter (debounced + cursor-paginated, R1-5)
     fireEvent.change(screen.getByTestId("picker-cadence"), { target: { value: "1w" } });
-    expect(screen.getAllByTestId("picker-row")).toHaveLength(1);
+    await waitFor(() => {
+      expect(screen.getAllByTestId("picker-row")).toHaveLength(1);
+    });
     expect(screen.getByText("Stablecoin Supply")).toBeTruthy();
 
     fireEvent.change(screen.getByTestId("picker-cadence"), { target: { value: "" } });
+    await waitFor(() => {
+      expect(screen.getAllByTestId("picker-row")).toHaveLength(2);
+    });
     fireEvent.click(screen.getByTestId("picker-add-ohlc-ohlcv:hl:BTC:1d:close"));
     expect(onAdd).toHaveBeenCalledWith(SAMPLE_SERIES[0], "ohlc", null);
+  });
+
+  it("pages through next_cursor to find matching cadence series and displays hasMore notice (R1-5)", async () => {
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => {
+      const s = String(url);
+      if (!s.includes("cursor=page2")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            generated_at: "2026-12-31T00:00:00Z",
+            series: [SAMPLE_SERIES[0]],
+            next_cursor: "page2",
+            missing: [],
+            problems: {},
+          }),
+        } as unknown as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          generated_at: "2026-12-31T00:00:00Z",
+          series: [SAMPLE_SERIES[1]],
+          next_cursor: null,
+          missing: [],
+          problems: {},
+        }),
+      } as unknown as Response;
+    });
+
+    render(<SeriesPicker onAddSeries={vi.fn()} paneIds={[]} fetchImpl={fetchImpl} />);
+    await waitFor(() => expect(screen.getAllByTestId("picker-row")).toHaveLength(1));
+    expect(screen.getByTestId("picker-has-more")).toBeTruthy();
+
+    fireEvent.change(screen.getByTestId("picker-cadence"), { target: { value: "1w" } });
+    await waitFor(() => {
+      expect(screen.getByText("Stablecoin Supply")).toBeTruthy();
+    });
+    expect(fetchImpl.mock.calls.some((c) => String(c[0]).includes("cursor=page2"))).toBe(true);
   });
 });
