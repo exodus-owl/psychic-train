@@ -2,7 +2,7 @@
 name: plan:step-3-synced-chart-stack
 description: "Step 3 PLAN: site-wide UTC epoch bus, Lightweight Charts v5 synchronized N-pane stack (with F-3 drawing-layer slot and spike S5), /workbench research route, and LayerChart island per-layer imports, live props, cursor bridge and route-scoped bundles."
 date: 30-12-26
-status: DRAFT — awaiting independent plan check (Claude) and owner ENTER EXECUTE MODE
+status: Gate: PASS (Claude, r4, 82f1fcbc)
 metadata:
   node_type: memory
   type: plan
@@ -254,5 +254,5 @@ Every requirement and exit gate (`S3-G1`–`S3-G11` plus 30-12-26 Step F hooks) 
 
 ## 9. Validate Contract
 
-- **Status:** `Gate: PENDING` (r1 findings F1–F6 repaired; awaiting Claude's r2 check).
+- **Status:** `Gate: PASS (Claude, r4, 82f1fcbc)` (owner go given for PR 1 and PR 2).
 - **Owner approval required before execution:** Gemini Deep Research reports for Prompts 1 & 2 checked → Claude `Gate: PASS` → owner `ENTER EXECUTE MODE`.
