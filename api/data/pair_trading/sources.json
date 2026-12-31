@@ -1367,7 +1367,8 @@
           "display": true,
           "retain_raw": false
         },
-        "record_ref": "process/features/pair-trading/active/pair-trading_16-11-26/phase-02-collection_REPORT_16-11-26.md"
+        "record_ref": "process/features/pair-trading/active/pair-trading_16-11-26/phase-02-collection_REPORT_16-11-26.md",
+        "note": "Also approved for daily research history (BTC/USD, ETH/BTC, SOL/USD) alongside conversion under Kraken EEA Terms s.11 (16-12-2026) and help page 360047124832 (02-11-2026); Step F slice F-1."
       },
       "stale_after_seconds": 7200
     },

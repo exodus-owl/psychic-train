@@ -96,6 +96,7 @@ def test_freshness_payload_adds_rows_only():
         "lake_xv_binance_usdm",  # Step 1 PR 6
         "lake_xv_binance_hourly",  # Step V, V-0
         "lake_treasury_bills",  # Step F, F-1 PR 3
+        "lake_kraken_history",  # Step F, F-1 PR 4
         "direction_state",  # Step V, V-1 PR 2
         "direction_sources",  # Step V, V-1 PR 4
     }

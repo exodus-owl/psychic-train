@@ -1804,12 +1804,13 @@ def _lake_job(name: str) -> Callable[[JobContext], DatasetRunResult]:
     """A research-store job by name, imported on its first run: with the store off nothing of it is loaded."""
 
     def run(ctx: JobContext) -> DatasetRunResult:
-        from api.data import fred_alfred_adapter, hl_universe_adapter, lake_ingest, treasury_bills_adapter
+        from api.data import fred_alfred_adapter, hl_universe_adapter, kraken_history_adapter, lake_ingest, treasury_bills_adapter
 
         own = {
             "lake_hl_universe": hl_universe_adapter.run,
             "lake_fred_alfred": fred_alfred_adapter.run,
             "lake_treasury_bills": treasury_bills_adapter.run,
+            "lake_kraken_history": kraken_history_adapter.run,
         }
         work = own.get(name) or getattr(lake_ingest, name)
         return lake_ingest.guarded(ctx, work)
@@ -1872,6 +1873,7 @@ def build_default_handlers() -> dict[str, Callable[[JobContext], DatasetRunResul
         "lake_hl_universe": _lake_job("lake_hl_universe"),
         "lake_fred_alfred": _lake_job("lake_fred_alfred"),
         "lake_treasury_bills": _lake_job("lake_treasury_bills"),
+        "lake_kraken_history": _lake_job("lake_kraken_history"),
         "lake_perp_mirror": _lake_job("mirror_perp"),
         "lake_maintenance": _lake_job("maintenance"),
         "lake_archive_ingest": run_lake_archive_ingest,
