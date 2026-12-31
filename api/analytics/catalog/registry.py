@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from api.analytics.catalog import sources
 from api.analytics.catalog.sources import Found
 from api.analytics.chart_health import chart_health_for_status
+from api.analytics.trading_policy import trading_allowed
 from api.data import catalog_store, freshness_supervisor
 from api.data.dataset_registry import REGISTRY, resolve_system_states
 from api.data.supervisor_store import SupervisorStore, default_store_path, iso_z
@@ -71,7 +72,7 @@ def _entry(found: Found, domain: str, vintage: str, rule: str) -> Entry | None:
         "cadence": interval if step else "event", "native_step_ms": step * 1000 if step else None, "default_scale": scale,
         "vintage_class": vintage, "causal_availability_rule": rule, "first_event_ms": found.first_ms,
         "last_event_ms": found.last_ms, "dataset_id": found.dataset_id, "source_kind": found.source_kind,
-        "ohlc_group": None}, f"{found.series_id}\n{name}".casefold())
+        "ohlc_group": None, "trading_allowed": trading_allowed(found.series_id)}, f"{found.series_id}\n{name}".casefold())
 
 
 def _from_lake() -> dict[str, tuple[Entry, bool]]:

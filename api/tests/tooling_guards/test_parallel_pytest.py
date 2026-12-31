@@ -84,15 +84,15 @@ def _ci_api_job() -> dict:
     return yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]["api"]
 
 
-def test_ci_splits_the_api_suite_into_two_shards_that_all_report():
+def test_ci_splits_the_api_suite_over_six_machines_that_all_report():
     job = _ci_api_job()
     shards = job["strategy"]["matrix"]["shard"]
-    assert shards == [1, 2]
+    assert shards == [1, 2, 3, 4, 5, 6] and job["name"].endswith("(${{ matrix.shard }}/6)")
     assert job["strategy"]["fail-fast"] is False
     assert job["env"]["API_TEST_SHARD"] == "${{ matrix.shard }}/" + str(len(shards))
 
 
-@pytest.mark.parametrize("count", [1, 2, 3])
+@pytest.mark.parametrize("count", [1, 2, 6])
 def test_shards_cover_every_test_exactly_once(count):
     ids = [f"tests/m{i % 37}.py::test_{i}[{i * 7}]" for i in range(2000)]
     buckets = {k: [n for n in ids if root_conftest.shard_of(n, count) == k] for k in range(1, count + 1)}

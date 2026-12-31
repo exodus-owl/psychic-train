@@ -71,7 +71,7 @@ def test_a_hole_stays_a_hole(world):
 
 
 def test_a_coin_that_is_not_there_is_refused(world):
-    with pytest.raises(SpecError, match="series-not-in-lake"):
+    with pytest.raises(SpecError, match="no-hl-perp"):
         market.load(["DOGE"], "hyperliquid", ms("2026-06-12"), ms("2026-06-13"), ingest_cutoff=10**6)
 
 

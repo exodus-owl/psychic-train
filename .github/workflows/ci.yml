@@ -1,7 +1,7 @@
 name: CI
 
 # Runs the checks a contributor runs locally, on every pull request and on pushes to main:
-#   * api          — pytest (2 shards, parallel via pytest-xdist addopts)
+#   * api          — pytest (6 shards, parallel via pytest-xdist addopts)
 #   * web          — vitest, tsc, Svelte island build
 #   * e2e-build    — builds the production Next.js + Svelte islands bundle once and seeds the
 #                    COMPARISON_E2E fixture once into a deterministic POSIX cache root
@@ -39,17 +39,17 @@ concurrency:
 
 jobs:
   api:
-    # ~9,100 tests: two machines, each running its half in parallel on every core (pytest-xdist `-n auto` from
-    # api/pyproject.toml addopts). API_TEST_SHARD picks the half in api/tests/conftest.py by a stable hash of the
-    # test id. fail-fast off so one red half never hides the other half's result.
-    name: api — pytest (${{ matrix.shard }}/2)
+    # ~12,600 tests: six machines, each running its part in parallel on every core (pytest-xdist `-n auto` from
+    # api/pyproject.toml addopts). API_TEST_SHARD picks the part in api/tests/conftest.py by a stable hash of the
+    # test id. fail-fast off so one red part never hides the results of the others.
+    name: api — pytest (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
-      API_TEST_SHARD: ${{ matrix.shard }}/2
+      API_TEST_SHARD: ${{ matrix.shard }}/6
     steps:
       - uses: actions/checkout@v4
 
@@ -67,8 +67,8 @@ jobs:
       - name: pytest
         run: uv run --project api pytest api/ -q
 
-      # Tests that measure time or build many lakes run alone, on one worker. On both machines: API_TEST_SHARD splits
-      # these too, so with `if: matrix.shard == 1` half of the causal canary would never run.
+      # Tests that measure time or build many lakes run alone, on one worker. On every machine: API_TEST_SHARD splits
+      # these too, so with `if: matrix.shard == 1` most of the causal canary would never run.
       - name: pytest (timing)
         run: uv run --project api pytest api/ -q -m timing -n 0
 

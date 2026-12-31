@@ -30,6 +30,7 @@ class SeriesMeta(BaseModel):
     freshness: ChartHealth
     source_kind: Literal["lake", "cache", "page_analytics"]
     ohlc_group: str | None
+    trading_allowed: bool = False
 
 
 class CatalogSeriesList(BaseModel):

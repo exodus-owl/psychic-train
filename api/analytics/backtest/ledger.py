@@ -58,7 +58,7 @@ class Account:
             closed = self.fill(t_ms, leg, -held.size, price, leverage=leverage, fee=fee, slip=slip)
             return closed + self.fill(t_ms, leg, change - closed, price, leverage=leverage, fee=fee, slip=slip)
         opening = not held.size or (held.size > 0) == (change > 0)
-        if opening and abs(change) * price / leverage > self.cash:
+        if opening and abs(change) * price / leverage > self.cash * (1 + 1e-9):      # several legs may use all of it, but for a rounding
             change = (1 if change > 0 else -1) * max(self.cash, 0.0) * leverage / price
             self.counts["margin-capped"] += 1
         if not change:

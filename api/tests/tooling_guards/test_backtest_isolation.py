@@ -32,7 +32,7 @@ def test_the_part_that_calculates_reads_nothing():
     for name in PURE:
         assert not [m for m in imports(folder / name) if m.startswith(READS)], name
     assert not [m for m in imports(folder / "spec.py") if m.startswith("api.") and not m.startswith("api.models.direction")]
-    for name in ("compass.py", "direction_single.py", "clock.py", "spec.py"):                # what decides never sees what happened
+    for name in ("compass.py", "direction_single.py", "basket.py", "clock.py", "spec.py"):                # what decides never sees what happened
         assert not [m for m in imports(folder / name) if m.endswith(("outcome_frame", "OutcomeFrame", ".market"))], name
 
 

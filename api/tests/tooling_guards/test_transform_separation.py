@@ -30,6 +30,8 @@ OPERATIONS = {
     # Step 2 PR 2 (MF-3): price returns and comparisons between instruments; none of them holds a position
     "simple_return", "log_return", "px_to_high", "rolling_std_logret", "rolling_sum", "rolling_mean", "rolling_max",
     "daily_notional", "xs_rank_within", "xs_floor_pct", "xs_zscore_winsor", "xs_pct_rank", "xs_quantile_bin",
+    # Step 5 PR 4: the parts of a basket's signal. `threshold_band` gives a side (-1, 0, +1) from a level, never what it earned
+    "rolling_zscore", "rolling_beta", "spread", "threshold_band",
     # Step 2 PR 4: how a series moved around given moments; it holds no position either
     "event_composite",
     # Step 2 PR 5: how series hang together, seen afterwards; `regime_heatmap` gives price moves, no strategy
