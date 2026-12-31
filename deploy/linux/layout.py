@@ -44,8 +44,8 @@ FOLDERS: dict[str, tuple[str, str, int]] = {
     f"{BACKUP}/sets": ("mysite-backup", "mysite-backup", 0o2750),
     f"{BACKUP}/ack": ("mysite-fetch", "mysite-backup", 0o2750),          # "fetched, checked", said by the PC
     **{f"{DATA}/{name}": _PROD for name in (
-        "attention", "backups", "cache", "direction", "htf", "htf-budget", "lists", "llm_onboarding", "logs", "perp",
-        "portfolio", "quarantine", "workspaces")},
+        "attention", "backups", "cache", "direction", "htf", "htf-budget", "lists", "llm_onboarding", "logs",
+        "observations", "perp", "portfolio", "quarantine", "workspaces")},
     f"{DATA}/archive": ("mysite", "mysite-research", 0o2750),            # the research worker reads it
     # Written by programs that may write nowhere else: they cannot make these themselves
     f"{DATA}/cache/_state": _PROD,
