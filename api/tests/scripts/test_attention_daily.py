@@ -21,7 +21,7 @@ def steps_of(text: str) -> list[ad.Step]:
         gate = found.get("System", found.get("Gate", "''")).strip("'")
         name = found["Name"].strip("'")
         sources = re.search(r"'--sources', '([^']+)'", block)
-        key = STREAM[found.get("KeySource", "''").strip("'")] or (ad.COINGECKO if name == "enrichment" else "")
+        key = STREAM[found.get("KeySource", "''").strip("'")] or (ad.COINGECKO if name in ("enrichment", "perp_oi") else "")
         out.append(ad.Step(name, sources[1] if sources else "", found["Fatal"] == "$true", f"attention_{gate}" if gate in ("perp_oi", "dex_activity") else gate, key))
     return out
 

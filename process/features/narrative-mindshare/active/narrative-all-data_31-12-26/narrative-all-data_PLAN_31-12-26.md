@@ -112,3 +112,9 @@ Gate: PASS
 - A cell that is filling says "can count from", not "counts from": with too few voices it will be `measured` on that day.
 
 **Compared on the real data of 31-12-26:** all 76 coins have exactly the same score, covered weight and trigger. 83 cells go from `filling` to `waiting` until the first day with zeros (YouTube 50, Farcaster 33): ten or eleven stored days are given up.
+## Changed while building PR D
+
+- The four markets stand by name in `perp_oi_small.py`; the list of builder markets is not asked, because a ticker proves nothing and only `io` has one of our coins. Finding new markets belongs to C4 (asked again every 90 days).
+- Oracle price instead of mark price for PEARL, as for every other coin of Hyperliquid.
+- The new histories are stored but do not enter `source_impl` yet: they have no 30 days before February. That change comes with PR A and B, so that the configuration of the score changes once.
+- No switch of its own: it runs in the step `perp_oi`. **So this PR is merged after the move**, because the PC would lock the files with a key that the server cannot open.

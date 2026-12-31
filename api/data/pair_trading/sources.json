@@ -729,6 +729,30 @@
       "stale_after_seconds": 172800
     },
     {
+      "id": "coingecko-derivatives-exchanges",
+      "label": "CoinGecko derivatives per exchange",
+      "family": "activity",
+      "hosts": [
+        "api.coingecko.com"
+      ],
+      "docs_url": "https://docs.coingecko.com/demo/reference/derivatives-exchanges-id",
+      "key_required": true,
+      "phase": "04",
+      "approval": {
+        "status": "approved",
+        "date": "2026-12-31",
+        "scope": {
+          "collect": true,
+          "retain": true,
+          "display": true,
+          "retain_raw": false
+        },
+        "record_ref": "narrative-all-data_PLAN_31-12-26.md PR D (owner decision 2026-12-31: one value a day, private, encrypted)",
+        "note": "Open interest of BGB, GT and WBT, and /simple/price to check the coin. CoinGecko API terms 5 Sept 2025, 6.1 and 6.2: a history is not clearly allowed; the owner knows and decided. api/scripts/remove_coingecko_data.py removes it."
+      },
+      "stale_after_seconds": 172800
+    },
+    {
       "id": "coingecko-market-chart",
       "label": "CoinGecko aggregate",
       "family": "aggregate-price",
