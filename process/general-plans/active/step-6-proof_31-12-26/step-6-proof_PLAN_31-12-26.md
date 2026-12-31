@@ -1,0 +1,166 @@
+---
+name: plan:step-6-proof
+description: "Step 6 of the big upgrade: a ledger in which every try is written before its result can be read, one honest test against luck and against the market, the two grades of the trading strategies, and the page /backtest. Six PRs. No real result before the first campaign is locked."
+date: 31-12-26
+status: draft; waits for the answers to the outside questions, then for the check by agy
+metadata:
+  node_type: memory
+  type: plan
+---
+
+# Step 6: proof - PLAN
+
+**Date**: 31-12-26
+**Complexity**: COMPLEX (statistics that decide about money, a new part of a database that may never be rewritten, six PRs)
+
+Read with it, in this order; what stands higher wins: `trading-system-amendments_28-12-26.md` 3.1 and 4 "Step 6" (**TS**), `step-F-finder-btc-war-room-spec.md` 1.3, 1.7, 3.2, 3.3, 4.6 (**SF**), `step-V-direction-model-spec.md` (g) (**SV**), `momentum-factor_SPEC_14-12-26.md` section 9 (**MF**), `step-06-validation-cpcv-dsr-spec.md` (**S6**). All on the branch of the specs. The judgement of 28-12-26 on the ten changes of the test: `strategy-checks-judgement_28-12-26.md` in the owner's Documents.
+
+## In plain words
+
+The replay engine can now say what a rule would have earned. That is dangerous: whoever tries fifty rules always finds one that looked good. Step 6 does three things. It **writes down every try before anybody sees its result**, so that nothing can be forgotten. It asks of the best one: **would luck have done this too, with so many tries, and would simply holding the same coins have done it?** And it turns the answer into the two grades that the owner approved: small money after grade 1, more after grade 2.
+
+## Measured for this plan (made-up prices only, `spa.py`, 31-12-26)
+
+Days with swings that come in clusters and with fat tails, in a market that itself rose with a Sharpe ratio of 1.0. Versions that resemble each other for 70 %. The line is 10 %.
+
+| Years | Versions tried | Luck passes when the question is "more than zero" | Luck passes when it is "more than holding the same amount" | Real edge of 1.0 beyond holding passes | Edge of 1.5 passes |
+|---|---|---|---|---|---|
+| 2 | 1 | **42 %** | 13 % | 54 % | 81 % |
+| 2 | 3 | **44 %** | 12 % | 44 % | 66 % |
+| 2 | 10 | **43 %** | 11 % | 30 % | 50 % |
+| 4 | 1 | **49 %** | 10 % | 79 % | 94 % |
+| 4 | 3 | **55 %** | 11 % | 61 % | 93 % |
+| 4 | 10 | **59 %** | 10 % | 42 % | 82 % |
+
+Luck with positions that last about 5 or 60 days in place of 20 passes in 8 and 12 %; with blocks of 1, 5 or 20 days in place of 9 in 9, 11 and 11 %. So neither the length of a position nor that of a block changes much here.
+
+
+- **The comparison with holding matters more than any formula.** Without it a rule without any skill passes in nearly half of all cases, only because the market rose.
+- The test keeps its promise: about 10 % at a line of 10 %. (400 runs a row for luck and 250 for an edge, so give or take 3 and 6.)
+- Fewer versions help more than anything else.
+
+## Scope
+
+In: the ledger; the gate and its tests of itself; diagnostics of a signal; the reports and the two grades; `/api/backtest`; the page `/backtest`; the fields of MF-5 and of SV's campaigns; the opening of the lock on real prices, for registered tries only.
+Out: running any real campaign (each has its own plan of one page, locked before its first result); the AI that searches (Steps 7, 8, 8A: they get the ledger and the test); `/research/finder` (F-6); orders.
+
+## Points decided here
+
+| # | Point | Choice | Differs from S6 |
+|---|---|---|---|
+| D1 | **What is tested** | The daily result in dollars at the fixed reference size, after all costs, **minus** what the constant mix earned on the same day: the same coins, the average net amount the strategy held, with its own costs (the yardstick of Step 5). Perpetuals and spot added up. Never sums over several days | S6 tests the plain return |
+| D2 | **The main test** | One: draw the days again in blocks, all versions together, and ask how often luck gives a best one as good as ours. Hansen's test for superior predictive ability, divided by its own spread (studentized, consistent centring); circular blocks of `ceil(T^(1/3))` days; 2,000 draws; the seed comes from the digest of the campaign, so nobody can draw again until it fits | Takes the place of DSR, the second hurdle and `N_eff` as the thing that decides (changes 1, 2, 3; judged and agreed by agy on 28-12-26) |
+| D3 | DSR, PBO, `N_eff` | Calculated and shown, never deciding for the campaigns of the owner's strategies, SV and SF. **For rules of the research agent (8A) S6's gate is what the specs still say;** that is decided in the plan of Step 7, not here. So the code of both exists, and the report names which one counted | Change 4. TS 4 has this already |
+| D4 | A failed, cancelled or lost try | Adds one version of pure luck to the test: the series of the campaign's days, drawn with a seed from its own trial id, with the spread of the median version. `carried_looks` adds as many | S6 adds 1 to `N_eff` (change 7) |
+| D5 | **Grade 1** (TS 4) | All of these, on the **second half** of the history, for the candidate that was named beforehand: (a) D2 over the strategies tried together, line 10 %; (b) net result above zero at 1x and at 1.5x costs; (c) the last quarter of that half not below zero; (d) it does not fall harder than it rises: over blocks of five days the average of the worst twentieth is, without its sign, at most that of the best twentieth; (e) no liquidation at 2x costs | New. (d) makes the owner's words measurable; agy judges it |
+| D6 | **Grade 2** | Only days after the lock. Two looks, 12 and 24 months after the first day of the trial, each with a line of 5 % shared by all strategies that reached the trial (Holm). Same conditions (b) to (e), and no unexplained difference between live and replay. A look is a try and stands in the ledger; a third look is refused by the code | New |
+| D7 | CPCV and walk-forward | Our own splitter, about 60 lines of NumPy. The median path above zero, the walk-forward above zero, and its last two parts together above zero. They **show** for the strategies and **decide** where S6 or MF says so | `purgedcv` 1.0.9 needs scikit-learn (looked up on 31-12-26) and brings nothing we cannot write. **No new package at all.** Changes 5 and 6 |
+| D8 | Comparing two books | The difference of two Sharpe ratios at equal risk, Ledoit and Wolf (2008), Newey-West over 20 days; Holm over the tries that belong together (SF 3.2: five long, three short apart; SV: per campaign) | As the audit of S6 says |
+| D9 | **Side results stay closed** | The trials "without the compass", "without shorts", "without layer 3" explain and choose nothing (TS 4). Their numbers are written in the ledger and stay **sealed** until the decision about the candidate is in the ledger. The API answers `sealed`, the files stand in a folder that the page does not serve | New; agy asked for it on 28-12-26 |
+| D10 | **The lock on real prices** (Step 5, P7) | `only_made_up_prices` becomes `may_look(token)`. A token is made in one place, `trial_ledger.open_trial`, after the row "this job begins to look" is on the disk. Without a token: `needs-trial-ledger`, as today. The parity command and the decisions of a replay stay free. The guard that only `data.py` makes an outcome gets a second half: only the worker's job asks for a token | Step 5 leaves this to us |
+| D11 | Registered before run | A campaign holds the digests of all its descriptions, the candidate, the period, the cutoff, the stage and `human_prior_cutoff`, and is closed when it is made. A try that is not in it is refused (`unregistered-spec`). A change of one number is another campaign, which carries the looks of the one before | MF-5 asks this for momentum; here for all |
+| D12 | A sweep | Not built. S6's sweep of 50 versions is the opposite of D11, and no approved campaign needs one. 8A brings its own | S6 (a), H17 partly |
+| D13 | Two rows for one try | `looks` (written before the first price is read: job, campaign, digest, time) and `trials` (written before the result can be read). Both only grow. A look without a trial counts as a lost try | S6 has `data_read_utc` in the queue, which is no part of the chain |
+| D14 | The database | `experiments.sqlite3` from version 2 to 3, in the way the module does it now (one step in one transaction, the table with a CHECK made anew). **Backup:** the file is in the nightly copy already; the digest of the newest row goes out with the daily Telegram message, so nobody can write a new history unseen | S6 (a), TS 5 |
+| D15 | Diagnostics of a signal (S6 (b)) | Rank IC, forward returns, three barriers, the three axes of the market. **They describe and never decide.** For `direction_single` and `xs_factor` only; a book of strategies has no single signal | S6 says "each campaign" |
+| D16 | Too few cases | S6's rule for yearly and quarterly inputs stays. New: fewer than 30 separate episodes (SF 3.3) gives `not-applicable-low-n` for a leg campaign | SF 3.3 |
+| D17 | A rule from a drawing or a note | `human_prior_cutoff` on the campaign: days before it can only reject (SF 4.6). An unproven rule of the owner never gets a grade; its results stand in a list of their own | SF 4.6, TS 12 |
+
+## The six PRs
+
+| PR | Contents | Gates | Needs |
+|---|---|---|---|
+| 1 Ledger | Version 3 of the database; `api/data/trial_ledger.py` (campaigns, looks, trials, reports; chain, check, series of days); the token of D10; the job `backtest_run` writes its look and its trial; cancelling between phases; sealed results (D9); Step 5 gives the daily series of the headline, of both yardsticks, and per strategy | H2, H3, H19, U1, U2, U3 | Step 5 PR 6 |
+| 2 The test | `validation/{blocks,spa,sharpe,splits,neff,dsr,pbo}.py`, pure NumPy and SciPy; the test of the test | H1, H1b, H4 to H8, U4, U5 | Nothing: can be built beside PR 1 |
+| 3 Grades and reports | Job `validation_run`; grade 1, grade 2 with its two looks; Holm; DSR and PBO beside it; low-N; the reports of MF-5 | H12, U6, U7, U8, AC-MF-25 to 28, 36 | PR 1 and 2 |
+| 4 Diagnostics | `validation/{diagnostics,barriers,regimes}.py` | H9, H10, H11 | PR 2 |
+| 5 API | `api/routers/backtest.py`, `api/models/backtest.py` | H13, H14, H16, H17 (without the sweep) | PR 3 |
+| 6 Page | `/backtest`, one question: "Does this rule hold after costs, and after counting every try?" Built by Antigravity with the charts of Step 3 | H15, budget file of the page | PR 5, Step 3 merged |
+
+One branch per PR from the newest `main`: `claude/step6-pr<n>`.
+
+## Touched files
+
+New: the files above, `api/tests/data/test_trial_ledger.py`, `api/tests/analytics/backtest/validation/test_*.py`, `api/tests/routers/test_backtest_router.py`, `api/tests/tooling_guards/test_trial_ledger_guard.py`.
+Changed: `api/data/experiments_queue.py`, `api/scripts/research_worker.py`, `api/analytics/backtest/{data,run,book_report}.py`, `api/main.py`, the guards for routers and openers (one line each).
+**Not touched:** the engine, the ledger of money, costs, funding, margin and the strategies. If a number of Step 5 has to change, that is a PR of Step 5.
+
+## Implementation checklist
+
+**PR 1 Ledger**
+1. Tables `campaigns`, `looks`, `trials`, `validation_reports`, each with `prev_digest`, `digest`, and triggers that refuse UPDATE and DELETE. The job status `interrupted`.
+2. `trial_ledger.py`: only the standard library, no connection of its own. `verify()` walks all chains when the worker starts and before every report; a broken chain stops every write and says so on the page.
+3. The order, fixed by tests: look on the disk, prices read, replay, trial with its daily series on the disk, and only then the answer of the job.
+4. A job that looked is never taken over. Its lease runs out: status `interrupted` and one trial `interrupted`, in one transaction.
+5. `may_look(token)` in place of the lock; the token names the look and dies with the job.
+6. Sealed: a trial with `role = explains` gives only its digest until `campaigns.decided_utc` has a report.
+7. The daily series: whole micro-dollars per day, not returns, so that perpetuals, spot and yardsticks can be added up exactly. Compressed, with its checksum.
+
+**PR 2 The test**
+8. `spa(differences, *, line, seed)`: p-value, the version that is best, its studentized distance, and the draws' 90 and 95 % line. Two implementations that agree to 1e-12: one with loops for reading, one fast.
+9. Luck for lost tries (D4) and `carried_looks`.
+10. `sharpe_difference` (D8), `holm`.
+11. `splits`: purge and embargo by moments, CPCV (6,2), (8,2), (10,2), (10,3), anchored walk-forward with six parts.
+12. `neff`, `dsr`, `pbo` as S6 (c), for the report.
+13. **The test of the test**, in CI with fixed seeds and once in full on the server: luck with alike and with unlike versions; a rising and a falling market; an edge of 1.0 and of 1.5; a group of equally good versions; an edge that died a year ago; one series with rare crashes and one with rare gains.
+
+**PR 3 Grades and reports**
+14. `grade_1(campaign)` and `grade_2(campaign, look)`, each a pure function of ledger rows. The answer is a table of conditions with their numbers, never one word alone.
+15. The report names: the question, how many tries, how many lost, what was looked at before, the two halves with their dates, and the chance that this test finds an edge of 1.0 with so many days.
+16. The addendum MF-5: named candidate, robustness rows from the generators only, MinTRL, `E_xs`.
+
+**PR 4 Diagnostics**
+17. As S6 (b), with D15.
+
+**PR 5 API, PR 6 page**
+18. As S6 (d) without the sweep; no route sorts or filters by a number of the test (H14).
+19. The page shows first whether something was tested at all, then the conditions one by one, then the picture. A sealed result shows a lock and the reason.
+
+## Proof list
+
+Gates H1 to H20 are those of S6 (e), with these changes: H1 and H1b run on D2 (luck passes in 7 to 13 % at a line of 10 %, in 3 to 7 % at 5 %, on both kinds of campaign; an edge of 1.5 beyond holding over four years with one version passes in at least 88 %); H7 and H8 stay as tests of numbers that are only shown; H17 without the sweep; H20 becomes: `uv.lock` does not change.
+
+| Gate | Pass when | PR |
+|---|---|---|
+| U1 | No token, no price: a direct call, a forged token, a token of another job and a token of a finished job all give `needs-trial-ledger` with zero values read. The AST guard is red on a planted second maker | 1 |
+| U2 | A worker that is killed at each of eight points leaves: no look and a job that may run again; or a look and exactly one trial | 1 |
+| U3 | A sealed trial: no number of it in any answer of the API, any file the site serves, any log. After the decision: all of them | 1, 5 |
+| U4 | On 200 made-up campaigns the fast and the readable test agree; the same campaign gives the same p-value on Windows and Linux | 2 |
+| U5 | The table "Measured for this plan" is made again by the code of PR 2 and lies within its margins | 2 |
+| U6 | Each of the conditions (a) to (e) just met and just missed, by hand | 3 |
+| U7 | Grade 2: a look one day early, a third look and a look at days before the lock are refused | 3 |
+| U8 | One strategy gives the same answer alone and in a group of one; two strategies with the same series share the line | 3 |
+
+Every row has at least one planted mistake that was seen red; the PR text names it.
+
+## Risks
+
+- **The market is one.** Two halves of one history of crypto are not two independent worlds. The report says how many separate episodes there were.
+- **A test does not find leaks.** Step 5's canary does that, and it runs before every campaign.
+- **Pressure to look again.** That is what D9, D11 and D13 are for. They cost comfort: a mistake in a description costs a look.
+- **Little power.** With two years of days and three strategies an edge of 1.0 passes in fewer than half of the cases. That is no fault of the test; it is how little two years say. The page says it before the result.
+- **The database cannot be repaired.** That is meant so. A fault in the code of the ledger is therefore the worst fault of this step: PR 1 is tried on a copy of the real file first.
+
+## Outside questions (Gemini; the plan is final after them)
+
+One prompt, eight questions; the three that can change this plan:
+
+1. The best present form of the test D2 for few strategies with positions that last days to weeks, and what to do about blocks in years with few separate episodes.
+2. Two looks at 12 and 24 months: which line keeps the total at 5 % or 8 %, and may the data of the first look count again in the second.
+3. How "does not fall harder than it rises" is measured well with little data.
+
+The prompt stands in `gemini-prompts-step6_31-12-26.md` in the owner's Documents.
+
+## Way back
+
+PR 1 is the only one with a file that stays: version 3 can be read by the code of version 2 only after the new tables are left alone, so the revert of PR 1 is a small PR that accepts version 3. Every other PR is a plain revert.
+
+## Prerequisites
+
+1. The owner's go for this plan, after the check (`Gate: PASS`).
+2. Step 5 PR 6 merged. The server runs the site (wave 5).
+3. The locked numbers of the three strategies come as their own plans, one page each, before anyone sees a result.
+
+## Validate Contract
+
+Gate: (waits for the outside answers and for agy)
