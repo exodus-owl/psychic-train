@@ -138,18 +138,40 @@ def look_into(path: Path) -> dict[str, int]:
 def copy_database(source: Path, target: Path) -> tuple[dict[str, Any], dict[str, int]]:
     """One moment of a database that may be in use."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    # Without `-wal` nobody has it open, and who may only read cannot make the helper files that SQLite then wants
-    quiet = "" if Path(f"{source}-wal").exists() else "&immutable=1"
     try:
-        with (contextlib.closing(sqlite3.connect(f"{source.absolute().as_uri()}?mode=ro{quiet}", uri=True, timeout=60)) as r,
-              contextlib.closing(sqlite3.connect(target)) as w):
-            r.backup(w)
+        _backup(source, target)
     except sqlite3.Error as e:
-        raise Stop(f"database cannot be copied: {source}: {e}") from e
+        if Path(f"{source}-wal").exists():
+            raise Stop(f"database cannot be copied: {source}: {e}") from e
+        _backup_of_a_closed_one(source, target)
     changed = source.stat()
     os.utime(target, ns=(changed.st_atime_ns, changed.st_mtime_ns))
     rows = look_into(target)
     return {"size": target.stat().st_size, "sha256": digest(target), "mtime_ns": changed.st_mtime_ns}, rows
+
+
+def _backup(source: Path, target: Path, how: str = "") -> None:
+    target.unlink(missing_ok=True)
+    with (contextlib.closing(sqlite3.connect(f"{source.absolute().as_uri()}?mode=ro{how}", uri=True, timeout=60)) as r,
+          contextlib.closing(sqlite3.connect(target)) as w):
+        r.backup(w)
+
+
+def _backup_of_a_closed_one(source: Path, target: Path) -> None:
+    """A database in WAL mode that nobody has open: SQLite wants to make helper files, and who may only read the folder cannot.
+    `immutable` reads it without them, but also without any lock. So nobody may have touched it in the meantime."""
+    for _ in range(TRIES):
+        before = source.stat()
+        try:
+            _backup(source, target, "&immutable=1")
+        except sqlite3.Error as e:
+            raise Stop(f"database cannot be copied: {source}: {e}") from e
+        after = source.stat()
+        if (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns) and not Path(f"{source}-wal").exists():
+            return
+        with contextlib.suppress(sqlite3.Error):                     # somebody opened it: then the ordinary way works
+            return _backup(source, target)
+    raise Stop(f"changed {TRIES} times while it was read: {source}")
 
 
 def lake_files(catalog: Path) -> set[str]:

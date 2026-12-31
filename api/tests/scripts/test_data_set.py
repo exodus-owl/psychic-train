@@ -106,6 +106,54 @@ def test_a_database_that_is_written_all_the_time(pc):
     con.close()
 
 
+def _ways(monkeypatch, meanwhile=lambda how, n: None, closed=False):
+    """How each database was opened. `closed`: as on the server, where the ordinary way fails on one that nobody has open."""
+    real, ways = ds._backup, []
+
+    def spy(source, target, how=""):
+        ways.append(how)
+        if closed and not how and not Path(f"{source}-wal").exists():
+            raise sqlite3.OperationalError("unable to open database file")
+        real(source, target, how)
+        meanwhile(how, len(ways))
+    monkeypatch.setattr(ds, "_backup", spy)
+    return ways
+
+
+@pytest.mark.parametrize("wal", [False, True])
+def test_a_database_is_read_with_its_locks(pc, monkeypatch, wal):
+    con = database(pc / "direction/history.sqlite3", 5, wal=wal)
+    if not wal:
+        con.execute("PRAGMA journal_mode=DELETE")
+    ways = _ways(monkeypatch)
+    assert make(pc)[0]["databases"]["direction/history.sqlite3"]["a"] == 5 and set(ways) == {""}
+    con.close()
+
+
+def test_a_closed_one_without_locks_only_when_nobody_touches_it(tmp_path, monkeypatch):
+    path, held = tmp_path / "a.sqlite3", []
+    database(path, 5, wal=True).close()
+    ways = _ways(monkeypatch, closed=True)
+    assert ds.copy_database(path, tmp_path / "one")[1] == {"a": 5} and ways == ["", "&immutable=1"]
+    monkeypatch.undo()
+
+    def opens(how, n):                                               # while it is read without locks, a program opens it and writes
+        if how and not held:
+            held.append(sqlite3.connect(path))
+            held[0].execute("INSERT INTO a VALUES (6, 'y')")
+            held[0].commit()
+    ways = _ways(monkeypatch, opens, closed=True)
+    assert ds.copy_database(path, tmp_path / "two")[1] == {"a": 6} and ways == ["", "&immutable=1", ""]
+    held[0].close()
+    monkeypatch.undo()
+
+    def writes(how, n):
+        os.utime(path, ns=(n, n * 1_000_000_000))
+    _ways(monkeypatch, writes, closed=True)
+    with pytest.raises(ds.Stop, match="changed 3 times"):
+        ds.copy_database(path, tmp_path / "three")
+
+
 def refused(pc, *words, **change):
     with pytest.raises(ds.Stop) as e:
         make(pc, **change)
