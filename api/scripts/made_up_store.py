@@ -74,6 +74,7 @@ def _series(rng: np.random.Generator) -> tuple[dict[str, pd.Series], dict[str, p
             other = kept * (1 + rng.normal(0, 2e-4, (len(kept), 1)))
             for field in ("open", "high", "low", "close", "volume"):
                 raw[f"ohlcv:binance-usdm-hourly:{pair}:1h:{field}"] = other[field]
+                raw[f"ohlcv:binance-usdm:{pair}:1d:{field}"] = _days(other)[field]
             raw[f"ohlcv:binance-usdm-hourly:{pair}:1h:taker_buy_volume"] = other["volume"] * rng.uniform(0.4, 0.6, len(other))
             raw[f"perp:binance-usdm-metrics:{pair}:1h:open_interest_coin"] = pd.Series(80_000 * np.exp(np.cumsum(rng.normal(0, 0.002, len(grid)))), grid)
             raw[f"perp:binance-usdm-metrics:{pair}:1h:premium_index"] = pd.Series(rng.normal(-1e-4, 2e-4, len(grid)), grid)

@@ -125,7 +125,7 @@ def test_what_is_refused_reads_no_price(made_up, tmp_path, monkeypatch):
         newest = runs.data.newest_run()
         monkeypatch.setattr(runs.market, "outcome_frame", lambda *a, **k: pytest.fail("a price was read"))
         for change, code in (({"ingest_cutoff": newest + 1}, "ingest-cutoff-required"), ({"margin": dict(mode="isolated", leverage=100)}, "leverage-exceeds-tier"),
-                             ({"instrument": "DOGE", "margin": dict(mode="isolated", leverage=1.5)}, "series-not-in-lake"),
+                             ({"instrument": "DOGE", "margin": dict(mode="isolated", leverage=1.5)}, "no-hl-perp"),
                              ({"period": dict(start="2020-01-02", end="2020-01-04")}, "no-causal-history")):
             with pytest.raises(specs.SpecError) as e:
                 runs.run(a_spec(newest, **change), tmp_path / "x")

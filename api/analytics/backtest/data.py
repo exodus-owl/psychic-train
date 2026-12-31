@@ -89,6 +89,11 @@ def there(series_ids: Iterable[str]) -> set[str]:
         return set(series_ids) & {r[0] for r in con.execute("SELECT series_id FROM lake.series_registry").fetchall()}
 
 
+def interval(series_id: str) -> str:
+    """The step of a series, from its name."""
+    return cs.parse_series_id(series_id)["interval"]
+
+
 def only_made_up_prices() -> None:
     """The lock. The mark alone is not enough: a copy of the real store with a mark put in by hand holds real loads."""
     if (cs.lake_root() / MARK).is_file():

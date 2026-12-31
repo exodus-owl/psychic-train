@@ -51,16 +51,22 @@ class Market:
         return len(next(iter(self.legs.values())).open)
 
 
+def names(coins: Iterable[str], venue: Venue) -> list[str]:
+    """The series there are for these coins. A coin without bars on this exchange is refused, and never replaced by another market."""
+    coins = tuple(coins)
+    needed = {BARS[venue].format(coin) + field for coin in coins for field in PRICES}
+    extra = {s.format(coin) for coin in coins for s in (OWN_FUNDING, *BINANCE_FUNDING.values(), SPREAD, OLD_SPREAD)}
+    known = there(needed | extra)
+    if missing := sorted(needed - known):
+        raise SpecError("no-hl-perp" if venue == "hyperliquid" else "series-not-in-lake", ", ".join(missing[:4]))
+    return sorted(known)
+
+
 def load(coins: Iterable[str], venue: Venue, start: int, end: int, *, ingest_cutoff: int) -> Market:
     """From the hour `start` up to `end`, both on the hour, in UTC milliseconds."""
     coins = tuple(coins)
-    needed = [BARS[venue].format(coin) + field for coin in coins for field in PRICES]
-    extra = [s.format(coin) for coin in coins for s in (OWN_FUNDING, *BINANCE_FUNDING.values(), SPREAD, OLD_SPREAD)]
     first, last = (pd.Timestamp(t, unit="ms", tz="UTC") for t in (start - DAY, end))
-    known = there([*needed, *extra])
-    if missing := sorted(set(needed) - known):
-        raise SpecError("series-not-in-lake", ", ".join(missing[:4]))
-    frame = outcome_frame([*needed, *(s for s in extra if s in known)], first, last, ingest_cutoff=ingest_cutoff)
+    frame = outcome_frame(names(coins, venue), first, last, ingest_cutoff=ingest_cutoff)
     return Market(start, {coin: _coin(frame, coin, venue, start, end) for coin in coins})
 
 
