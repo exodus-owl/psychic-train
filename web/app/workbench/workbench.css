@@ -305,14 +305,39 @@
 
 @media (max-width: 640px) {
   .wb-page {
-    padding: 8px 10px 20px;
+    padding: 4px 10px 20px;
+    gap: 4px;
   }
 
   .wb-header {
-    min-height: 60px;
+    order: 1;
+    min-height: 0;
+  }
+
+  .wb-notice,
+  .wb-picker {
+    order: 2;
+  }
+
+  .wb-stack-wrap {
+    order: 3;
   }
 
   .wb-controls {
-    min-height: 92px;
+    order: 4;
+    min-height: 0;
+  }
+
+  .wb-pane-bar {
+    order: 5;
+  }
+
+  .wb-page > .freshness-strip {
+    order: 6;
+    margin-bottom: 0;
+  }
+
+  .wb-footer {
+    order: 7;
   }
 }
