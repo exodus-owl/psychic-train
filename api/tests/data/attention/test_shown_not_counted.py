@@ -134,6 +134,7 @@ def test_a_cell_that_cannot_exist_says_why_and_since_when():
     assert (got.state, got.reason, got.checked, got.days) == ("does-not-exist", "no-article", "2026-12-31", 0)
     assert readiness._coverage_cell("wikipedia", "JST", ("none",), date(2027, 3, 31), None, 30).state == "does-not-exist"
     assert readiness._coverage_cell("wikipedia", "JST", ("none",), date(2027, 4, 1), None, 30).state == "waiting"   # after 90 days: look again
+    assert readiness._coverage_cell("wikipedia", "JST", ("none",), date(2026, 12, 30), None, 30).state == "waiting"  # not known yet that day
 
 
 def test_the_one_exchange_of_a_chain_does_not_stand_for_its_coin():

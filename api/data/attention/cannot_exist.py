@@ -1,6 +1,6 @@
 """Which source cannot say anything about a coin, and when that was looked up (`cannot_exist.json`).
 
-A finding holds for 90 days. After that the cell is empty again until somebody looks, because a market, a pool or an article can begin. It is
+A finding holds for 90 days from the day it was made. After that the cell is empty again until somebody looks, because a market, a pool or an article can begin. It is
 only read for a cell without a stored day, so a source that does begin is seen at once."""
 from __future__ import annotations
 
@@ -44,4 +44,4 @@ def _all() -> dict[tuple[str, str], Finding]:
 
 def finding(source: str, symbol: str, today: date) -> Finding | None:
     found = _all().get((source, symbol))
-    return found if found and (today - found.checked).days <= HOLDS_DAYS else None
+    return found if found and 0 <= (today - found.checked).days <= HOLDS_DAYS else None
