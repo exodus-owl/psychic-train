@@ -125,7 +125,31 @@ test.describe("SyncedStack E2E (S3-G4, S3-G8, S3-G9)", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ generated_at: "2026-12-31T00:00:00Z", series: [], next_cursor: null, missing: [], problems: {} }),
+        body: JSON.stringify({
+          generated_at: "2026-12-31T00:00:00Z",
+          series: [
+            {
+              series_id: "extra:series:1d:val",
+              domain: "regime",
+              display_name: "Extra Added Series",
+              unit: "USD",
+              cadence: "1d",
+              native_step_ms: DAY_MS,
+              default_scale: "linear",
+              vintage_class: "immutable_snapshot",
+              causal_availability_rule: "as_of_knowledge_ts",
+              first_event_ms: BASE_MS,
+              last_event_ms: BASE_MS + 120 * DAY_MS,
+              dataset_id: "extra",
+              freshness: { state: "current", reasons: [], as_of: "2026-12-30T00:00:00Z", reason: "ok", source: "lake" },
+              source_kind: "lake",
+              ohlc_group: null,
+            },
+          ],
+          next_cursor: null,
+          missing: [],
+          problems: {},
+        }),
       });
     });
     await page.route("**/api/catalog/query", async (route) => {
@@ -180,6 +204,19 @@ test.describe("SyncedStack E2E (S3-G4, S3-G8, S3-G9)", () => {
     expect(wheelQueries).toBeLessThanOrEqual(2);
     await expect(page.locator('[data-testid="quant-stack-canvas"] canvas').first()).toBeVisible();
 
+    // R2-1 / R3-1: after a zoom, adding a series from the picker MUST send a query containing its series_id
+    await page.getByTestId("workbench-toggle-picker").click();
+    await expect(page.getByTestId("picker-add-line-extra:series:1d:val")).toBeVisible();
+    const addSeriesPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes("/api/catalog/query") &&
+        res.request().method() === "POST" &&
+        JSON.stringify(res.request().postDataJSON()).includes("extra:series:1d:val"),
+    );
+    await page.getByTestId("picker-add-line-extra:series:1d:val").click();
+    expect((await addSeriesPromise).status()).toBe(200);
+    await page.getByTestId("workbench-toggle-picker").click();
+
     // R2-1: after a zoom, setting "As known on" MUST send a fresh query with as_of_ms
     const asOfPromise = page.waitForResponse(
       (res) =>
@@ -191,18 +228,22 @@ test.describe("SyncedStack E2E (S3-G4, S3-G8, S3-G9)", () => {
     const asOfRes = await asOfPromise;
     expect(asOfRes.status()).toBe(200);
 
-    // R2-2: pressing 180d and then zooming keeps the zoom without an extra fit reset
+    // R2-2 / R3-1: pressing 180d and then zooming narrows the URL window below half of 180d and stays narrowed
     await page.getByTestId("wb-range-180d").click();
     await page.waitForTimeout(400);
-    const beforePostPresetZoom = queries.length;
     await page.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + 60);
     for (let i = 0; i < 15; i += 1) {
       await page.mouse.wheel(0, -120);
     }
     await page.waitForTimeout(500);
-    const postPresetZoomQueries = queries.length - beforePostPresetZoom;
-    expect(postPresetZoomQueries).toBeGreaterThanOrEqual(1);
-    expect(postPresetZoomQueries).toBeLessThanOrEqual(2);
+    const spanAfterZoom = () => {
+      const u = new URL(page.url());
+      return Number(u.searchParams.get("to")) - Number(u.searchParams.get("from"));
+    };
+    const half180d = 90 * DAY_MS;
+    expect(spanAfterZoom()).toBeLessThan(half180d);
+    await page.waitForTimeout(500);
+    expect(spanAfterZoom()).toBeLessThan(half180d);
 
     expect(pageErrors).toEqual([]);
   });
@@ -216,7 +257,31 @@ test.describe("SyncedStack E2E (S3-G4, S3-G8, S3-G9)", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ generated_at: "2026-12-31T00:00:00Z", series: [], next_cursor: null, missing: [], problems: {} }),
+        body: JSON.stringify({
+          generated_at: "2026-12-31T00:00:00Z",
+          series: [
+            {
+              series_id: "extra:series:1d:val",
+              domain: "regime",
+              display_name: "Extra Added Series",
+              unit: "USD",
+              cadence: "1d",
+              native_step_ms: DAY_MS,
+              default_scale: "linear",
+              vintage_class: "immutable_snapshot",
+              causal_availability_rule: "as_of_knowledge_ts",
+              first_event_ms: BASE_MS,
+              last_event_ms: BASE_MS + 120 * DAY_MS,
+              dataset_id: "extra",
+              freshness: { state: "current", reasons: [], as_of: "2026-12-30T00:00:00Z", reason: "ok", source: "lake" },
+              source_kind: "lake",
+              ohlc_group: null,
+            },
+          ],
+          next_cursor: null,
+          missing: [],
+          problems: {},
+        }),
       });
     });
     await page.route("**/api/catalog/query", async (route) => {

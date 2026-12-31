@@ -463,6 +463,120 @@ describe("SyncedStack (v5 bug guards C2, C4, C5, C6, C8, states, keyboard & F-3 
     });
   });
 
+  it("R2-1 & R2-2 (R3-1): after zoom, adding a series still fetches; after preset reset, a later zoom is not refit", async () => {
+    const fake = makeFakeLwc();
+    const loadCharts = async () => fake.module;
+    const queries: CatalogQuery[] = [];
+    const panes1: PaneDef[] = [{ paneId: "p0", series: [{ refId: "s0", kind: "line", seriesId: "a:1d:v", label: "A" }] }];
+    const panes2: PaneDef[] = [
+      {
+        paneId: "p0",
+        series: [
+          { refId: "s0", kind: "line", seriesId: "a:1d:v", label: "A" },
+          { refId: "s1", kind: "line", seriesId: "b:1d:v", label: "B" },
+        ],
+      },
+    ];
+    let lastNotified: [number, number] | null = null;
+    const fetcher = async (q: CatalogQuery) => {
+      queries.push(q);
+      const defs = q.panes[0]?.series.length === 2 ? panes2 : panes1;
+      return makeResponse(defs);
+    };
+
+    const { rerender } = render(
+      <EpochSyncProvider>
+        <SyncedStack
+          panes={panes1}
+          fromMs={1704067200_000}
+          toMs={1704672000_000}
+          rangeResetSeq={0}
+          onVisibleRangeChange={(f, t) => {
+            lastNotified = [f, t];
+          }}
+          loadCharts={loadCharts}
+          queryFetcher={fetcher}
+        />
+      </EpochSyncProvider>,
+    );
+
+    await waitFor(() => expect(queries.length).toBe(1));
+    await waitFor(() => expect(fake.calls.fitContent).toBeGreaterThanOrEqual(1));
+    await new Promise((r) => setTimeout(r, 40));
+
+    // Simulate user zoom -> wait for 250ms debounce -> onVisibleRangeChange fires with narrowed range
+    fake.calls.visibleRange = { from: 1704153600, to: 1704412800 };
+    fake.calls.rangeListeners.forEach((cb) => cb());
+    await waitFor(() => expect(lastNotified).not.toBeNull(), { timeout: 1500 });
+    const [zFrom, zTo] = lastNotified!;
+
+    // Echo zoomed range back (as WorkbenchPage does), then add series s1 -> MUST fetch with s1 (R2-1)
+    const beforeAdd = queries.length;
+    rerender(
+      <EpochSyncProvider>
+        <SyncedStack
+          panes={panes2}
+          fromMs={zFrom}
+          toMs={zTo}
+          rangeResetSeq={0}
+          onVisibleRangeChange={(f, t) => {
+            lastNotified = [f, t];
+          }}
+          loadCharts={loadCharts}
+          queryFetcher={fetcher}
+        />
+      </EpochSyncProvider>,
+    );
+    await waitFor(() => expect(queries.length).toBeGreaterThan(beforeAdd));
+    expect(queries[queries.length - 1].panes[0].series.map((s) => s.series_id)).toContain("b:1d:v");
+
+    // Simulate pressing 180d preset (rangeResetSeq = 1), then zooming again -> echoing zoomed range MUST NOT call fitContent again (R2-2)
+    rerender(
+      <EpochSyncProvider>
+        <SyncedStack
+          panes={panes2}
+          fromMs={1704067200_000}
+          toMs={1704672000_000}
+          rangeResetSeq={1}
+          onVisibleRangeChange={(f, t) => {
+            lastNotified = [f, t];
+          }}
+          loadCharts={loadCharts}
+          queryFetcher={fetcher}
+        />
+      </EpochSyncProvider>,
+    );
+    await waitFor(() => expect(queries.length).toBeGreaterThan(beforeAdd + 1));
+    await new Promise((r) => setTimeout(r, 40));
+
+    lastNotified = null;
+    fake.calls.visibleRange = { from: 1704240000, to: 1704499200 };
+    fake.calls.rangeListeners.forEach((cb) => cb());
+    await waitFor(() => expect(lastNotified).not.toBeNull(), { timeout: 1500 });
+    const [z2From, z2To] = lastNotified!;
+    const fitsBeforeEcho = fake.calls.fitContent;
+    const queriesBeforeEcho = queries.length;
+
+    rerender(
+      <EpochSyncProvider>
+        <SyncedStack
+          panes={panes2}
+          fromMs={z2From}
+          toMs={z2To}
+          rangeResetSeq={1}
+          onVisibleRangeChange={(f, t) => {
+            lastNotified = [f, t];
+          }}
+          loadCharts={loadCharts}
+          queryFetcher={fetcher}
+        />
+      </EpochSyncProvider>,
+    );
+    await new Promise((r) => setTimeout(r, 80));
+    expect(queries.length).toBe(queriesBeforeEcho);
+    expect(fake.calls.fitContent).toBe(fitsBeforeEcho);
+  });
+
   it("source guard: SyncedStack never calls removePane (C2) or priceScale.setVisibleRange (C8), and LICENSE/NOTICE exist (C10)", () => {
     const webRoot = path.resolve(__dirname, "../../..");
     const src = fs.readFileSync(path.join(webRoot, "components/quant/SyncedStack.tsx"), "utf8");

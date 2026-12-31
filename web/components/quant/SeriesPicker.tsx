@@ -98,12 +98,13 @@ export function SeriesPicker({
           );
           if (controller.signal.aborted) return;
 
-          for (const s of res.series) {
+          for (let i = 0; i < res.series.length; i += 1) {
+            const s = res.series[i];
             scanned += 1;
             if (!needle || s.cadence.toLowerCase() === needle) {
               collected.push(s);
               if (collected.length >= PAGE_LIMIT) {
-                more = Boolean(res.next_cursor) || scanned < res.series.length;
+                more = Boolean(res.next_cursor) || i + 1 < res.series.length;
                 break;
               }
             }

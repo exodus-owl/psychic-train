@@ -375,19 +375,6 @@ function WorkbenchInner() {
             </button>
           )}
         </label>
-
-        <label className="wb-ctrl-inline">
-          <span className="wb-ctrl-label">URL</span>
-          <input
-            type="text"
-            readOnly
-            value={fullShareUrl}
-            onFocus={(e) => e.currentTarget.select()}
-            className="wb-share-input"
-            data-testid="workbench-share-url"
-            aria-label="Workspace URL"
-          />
-        </label>
       </div>
 
       {catalogInitError && (
@@ -498,6 +485,18 @@ function WorkbenchInner() {
       )}
 
       <footer className="wb-footer" data-testid="workbench-attribution">
+        <label className="wb-ctrl-inline">
+          <span className="wb-ctrl-label">Share URL</span>
+          <input
+            type="text"
+            readOnly
+            value={fullShareUrl}
+            onFocus={(e) => e.currentTarget.select()}
+            className="wb-share-input"
+            data-testid="workbench-share-url"
+            aria-label="Workspace URL"
+          />
+        </label>
         <span>
           Charts powered by{" "}
           <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">
