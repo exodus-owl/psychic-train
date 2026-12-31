@@ -171,8 +171,13 @@ SQLITE_CONNECT_ALLOWLIST: frozenset[str] = frozenset({
     "api/data/htf_store.py",
     "api/data/portfolio/store.py",
     "api/data/supervisor_store.py",
+    "api/scripts/data_set.py",  # S5: copies a database with SQLite's own backup; opens the source read-only
     "api/scripts/refresh_htf.py",
 })
+
+# Rule 4 keeps the site's own data behind `cache.py`. These write a copy in a folder of their own, on a server where only
+# Python's standard library is there yet, so they cannot import it.
+STANDALONE_REPLACE_ALLOWLIST: frozenset[str] = frozenset({"api/scripts/data_set.py"})
 
 DUCKDB_CONNECT_ALLOWLIST: frozenset[str] = frozenset({
     "api/data/cache.py",
@@ -268,7 +273,7 @@ def find_raw_atomic_write_violations(api_root: Path) -> list[str]:
                 continue
             text = py_path.read_text(encoding="utf-8", errors="ignore")
             rel = _rel_posix(py_path, api_root.parent)
-            if "os.replace(" in text:
+            if "os.replace(" in text and rel not in STANDALONE_REPLACE_ALLOWLIST:
                 violations.append(f"{rel}: raw os.replace(")
             # Exclude `_atomic_to_parquet(` helper calls while rejecting `.to_parquet(`.
             if re.search(r"(?<!_atomic)\.to_parquet\(", text):
