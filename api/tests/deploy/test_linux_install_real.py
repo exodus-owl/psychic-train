@@ -256,3 +256,47 @@ def test_o_the_updates_and_the_watcher_start_in_their_closed_room(unit, said):
     got = sh("systemctl", "start", f"{unit}.service")
     log = sh("journalctl", "-u", f"{unit}.service", "-n", "40", "-o", "cat", "--no-pager").stdout
     assert got.returncode == 0 and said in log, (got, log)
+
+
+SET = "/opt/my_site/api/scripts/data_set.py"
+
+
+def _made_set(root: Path, text: str) -> Path:
+    """A set, made by a user without rights from a small folder with everything a rule names."""
+    data = root / "data"
+    for path in ("cache/ohlcv/BTC/1d.parquet", "lake/data/main/x.parquet", "research/direction/j1/a.parquet", "a new folder/x.txt",
+                 *(f"lists/{n}.json" for n in ("watchlist", "equities", "layout", "chart_markers"))):
+        (data / path).parent.mkdir(parents=True, exist_ok=True)
+        (data / path).write_text(text)
+    (data / "state/research").mkdir(parents=True)
+    got = sh("/usr/bin/python3", "-c", "import sqlite3; c = sqlite3.connect(r'%s'); c.execute('CREATE TABLE jobs (n)'); c.execute('INSERT INTO jobs VALUES (1)'); c.commit()"
+             % (data / "state/research/experiments.sqlite3"))
+    assert got.returncode == 0, got
+    made = sh("/usr/bin/python3", SET, "make", str(root / "set"), "--source", str(data))
+    assert made.returncode == 0, made
+    return root / "set"
+
+
+def test_i_the_data_is_put_with_the_right_owners(tmp_path):
+    one, two = _made_set(tmp_path / "one", "first"), _made_set(tmp_path / "two", "second")
+    put = sh("/usr/bin/python3", SET, "put", str(one))
+    assert put.returncode == 0 and "put: good. 9 files" in put.stdout, put
+    for path, wants in {"cache/ohlcv/BTC/1d.parquet": "mysite mysite 640", "cache/ohlcv": "mysite mysite 2750", "lake/data/main/x.parquet": "mysite mysite-research 640",
+                        "research/direction/j1": "mysite mysite-research 2770", "state/research/experiments.sqlite3": "mysite mysite-research 660",
+                        "a new folder/x.txt": "mysite mysite 640"}.items():
+        assert sh("stat", "-c", "%U %G %a", str(DATA / path)).stdout.strip() == wants, path
+    assert as_user("mysite-research", "cat", str(DATA / "lake/data/main/x.parquet")).stdout == "first"
+    assert as_user("mysite-research", "cat", str(DATA / "cache/ohlcv/BTC/1d.parquet")).returncode != 0
+    assert not look()["checks"]["folders"]
+    assert "there is data" in sh("/usr/bin/python3", SET, "put", str(two)).stderr
+    (DATA / "cache/left_by_the_trial.txt").write_text("old")
+    assert sh("/usr/bin/python3", SET, "put", str(two), "--trial-again").returncode == 0
+    assert (DATA / "lake/data/main/x.parquet").read_text() == "second" and not (DATA / "cache/left_by_the_trial.txt").exists()
+    trial = Path("/etc/my_site/trial.env")
+    kept_text = trial.read_text()
+    trial.unlink()
+    got = sh("/usr/bin/python3", SET, "put", str(one), "--trial-again")
+    assert got.returncode == 1 and "the trial is over" in got.stderr
+    trial.write_text(kept_text)
+    trial.chmod(0o600)
+    assert (DATA / "lake/data/main/x.parquet").read_text() == "second"
