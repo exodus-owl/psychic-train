@@ -92,7 +92,7 @@ def _coin(frame: OutcomeFrame, coin: str, venue: Venue, start: int, end: int) ->
     by_day: dict[int, float] = {int(t) // DAY: float(v) for t, v in zip(*rows(OLD_SPREAD.format(coin)))}
     t, v = rows(SPREAD.format(coin))
     days = t // DAY
-    by_day |= {int(day): day_spread_bps(v[days == day]) for day in np.unique(days)}
+    by_day |= {int(day): s for day in np.unique(days) if (s := day_spread_bps(v[days == day])) is not None}
     hours = (start + np.arange(n + 1) * HOUR) // DAY
     return Hours(*(on_grid(BARS[venue].format(coin) + name) for name in PRICES), rate=np.r_[np.nan, paid.rate],
                  fallback=np.r_[False, paid.fallback], spread=np.array([by_day.get(int(day) - 1, np.nan) for day in hours]),

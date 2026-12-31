@@ -108,7 +108,11 @@ class _Days:
     def __init__(self, rows: pd.DataFrame) -> None:
         rows = rows.drop_duplicates(["event_ts_utc", "effective_ts"], keep="last")          # of one moment the last load counts
         rows = rows.assign(value=rows["value"].where(rows["quality_flag"] != "absent"))
-        self._seen = np.sort(rows["effective_ts"].to_numpy("datetime64[ns]").astype("int64"))
+        # A value counts from its own moment until it is withdrawn; a later value takes its place without lowering `known`.
+        gone = rows["effective_ts"].where(rows["quality_flag"] == "absent").groupby(rows["event_ts_utc"]).bfill()[rows["quality_flag"] != "absent"]
+        came = rows["effective_ts"].loc[gone.index]
+        self._seen = np.sort(came[gone.isna()].to_numpy("datetime64[ns]").astype("int64"))
+        self._withdrawn = came[gone.notna()], gone.dropna()
         first = ~rows["event_ts_utc"].duplicated()
         arrived = rows[first].set_index("event_ts_utc")["effective_ts"]
         self._complete = arrived.groupby(arrived.index.normalize()).max()                    # when the last hour of a day came in
@@ -122,7 +126,10 @@ class _Days:
 
     def known(self, t: pd.Timestamp) -> pd.Timestamp | None:
         n = np.searchsorted(self._seen, t.value, "right")
-        return pd.Timestamp(self._seen[n - 1], tz="UTC") if n else None
+        came, gone = self._withdrawn
+        still = came[(came <= t) & (gone > t)]
+        seen = [pd.Timestamp(self._seen[n - 1], tz="UTC")] if n else []
+        return max([*seen, *still], default=None)
 
     def at(self, t: pd.Timestamp) -> _Cut:
         n = int(np.searchsorted(self._from, t.value, "right"))

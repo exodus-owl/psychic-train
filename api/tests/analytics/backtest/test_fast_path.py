@@ -18,6 +18,7 @@ from api.tests.analytics.backtest.conftest import copy_of, reading
 
 FIRST, LAST = pd.Timestamp("2025-02-01", tz="UTC"), made.END
 FRED = sorted(e.id for e in LIST)
+NAMES = ["series_id", "event_ts_utc", "value", "quality_flag", "effective_ts"]
 PRICES = sorted(specs.SOURCES - set(FRED))
 
 
@@ -175,6 +176,9 @@ def test_the_daily_bars_of_any_moment_whatever_came_in_late():
     from api.analytics.direction_replay import days_of
     from api.analytics.direction_sources import closed_bars
 
+    last_hour = pd.DataFrame([("x", FIRST, 100.0, "ok", FIRST + pd.Timedelta(hours=1)), ("x", FIRST, None, "absent", FIRST + pd.Timedelta(hours=5))], columns=NAMES)
+    assert compass._Days(last_hour).known(FIRST + pd.Timedelta(hours=4)) == FIRST + pd.Timedelta(hours=1)
+    assert compass._Days(last_hour).known(FIRST + pd.Timedelta(hours=5)) is None
     late_days = 0
     for seed in range(12):
         rng = random.Random(seed)
@@ -182,15 +186,16 @@ def test_the_daily_bars_of_any_moment_whatever_came_in_late():
         for hour in pd.date_range("2026-01-05", periods=70 * 24, freq="h", tz="UTC"):
             known = hour + pd.Timedelta(minutes=61 if rng.random() > 0.004 else rng.randrange(61, 6 * 1440))
             versions = [(known, 100 + rng.random(), "backfill")]
-            while rng.random() < 0.003:
+            while rng.random() < (0.2 if hour.hour == 22 else 0.003):      # often one of the newest hours
                 known += pd.Timedelta(minutes=rng.randrange(1, 8 * 1440))
                 versions.append((known, None, "absent") if rng.random() < 0.4 else (known, 100 + rng.random(), "ok"))
             out += [("x", hour, value, flag, k) for k, value, flag in versions]
-        rows = pd.DataFrame(out, columns=["series_id", "event_ts_utc", "value", "quality_flag", "effective_ts"])
+        rows = pd.DataFrame(out, columns=NAMES)
         days = compass._Days(rows)
         late_days += int(days._late.sum())
         for t in sorted(pd.Timestamp("2026-01-20", tz="UTC") + pd.Timedelta(minutes=rng.randrange(55 * 1440)) for _ in range(25)):
             now = rows[rows["effective_ts"] <= t].drop_duplicates("event_ts_utc", keep="last")
+            assert days.known(t) == now.loc[now["quality_flag"] != "absent", "effective_ts"].max(), (seed, t)
             now = days_of(now.set_index("event_ts_utc")["value"].astype("float64").dropna())
             now = now[now["timestamp"] < t.normalize()].reset_index(drop=True)
             for period in ("1d", "1w", "1m"):

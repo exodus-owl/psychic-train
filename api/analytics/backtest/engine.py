@@ -117,11 +117,12 @@ def replay(market: Market, moments: Sequence[int], decide: Decide, account: Acco
             for name, wanted in decide(k, account.equity(known)).items():
                 due[name] = _Order(wanted, hours)
             k += 1
-        open_now = 0.0
+        open_now, some_open, booked = 0.0, False, account.booked      # as it was before a liquidation in this hour
         for name, leg in legs:
             p = account.positions.get(name)
             if p is None or not p.size:
                 continue
+            some_open = True
             open_now += p.size * leg.open[i]
             table, mark = leg.tiers(tiers, t)
             if mark:
@@ -141,9 +142,9 @@ def replay(market: Market, moments: Sequence[int], decide: Decide, account: Acco
             account.counts["liquidation-over-100k"] += notional > 100_000              # the exchange closes that in steps
             fills.append(Fill(t, name, -p.size, price))
             due.pop(name, None)                                      # flat until the next decision
-        if open_now:
+        if some_open:
             held_hours += 1
-            exposure += open_now * MICRO / account.booked if account.booked > 0 else 0.0
+            exposure += open_now * MICRO / booked if booked > 0 else 0.0
             account.check(prices)
         if account.booked <= 0:
             ruined = True

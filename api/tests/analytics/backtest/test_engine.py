@@ -105,6 +105,18 @@ def test_closed_inside_the_bar_and_then_flat():
     assert exact.account.counts["liquidations"] == 1                                         # at the price itself too
 
 
+def test_the_hour_of_a_liquidation_counts_with_the_account_before_it():
+    """Two times the account in X, one dollar left after the liquidation: the exposure is 2, not 20,000."""
+    run = go({"X": hours([100.0] * 24, low={2: 40.0})}, [5 * MIN], lambda k, e: {"X": 2 * e - 2.0}, leverage=2)
+    assert run.account.booked == 1_000_000 and run.held == 2
+    assert run.exposure == pytest.approx(2 * 1.9998 / 24)
+
+
+def test_two_legs_that_cancel_out_are_still_a_position():
+    run = go({"X": hours([100.0] * 5), "Y": hours([50.0] * 5)}, [5 * MIN], lambda k, e: {"X": 5_000.0, "Y": -5_000.0})
+    assert (run.held, run.exposure) == (4, 0.0)
+
+
 def test_a_short_and_orders_that_were_waiting():
     legs = {"X": hours([100] * 30, high={2: 200})}
     twap = Execution(mode="twap", twap_bars=6, latency_bars=0)
