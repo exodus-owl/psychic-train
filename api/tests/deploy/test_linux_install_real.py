@@ -277,7 +277,14 @@ def _made_set(root: Path, text: str) -> Path:
     return root / "set"
 
 
-def test_i_the_data_is_put_with_the_right_owners(tmp_path):
+def test_o_the_data_is_put_with_the_right_owners(tmp_path):
+    trial = Path("/etc/my_site/trial.env")
+    assert not trial.exists()                                        # test j took it away
+    for old in DATA.rglob("*"):                                      # what the tests above wrote
+        if old.is_file():
+            old.unlink()
+    (DATA / "state/research/experiments.sqlite3").touch()            # empty, as install.py makes it
+    assert install("--apply").returncode == 0
     one, two = _made_set(tmp_path / "one", "first"), _made_set(tmp_path / "two", "second")
     put = sh("/usr/bin/python3", SET, "put", str(one))
     assert put.returncode == 0 and "put: good. 9 files" in put.stdout, put
@@ -289,14 +296,10 @@ def test_i_the_data_is_put_with_the_right_owners(tmp_path):
     assert as_user("mysite-research", "cat", str(DATA / "cache/ohlcv/BTC/1d.parquet")).returncode != 0
     assert not look()["checks"]["folders"]
     assert "there is data" in sh("/usr/bin/python3", SET, "put", str(two)).stderr
+    got = sh("/usr/bin/python3", SET, "put", str(two), "--trial-again")
+    assert got.returncode == 1 and "the trial is over" in got.stderr and (DATA / "lake/data/main/x.parquet").read_text() == "first"
+    trial.write_text("SCREENER_REFRESH_WORKER=0\n")
     (DATA / "cache/left_by_the_trial.txt").write_text("old")
     assert sh("/usr/bin/python3", SET, "put", str(two), "--trial-again").returncode == 0
     assert (DATA / "lake/data/main/x.parquet").read_text() == "second" and not (DATA / "cache/left_by_the_trial.txt").exists()
-    trial = Path("/etc/my_site/trial.env")
-    kept_text = trial.read_text()
     trial.unlink()
-    got = sh("/usr/bin/python3", SET, "put", str(one), "--trial-again")
-    assert got.returncode == 1 and "the trial is over" in got.stderr
-    trial.write_text(kept_text)
-    trial.chmod(0o600)
-    assert (DATA / "lake/data/main/x.parquet").read_text() == "second"

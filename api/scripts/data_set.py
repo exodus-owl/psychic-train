@@ -315,7 +315,7 @@ def put(folder: Path, *, trial_again: bool = False, target: Path = Path(layout.D
     mine = {p for p in files_of(target) if under(p, OWN)}
     if there := [p for p in files_of(target) if p not in mine and not (p in empty and (target / p).stat().st_size == 0)]:
         if not trial_again:
-            raise Stop(f"there is data in {target} already ({len(there)} files). Over an earlier trial: --trial-again")
+            raise Stop(f"there is data in {target} already ({len(there)} files: {', '.join(there[:3])} ...). Over an earlier trial: --trial-again")
         if not layout.TRIAL.exists():
             raise Stop("the trial is over: this is the real data now, and it is not replaced")
         for path in there:
