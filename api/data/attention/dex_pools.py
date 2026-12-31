@@ -15,9 +15,16 @@ CHAIN_TABLE: dict[str, str] = {
     "polygon-pos": "polygon",
     "optimistic-ethereum": "optimism",
     "avalanche": "avalanche",
+    "sui": "sui",
+    "cardano": "cardano",
+    "cronos": "cronos",
+    "tron": "tron",
+    "hyperevm": "hyperevm",
+    "near-protocol": "near",
+    "hedera-hashgraph": "hedera",
 }
 
-CASE_SENSITIVE_CHAINS: frozenset[str] = frozenset({"solana"})
+CASE_SENSITIVE_CHAINS: frozenset[str] = frozenset({"solana", "sui", "cardano", "tron", "near", "hedera"})
 LIQUIDITY_FLOOR = 50_000.0
 PRICE_TOL = 0.10
 CAPPED_POOL_COUNT = 30
@@ -51,7 +58,7 @@ def map_chain(platform: str) -> str | None:
 
 
 def address_matches(a: str, b: str, chain: str) -> bool:
-    """Compare token addresses: exact on Solana, case-insensitive on EVM chains."""
+    """Compare token addresses: case-insensitive on EVM chains, exact on every other."""
     sa, sb = str(a or "").strip(), str(b or "").strip()
     if not sa or not sb:
         return False

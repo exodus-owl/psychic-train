@@ -25,7 +25,7 @@ P1A_NEW_STORES = frozenset({
 })
 P1B_NEW_STORES = frozenset({"telegram_channels", "news_gov"})
 P1C_NEW_STORES = frozenset({"dex_volume_ctx"})
-OI_SMALL_STORES = frozenset({"perp_oi_builder"})   # PEARL on a builder market of Hyperliquid (owner 31-12-26)
+OI_SMALL_STORES = frozenset({"perp_oi_builder", "perp_oi_cg"})   # PEARL, BGB, GT and WBT (owner 31-12-26)
 OI_CEX_STORES = frozenset({"perp_oi_cex"})   # Bybit / OKX open interest (owner approval 21-12-26)
 P2_NEW_STORES = frozenset({"github_dev_ev", "youtube_channels", "farcaster", "tiktok_rotated"})
 V3_STORES = frozenset({"wikipedia", "coingecko", "trends", "reddit", "xsearch", "hyperliquid_volume", "github_dev"})

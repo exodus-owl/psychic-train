@@ -40,6 +40,7 @@ function cellText(c: ReadinessCoverageCell): string {
 const REASON: Record<string, string> = {
   "few-voices": "too few different voices this week",
   "few-trades": "too few trades that day",
+  "too-small": "less than 100 dollars of fees a day",
 };
 
 function cellTitle(c: ReadinessCoverageCell): string {

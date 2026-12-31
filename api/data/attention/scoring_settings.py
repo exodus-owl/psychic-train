@@ -11,7 +11,7 @@ from statistics import mean
 from api.data.attention import source_catalog
 
 SKETCH_K = 16
-SETTING_KEYS = frozenset({"smoothing_k", "rising_threshold_pct", "breadth_floor", "history_gate", "end_date"})
+SETTING_KEYS = frozenset({"smoothing_k", "rising_threshold_pct", "breadth_floor", "history_gate", "end_date", "min_daily_median"})
 WINDOWS = (7, 30, 90)
 
 
@@ -22,6 +22,7 @@ class SourceSettings:
     breadth_floor: int = 0
     history_gate: str = "fixed:90"
     end_date: date | None = None
+    min_daily_median: float = 0.0      # below it, over 30 days, a value says nothing: one user more doubles it
 
 
 DEFAULTS = SourceSettings()
@@ -91,6 +92,10 @@ def validate_source_settings(block, *, version_name: str = "", recent: int = 7) 
                     raise ValueError(
                         f"discovery config: {version_name}source_settings[{src!r}].breadth_floor exceeds 16 (X-8)"
                     )
+        if "min_daily_median" in raw:
+            least = raw["min_daily_median"]
+            if isinstance(least, bool) or not isinstance(least, (int, float)) or not 0 <= least <= 1e9:
+                raise ValueError(f"discovery config: {version_name}source_settings[{src!r}].min_daily_median out of range")
         if "end_date" in raw and raw["end_date"] is not None:
             ed = raw["end_date"]
             try:
@@ -130,6 +135,7 @@ def settings_for(cfg_or_version: dict, src: str) -> SourceSettings:
             date.fromisoformat(raw["end_date"])
             if raw.get("end_date") is not None else DEFAULTS.end_date
         ),
+        min_daily_median=float(raw.get("min_daily_median", DEFAULTS.min_daily_median)),
     )
 
 

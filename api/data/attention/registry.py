@@ -54,6 +54,7 @@ STORE_SPECS: tuple[StoreSpec, ...] = (
     StoreSpec("perp_oi_hyperliquid", probe_exempt=True, evidence_required=True, kind="rolling"),
     StoreSpec("perp_oi_cex", probe_exempt=True, evidence_required=True, kind="market"),
     StoreSpec("perp_oi_builder", probe_exempt=True, evidence_required=True, kind="rolling"),
+    StoreSpec("perp_oi_cg", probe_exempt=True, kind="market"),       # encrypted, its days come from `perp_oi_small.history`
     StoreSpec("funding_binance", probe_exempt=True, evidence_required=True, kind="rolling"),
     StoreSpec("funding_hyperliquid", probe_exempt=True, evidence_required=True, kind="rolling"),
     StoreSpec("hl_volume_ctx", probe_exempt=True, evidence_required=True, kind="rolling"),
@@ -210,8 +211,12 @@ def read_series(source: str, symbol: str, today: date | None = None,
     if not is_probe_exempt(source) and source not in load_probe_records(probe_path):
         return SourceSeries(source, symbol, [], "not-probed", "no probe record")
     try:
-        pts = store.read_points(source, symbol)
-    except store.StoreReadError as exc:
+        if source == "perp_oi_cg":
+            from api.data.attention import perp_oi_small
+            pts = perp_oi_small.history(symbol)
+        else:
+            pts = store.read_points(source, symbol)
+    except (store.StoreReadError, OSError) as exc:
         return SourceSeries(source, symbol, [], "unavailable", str(exc))
     if today is not None:
         pts = [p for p in pts if p[0] < today]

@@ -80,7 +80,7 @@ def _maybe_propose_contracts(
     """Map verified contracts for coins that have none, straight into `coin_metadata.json` (owner 21-12-26: it
     should go automatically; no card). Only contracts `dex_contracts.build_proposal` verifies are written: a
     DexScreener pool with at least $50k liquidity whose price matches the coin's reference price."""
-    from api.data.attention import coverage_filler, dex_contracts, onboarding_store
+    from api.data.attention import coverage_filler, dex_contracts, onboarding_store, perp_oi_small
 
     missing = [s for s in eligible_symbols if s not in approved]
     if not missing:
@@ -90,12 +90,17 @@ def _maybe_propose_contracts(
         return "none"                                  # coins not fetched yet are simply not proposed today
 
     enr_doc = onboarding_store.read_json("enrichment.json")
+    enr_doc = enr_doc if isinstance(enr_doc, Mapping) else None
+    unpriced = [cid for cid, info in (platforms_doc.get("coins") or {}).items() if str(info.get("symbol") or "").upper() in missing
+                and dex_contracts.reference_price(str(info["symbol"]), today, coin_id=cid, enrichment_doc=enr_doc) is None]
+    prices = perp_oi_small.coin_prices(unpriced, now=now_dt, sleep=sleep) if unpriced else {}
     approved_doc = ov.read_approved(ov.COIN_METADATA)
     proposal = dex_contracts.build_proposal(
         platforms_doc,
         today=today,
         approved_metadata=approved_doc,
-        enrichment_doc=enr_doc if isinstance(enr_doc, Mapping) else None,
+        enrichment_doc=enr_doc,
+        prices=prices,
         universe_counts=universe_counts,
         client=client,
         sleep=sleep,

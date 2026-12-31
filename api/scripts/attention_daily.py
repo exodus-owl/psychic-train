@@ -45,7 +45,7 @@ REFRESH = (
     Step("pit", "pit"),
     Step("close_archive", "close_archive"),
     Step("perp_oi", "perp_oi", gate="attention_perp_oi", key=COINGECKO),
-    Step("dex_activity", "dex_activity", gate="attention_dex_activity"),
+    Step("dex_activity", "dex_activity", gate="attention_dex_activity", key=COINGECKO),
     Step("reddit", "reddit", gate="reddit"),
     Step("shadow_signals", "shadow_signals"),
     Step("calibration", "calibration"),

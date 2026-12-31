@@ -65,6 +65,7 @@
       "smoothing_k": 0,
       "rising_threshold_pct": 10,
       "breadth_floor": 0,
+      "min_daily_median": 100,
       "history_gate": "fixed:90"
     },
     "github_dev": {

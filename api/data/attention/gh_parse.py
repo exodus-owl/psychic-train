@@ -106,8 +106,8 @@ def build_batch_query(
     return "\n".join(parts)
 
 
-def parse_batch_response(payload: object, count: int) -> tuple[list[RepoPage], RateLimitInfo | None, bool]:
-    """Parse a GraphQL response into `(pages, rate_limit, rate_limited_error)`."""
+def parse_batch_response(payload: object, count: int, *, forks_ok: frozenset[int] = frozenset()) -> tuple[list[RepoPage], RateLimitInfo | None, bool]:
+    """Parse a GraphQL response into `(pages, rate_limit, rate_limited_error)`. A fork is skipped, but for the places in `forks_ok`."""
     if not isinstance(payload, dict):
         return [], None, False
     errors = payload.get("errors")
@@ -140,7 +140,7 @@ def parse_batch_response(payload: object, count: int) -> tuple[list[RepoPage], R
     for idx in range(count):
         alias = f"r{idx}"
         node = data.get(alias)
-        if not isinstance(node, dict) or node.get("isFork") or node.get("isArchived"):
+        if not isinstance(node, dict) or (node.get("isFork") and idx not in forks_ok) or node.get("isArchived"):
             pages.append(RepoPage(alias=alias, skipped=True, authors_by_day={}, has_next_page=False, end_cursor=None))
             continue
         ref = node.get("defaultBranchRef")

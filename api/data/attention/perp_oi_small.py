@@ -29,6 +29,7 @@ from api.data.attention import perp_fetch, source_halt, web_evidence
 from api.data.pair_trading import coingecko_client, coingecko_store, collector
 
 STORE_BUILDER = "perp_oi_builder"
+STORE_CG = "perp_oi_cg"                                              # this is a name only: `registry.read_series` asks `history`
 CG_SOURCE = "coingecko-derivatives-exchanges"
 FIRST_MAX, LATER_MAX = 0.10, 0.30
 
@@ -94,8 +95,17 @@ def _cg(ctx: collector.Context, path: str, params: dict, transport: httpx.Client
     return doc
 
 
-def _prices(ctx, markets: Iterable[Market], transport) -> dict[str, float]:
-    doc = _cg(ctx, "/simple/price", {"ids": ",".join(m.coin_id for m in markets), "vs_currencies": "usd"}, transport)
+def coin_prices(coin_ids: Iterable[str], *, now: datetime, sleep, transport: httpx.Client | None = None, ledger=None) -> dict[str, float]:
+    """CoinGecko's price of each coin, to check an address or a market against. Not kept anywhere. {} without an answer."""
+    ctx = collector.Context(clock=now.timestamp, sleep=sleep, **({"ledger": ledger} if ledger is not None else {}))
+    try:
+        return _prices(ctx, coin_ids, transport)
+    except Unavailable:
+        return {}
+
+
+def _prices(ctx, coin_ids: Iterable[str], transport) -> dict[str, float]:
+    doc = _cg(ctx, "/simple/price", {"ids": ",".join(coin_ids), "vs_currencies": "usd"}, transport)
     return {i: p for i, row in doc.items() if isinstance(row, dict) and (p := _positive(row.get("usd")))}
 
 
@@ -176,7 +186,7 @@ def run(symbols: Iterable[str], client: httpx.Client | None, today: date, sleep:
     ctx = collector.Context(clock=now_utc.timestamp, sleep=sleep, **({"ledger": ledger} if ledger is not None else {}))
     known, wrong, stored = accepted(), {}, 0
     try:
-        prices = _prices(ctx, markets, cg_transport)
+        prices = _prices(ctx, [m.coin_id for m in markets], cg_transport)
     except Unavailable:
         prices = {}
     hyperliquid_off = source_halt.is_halted("perp_oi", now=now_utc)[0]

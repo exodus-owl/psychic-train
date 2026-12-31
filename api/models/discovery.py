@@ -725,7 +725,7 @@ class ReadinessCoverageCell(BaseModel):
     ok: passes the history gate; filling: has data, counts from `counts_from`; waiting: nothing stored yet;
     no-market: no perp on the Binance or Hyperliquid list and no OI stored; ended: source retired; behind: enough
     history, but the page cannot use it today (newest day too old, recent days missing, or a zero base); measured: shown, but it
-    does not count in the score, `reason` says why (few-voices, few-trades)."""
+    does not count in the score, `reason` says why (few-voices, few-trades, too-small)."""
     source: str
     state: Literal["ok", "measured", "behind", "filling", "waiting", "no-market", "ended"]
     days: int = 0

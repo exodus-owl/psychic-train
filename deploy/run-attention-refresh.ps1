@@ -68,7 +68,7 @@ $steps = @(
 )
 $stepLogDir = Join-Path $script:MySiteLogDir 'attention-refresh-steps'
 
-# Demo key inherited from the task environment is captured and cleared immediately; it reaches only `enrichment` and `perp_oi`.
+# Demo key inherited from the task environment is captured and cleared immediately; it reaches only `enrichment`, `perp_oi` and `dex_activity`.
 $demoKey = [Environment]::GetEnvironmentVariable('PAIR_TRADING_COINGECKO_DEMO_KEY', 'Process')
 [Environment]::SetEnvironmentVariable('PAIR_TRADING_COINGECKO_DEMO_KEY', $null, 'Process')
 
@@ -143,7 +143,7 @@ foreach ($s in $steps) {
             Skip-AttentionStep -Name $s.Name -Why 'disabled by owner'
             continue
         }
-        if ($s.Name -eq 'perp_oi' -and -not [string]::IsNullOrWhiteSpace($demoKey)) { $stepEnv = @{ PAIR_TRADING_COINGECKO_DEMO_KEY = $demoKey } }
+        if (-not [string]::IsNullOrWhiteSpace($demoKey)) { $stepEnv = @{ PAIR_TRADING_COINGECKO_DEMO_KEY = $demoKey } }
     } elseif ($s.Gate) {
         if (-not $socialEnabled) {
             Skip-AttentionStep -Name $s.Name -Why 'disabled by owner'

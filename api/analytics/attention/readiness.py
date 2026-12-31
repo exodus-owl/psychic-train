@@ -191,8 +191,8 @@ def build_readiness(
             cell = _coverage_cell(src, sym, stores, today, probe_path, min_days,
                                   usable=lambda name, sr, k=k: discovery._series_source(
                                       src, {(name, sym): sr}, name, sym, end, recent, window, max_lag, k=k),
-                                  too_few=lambda name, s, src=src, floor=s_cfg.breadth_floor: discovery.below_floor(
-                                      src, sym, name, s, end, floor, discovery._breadth_for_day))
+                                  too_few=lambda name, s, points, src=src, settings=s_cfg: discovery.below_floor(
+                                      src, sym, name, s, end, settings, discovery._breadth_for_day, points))
             states[src] = "ok" if cell.state == "ok" else "unavailable"
             row.append(cell)
         coin_states[sym] = states
@@ -227,7 +227,7 @@ def _coverage_cell(src: str, sym: str, stores, today: date, probe_path: Path | N
     29-12-26: `usable(store, series)` is the page's own test (newest day within max_source_lag_days, every recent day there,
     a base above 0). A store with enough history that fails it is `behind`: the page leaves it out, so the coverage
     table no longer counts it (it did for APT, STX and FIL fees).
-    31-12-26: `usable` gives the change itself, and `too_few(store, change)` is the page's breadth floor: such a source is `measured`, shown
+    31-12-26: `usable` gives the change itself, and `too_few(store, change, points)` is the page's breadth floor: such a source is `measured`, shown
     and not counted. The page takes the first store that gives a change, so this does too."""
     best: ReadinessCoverageCell | None = None
     behind: ReadinessCoverageCell | None = None
@@ -236,8 +236,8 @@ def _coverage_cell(src: str, sym: str, stores, today: date, probe_path: Path | N
         if sr.state == "ok":
             change = usable(st_name, sr) if usable is not None else True
             if change:
-                if too_few is not None and too_few(st_name, change):
-                    return ReadinessCoverageCell(source=src, state="measured", days=len(sr.points), reason=_TOO_FEW[source_catalog.by_id(src).breadth_kind])
+                if too_few is not None and too_few(st_name, change, sr.points):
+                    return ReadinessCoverageCell(source=src, state="measured", days=len(sr.points), reason=_TOO_FEW.get(source_catalog.by_id(src).breadth_kind, "too-small"))
                 return ReadinessCoverageCell(source=src, state="ok", days=len(sr.points))
             if behind is None:
                 last = max(d for d, _ in sr.points).isoformat() if sr.points else None

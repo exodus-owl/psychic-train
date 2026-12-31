@@ -28,6 +28,7 @@ from urllib.parse import quote
 import httpx
 
 from api.data import cache
+from api.data.attention import coin_sources
 from api.data.attention.types import MIN_HISTORY_DAYS, SourceSeries
 
 SOURCE = "defillama"
@@ -195,7 +196,11 @@ def fetch_series(sym: str, client: httpx.Client, today: date) -> SourceSeries:
     try:
         saved = _read_map()
         choice = saved.get(sym)
-        if not _needs_resolve(sym, saved, today):
+        if reviewed := coin_sources.defillama(sym):                  # DefiLlama does not link these to their CoinGecko id
+            points = _fees(client, reviewed["kind"], reviewed["name"])
+            if (choice or {}).get("name") != reviewed["name"]:
+                _save_choice(sym, reviewed | {"v": MAP_VERSION})
+        elif not _needs_resolve(sym, saved, today):
             if _is_none(choice):
                 return SourceSeries(SOURCE, sym, [], "unavailable", "no protocol")
             points = _fees(client, choice["kind"], choice["name"])

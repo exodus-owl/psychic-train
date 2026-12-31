@@ -41,7 +41,7 @@ def _world(isolated_cache, tmp_path, monkeypatch):
         base = rng.choice([0.5, 1.0, 2.0, 5.0])
         voices = [f"{ci * 100 + j:016x}" for j in range(6 + 4 * (ci % 3))]
         for src in ("defillama", "wikipedia", "trends"):
-            b = rng.choice([5.0, 20.0, 80.0])
+            b = rng.choice([5.0, 20.0, 80.0]) * (100 if src == "defillama" else 1)            # above the floor for fees
             pts = [
                 (d, b * (1.0 + max(0.0, rng.gauss(0.5, 0.8)) if i >= N_HIST_DAYS - 14 else max(0.05, 1.0 + rng.gauss(0.0, 0.1))))
                 for i, d in enumerate(hist)
