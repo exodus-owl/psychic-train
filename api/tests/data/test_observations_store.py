@@ -66,9 +66,37 @@ def _drawing_body(revision: int, **overrides) -> DrawingCreate:
 
 
 @pytest.fixture
-def isolated_root(tmp_path, monkeypatch):
-    monkeypatch.setenv("SCREENER_DATA_ROOT", str(tmp_path))
-    return tmp_path
+def isolated_root(isolated_cache, monkeypatch):
+    root = isolated_cache.parent
+    monkeypatch.setenv("SCREENER_CACHE_ROOT", str(isolated_cache))
+    monkeypatch.setenv("SCREENER_DATA_ROOT", str(root))
+    return root
+
+
+@pytest.fixture
+def _ambient_live_root(tmp_path_factory, monkeypatch):
+    ambient = tmp_path_factory.mktemp("ambient_live")
+    ambient_cache = ambient / "cache"
+    ambient_cache.mkdir(parents=True)
+    monkeypatch.setenv("SCREENER_CACHE_ROOT", str(ambient_cache))
+    monkeypatch.setenv("SCREENER_DATA_ROOT", str(ambient))
+    monkeypatch.setattr(cache, "CACHE_ROOT", ambient_cache)
+    return ambient
+
+
+def test_isolated_root_never_writes_to_ambient_cache_or_data_root(_ambient_live_root, isolated_root):
+    # R2-1: even if ambient SCREENER_CACHE_ROOT, SCREENER_DATA_ROOT, and cache.CACHE_ROOT
+    # pointed at a live folder before isolated_root ran, nothing is written there.
+    assert cache.data_root() == isolated_root
+    store.create_drawing("ambient-check", _drawing_body(0), now_fn=lambda: T0)
+    store.create_observation(
+        ObservationCreate(revision=0, pillar="btc_war_room", kind="note", text="isolated"),
+        now_fn=lambda: T0,
+    )
+    assert not (_ambient_live_root / "observations").exists()
+    assert list((_ambient_live_root / "cache").iterdir()) == []
+    assert (isolated_root / "observations" / "drawings" / "ambient-check.jsonl").exists()
+    assert (isolated_root / "observations" / "notes" / "observations.jsonl").exists()
 
 
 def test_version_chain_and_immutable_history(isolated_root):
@@ -476,7 +504,12 @@ def test_subprocess_kill_mid_write_leaves_intact_chain(isolated_root):
         "        print('READY', flush=True)\n"
     )
     repo_root = Path(__file__).resolve().parents[3]
-    env = {**os.environ, "SCREENER_DATA_ROOT": str(isolated_root), "PYTHONPATH": str(repo_root)}
+    env = {
+        **os.environ,
+        "SCREENER_CACHE_ROOT": str(isolated_root / "cache"),
+        "SCREENER_DATA_ROOT": str(isolated_root),
+        "PYTHONPATH": str(repo_root),
+    }
     proc = subprocess.Popen(
         [sys.executable, "-c", writer_code],
         cwd=str(repo_root),

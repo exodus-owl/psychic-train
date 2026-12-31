@@ -60,16 +60,14 @@ logger = logging.getLogger(__name__)
 
 BarReader = Callable[[str, str], tuple[pd.DataFrame | None, datetime | None]]
 
-# Explicit map from per-row `source` values in cache OHLCV parquet files to canonical drawing `source_id`s (P4, 31-12-26).
+# Explicit map from per-row `source` values written by the Screener cache to canonical drawing `source_id`s (P4, 31-12-26).
+# Coins fetched from a fallback provider are stored under `<TICKER>@<PROVIDER>`, so plain-ticker lookups return `None`.
 CACHE_SOURCE_TO_ID: dict[str, str] = {
-    "binance": "binance-spot",
     "hyperliquid": "hyperliquid-perp",
-    "bybit": "bybit-spot",
-    "okx": "okx-spot",
-    "kraken": "kraken-spot",
-    "coinbase": "coinbase-spot",
     "gate": "gate-spot",
     "mexc": "mexc-spot",
+    "bigone": "bigone-spot",
+    "bitfinex": "bitfinex-spot",
 }
 
 _MIME_TO_EXT: dict[PictureMime, str] = {
