@@ -57,7 +57,12 @@ def test_the_worker_reads_whatever_the_site_does(root, monkeypatch):
     with cs.reader() as con:
         con.execute("SELECT 1").fetchall()
     assert worker() == "rows 3"                                       # a reader of the site opened and closed
-    write()
+    for _ in range(3):
+        write()
+        assert worker() == "rows 3"
+    with monkeypatch.context() as mp:
+        mp.setattr(cs, "_LONG_WAL", 0)
+        write()                                                       # this one empties the `-wal` first
     assert worker() == "rows 3"
     began = time.monotonic()
     assert cs.maintain() == () and time.monotonic() - began < cs.MAINTENANCE_WAIT_S / 2
@@ -88,9 +93,8 @@ def handle_of_python():
 
 
 def test_a_handle_of_pythons_sqlite_is_no_replacement(root):
-    """The next reader of the site that closes thinks it is the last one."""
+    """The next writer of the site that closes thinks it is the last one, and takes `-wal` and `-shm` away."""
     write()
     with handle_of_python():
-        with cs.reader() as con:
-            con.execute("SELECT count(*) FROM lake.series_registry").fetchall()
+        write()
         assert not worker().startswith("rows")

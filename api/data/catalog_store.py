@@ -298,12 +298,15 @@ def reader(*, threads: int = 1, memory_limit: str = "512MB") -> Iterator[duckdb.
 
 
 # A reader without write right on the folder (the calculation worker on the server) cannot open the catalog when nobody has it
-# open: SQLite then has to make `-wal` and `-shm` first. So on Linux the site keeps one connection open. Not a handle of Python's
-# `sqlite3`: that is another copy of SQLite, and in one process closing a file in one copy drops the locks of the other.
-# It stands outside `_LAKE_GATE`, so that maintenance never waits for it.
+# open: SQLite then has to make `-wal` and `-shm` first. So on Linux the site keeps it open. That takes an open transaction: DuckDB
+# closes the file after every other question. A new one after each write, before the old one goes, because SQLite cannot use the
+# `-wal` again from the start while somebody still reads in it; when it has grown long, the next writer has the file for itself for
+# a moment and empties it. Not a handle of Python's `sqlite3`: that is another copy of SQLite, and in one process closing a file in
+# one copy drops the locks of the other. All of it stands outside `_LAKE_GATE`, so that maintenance never waits for it.
 _KEEP = threading.Lock()
-_kept: duckdb.DuckDBPyConnection | None = None
+_kept: tuple[duckdb.DuckDBPyConnection, duckdb.DuckDBPyConnection] | None = None      # the store, and the transaction in it
 _keeping = False
+_LONG_WAL = 32 * 1024 ** 2
 
 
 def keep_open() -> None:
@@ -320,27 +323,35 @@ def let_go() -> None:
 
 
 def _hold() -> None:
+    """A transaction that has read something, in place of the one before."""
     global _kept
     with _KEEP:
-        if _kept is not None or not _keeping or not (lake_root() / "catalog.sqlite3").is_file():
+        if not _keeping or not (lake_root() / "catalog.sqlite3").is_file():
             return
-        con = None
+        store, old = _kept or (None, None)
         try:
-            con = _open(threads=1, memory_limit="64MB")
-            _attach(con, read_only=True)
-            con.execute("SELECT count(*) FROM lake.series_registry").fetchall()
-            _kept = con
+            if store is None:
+                store = _open(threads=1, memory_limit="64MB")
+                _attach(store, read_only=True)
+            new = store.cursor()
+            new.execute("BEGIN")
+            new.execute("SELECT count(*) FROM lake.series_registry").fetchall()
         except (duckdb.Error, LakeUnavailable) as e:         # the site works without it; only the worker cannot read
             log.warning("the store is not kept open: %s", type(e).__name__)
-            if con is not None:
-                con.close()
+            if store is not None:
+                store.close()                                # and with it every transaction
+            _kept = None
+            return
+        _kept = store, new
+        if old is not None:
+            old.close()
 
 
 def _drop() -> None:
     global _kept
     with _KEEP:
         if _kept is not None:
-            _kept.close()
+            _kept[0].close()
             _kept = None
 
 
@@ -348,6 +359,8 @@ def _drop() -> None:
 def _writer(*, threads: int = 1, memory_limit: str = "512MB") -> Iterator[duckdb.DuckDBPyConnection]:
     with writer_lock():
         catalog = lake_root() / "catalog.sqlite3"
+        if _kept is not None and (wal := lake_root() / "catalog.sqlite3-wal").is_file() and wal.stat().st_size > _LONG_WAL:
+            _drop()
         if not catalog.is_file():
             _open(threads=1, memory_limit=memory_limit).close()          # no extension, no half-made lake
             with _LAKE_GATE.exclusive():
@@ -361,10 +374,10 @@ def _writer(*, threads: int = 1, memory_limit: str = "512MB") -> Iterator[duckdb
             try:
                 _attach(con, read_only=False)
                 _create_schema(con)
-                _hold()
                 yield con
             finally:
                 con.close()
+                _hold()
 
 
 def _create_schema(con: duckdb.DuckDBPyConnection) -> None:

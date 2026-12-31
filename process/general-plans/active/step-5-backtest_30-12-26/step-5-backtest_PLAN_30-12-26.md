@@ -249,6 +249,7 @@ Close with a table: question, answer, source with date, confirmed or UNVERIFIED.
 - An order has to be filled before the next decision: waiting hours and parts together at most 24. Longer orders would be cancelled every day and never trade.
 - `degraded_policy = trade` is gone: a lane without a reading gives nothing to trade on.
 - At the end the position is sold, with costs.
+- **P15, two corrections by measurement.** An idle DuckDB connection does not keep the catalog open: DuckDB closes the file after every question. An open transaction does. It is renewed after each write, and when `-wal` passes 32 MB the next writer has the file for itself for a moment. And it is a *writer* that closes, not a reader, that takes `-wal` away beside a handle of Python's `sqlite3`.
 - A yardstick can meet a hole where the strategy had no position. It then says so (`not_possible`), and the result of the strategy stays.
 
 ## Validate Contract (D-53)
