@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from api.analytics import direction, direction_computed
 from api.analytics.direction_state.fast import SOURCES as FAST_SOURCES
 from api.analytics.direction_state.start_model import START_MODEL, StartModel
+from api.analytics.trading_policy import trading_allowed
 from api.data import direction_computed_store
 from api.data.direction_store import HistoryError, RevisionConflict
 from api.models.direction import ConfigureRequest, DirectionComputed, FastSettingsAnswer, InputDecision, RevisionRequest, SaveFastSettings
@@ -37,11 +38,25 @@ def _json(request: Request):
         raise HTTPException(415, detail='Direction decisions require application/json')
 
 
+def _attach_trading_allowed(snap: dict) -> dict:
+    """Attach `trading_allowed` at API serialization time outside digested source dicts so source tokens never change."""
+    out = dict(snap)
+    if isinstance(out.get('catalogue'), list):
+        out['catalogue'] = [{**s, 'trading_allowed': trading_allowed(s['id'])} for s in out['catalogue']]
+    if isinstance(out.get('inputs'), list):
+        out['inputs'] = [
+            {**item, 'source': {**item['source'], 'trading_allowed': trading_allowed(item['source']['id'])}}
+            if isinstance(item.get('source'), dict) else item
+            for item in out['inputs']
+        ]
+    return out
+
+
 @router.get('')
 def get_snapshot(request: Request):
     _query(request)
     with _errors():
-        return direction.snapshot()
+        return _attach_trading_allowed(direction.snapshot())
 
 
 @router.get('/history')

@@ -389,3 +389,46 @@ def test_the_index_is_built_once_a_minute(ask, monkeypatch):
     clock["now"] += 1
     ask()
     assert len(built) == 2
+
+
+def test_trading_allowed_mark_and_direction_token_invariance(ask):
+    from api.analytics import direction_listed, direction_sources
+    from api.analytics.trading_policy import trading_allowed
+    from api.routers import direction as direction_router
+
+    got = by_id(ask(limit=500))
+    # Raw exchange & FRED -> trading_allowed=True
+    assert got["ohlcv:hyperliquid-perp:BTC:1d:close"]["trading_allowed"] is True
+    assert got["macro:fred:WALCL:-:value"]["trading_allowed"] is True
+    assert got["funding:binance:BTC:-:rate"]["trading_allowed"] is True
+    # Bitview (HTF) & Farside -> trading_allowed=False
+    assert got["htf:justowling:BTC:1d:mvrv"]["trading_allowed"] is False
+    assert got["flows:farside:btc_spot:1d:net_flow_usd_m"]["trading_allowed"] is False
+    assert got["regime:justowling:etf_flows:1d:value"]["trading_allowed"] is False
+    # CoinMetrics & unknown identifiers -> trading_allowed=False
+    assert trading_allowed("onchain:coinmetrics:btc:1d:active_addresses") is False
+    assert trading_allowed("coinmetrics.btc.active_addresses") is False
+    assert trading_allowed("unknown:provider:BTC:1d:close") is False
+
+    # Direction tokens stay byte-identical when trading_allowed is attached at API serialization
+    today = pd.Timestamp("2026-12-02", tz="UTC")
+    days = pd.DataFrame({
+        "timestamp": pd.date_range("2026-05-01", periods=215, freq="D", tz="UTC"),
+        "open": 100.0, "high": 105.0, "low": 95.0, "close": 102.0, "volume": 10.0, "source": "test",
+    })
+    prices = direction_sources.price_sources(today, daily=lambda symbol, t: days)
+    assert len(prices) == 22
+    assert all("trading_allowed" not in s for s in prices)
+    listed = [direction_listed.described(e, direction_listed.Observation(last_day="2026-12-01", value=1.0, data_day="2026-12-01"), "2026-12-01") for e in direction_listed.LIST]
+    assert all("trading_allowed" not in s for s in listed)
+
+    raw_snap = {"catalogue": prices + listed, "inputs": [{"id": "i1", "source": prices[0]}]}
+    before_tokens = {s["id"]: s["token"] for s in raw_snap["catalogue"]}
+    wrapped = direction_router._attach_trading_allowed(raw_snap)
+    assert {s["id"]: s["token"] for s in wrapped["catalogue"]} == before_tokens
+    assert all(isinstance(s["trading_allowed"], bool) for s in wrapped["catalogue"])
+    assert all(s["trading_allowed"] is True for s in wrapped["catalogue"])
+    assert wrapped["inputs"][0]["source"]["token"] == before_tokens[prices[0]["id"]]
+    assert wrapped["inputs"][0]["source"]["trading_allowed"] is True
+    # Original dicts untouched
+    assert all("trading_allowed" not in s for s in raw_snap["catalogue"])
