@@ -741,6 +741,15 @@ class TelegramNotifier:
             except Exception:  # noqa: BLE001 - digest never fails if gate module is unavailable
                 return None, None
 
+        def _backup_line() -> str | None:
+            try:
+                from api.data import backup_age
+
+                return backup_age.line(now)
+            except Exception:  # noqa: BLE001 - digest never fails on the note about the backup
+                return "⚠️ Backup: its age could not be read."
+
+        backup_line = _backup_line()
         gate_line = _gate_line()
         exit_line_txt, self._last_digest_exit_day = _exit_line()
         self._last_digest_exit_line = exit_line_txt
@@ -759,6 +768,7 @@ class TelegramNotifier:
             lines = [
                 f"Daily Freshness Digest ({local_date} Europe/Brussels)",
                 f"Datasets: current={counts['current']} warning={counts['warning']} unavailable={counts['unavailable']} bootstrapping={counts['bootstrapping']} paused={counts['turned_off']}",
+                *([backup_line] if backup_line else []),             # high up: a long message is cut off at its end
                 "",
                 "RUNNING:",
             ]
