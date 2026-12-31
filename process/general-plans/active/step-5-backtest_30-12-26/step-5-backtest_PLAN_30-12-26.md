@@ -264,6 +264,20 @@ Close with a table: question, answer, source with date, confirmed or UNVERIFIED.
 - The yardsticks of a basket are `always-on` (signal +1 every day) and `constant-mix` (its average signal every day), with the same betas.
 - A coin without a perpetual on Hyperliquid gives `no-hl-perp`, for one coin as well.
 
+**Part 5 (31-12-26)**
+
+- **One set of rules for both sides.** A short is a long on mirrored bars (high and low change places, below zero). So X-S, the mirror of X0 to X3, is not written a second time. X0 is an exit with one channel; X1, X2 and X3 are the same with more lines that vote.
+- **The strategies keep nothing themselves.** They get their own book (only what was really filled) and give the legs they want, with a reason. A leg that comes back the same asks for no order, also when prices moved: a position is not made level every day.
+- A leg that never got room, or lost it all, is over. It comes back only by a new start.
+- **A fixed number of days** (`history_days`) goes into every level. Wilder's range depends on where the bars begin, so the order program with its own store of candles would otherwise give other numbers than the replay.
+- X1 is taken by its words: a vote that is withdrawn gives the part back, and that counts as a larger trade (the room of that day, and only with a reading). X3 decides on the close of Sunday; a leg that begins on another day begins whole.
+- X4 comes back only on the side of the last leg of that coin. X5 looks at what that side pays, so it holds for a short as well; an hour of funding that is missing opens nothing.
+- `spot_season` counts in coins. The kept part grows with what was really bought and never becomes smaller. Up spends the free money of the spot pocket; any other state than up and down does nothing.
+- `strong_weak` chooses nothing when a coin would stand at the top of both lists. A coin that changes sides goes out first and comes in at the next choice.
+- **Limits look at trades that open or enlarge;** a position that is held is never cut by one. What becomes smaller goes first and makes place. The side of a coin is free one decision after the last one left. A refused trade takes no side and no place. A whole position may always be closed, also below 10 dollars: whether the exchange takes that is a question for Step 9.
+- The loss of one coin alone is at most its margin (1 / leverage).
+- The adding to a position (Step V, C3) stands in `rules.py` for V-4 and is for longs only, as there.
+
 ## Validate Contract (D-53)
 
 Written by the checker (Antigravity, 30-12-26), who did not write this plan. Copied by the builder from `step-5-plan-check-r2_30-12-26.md`.
