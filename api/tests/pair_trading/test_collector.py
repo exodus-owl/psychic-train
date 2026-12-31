@@ -76,7 +76,7 @@ class Ledger:
                 return budget.Refused(host, "share-exhausted", now + wait)
             sleep(wait)
 
-    def snapshot(self, *, clock):
+    def snapshot(self, *, clock, only=None):
         now = clock()
         return {h: SimpleNamespace(used=self._used(h, now), share=r.windows[0].share,
                                    halted_until=self.halted[h] if self.halted.get(h, 0) > now else None)
@@ -219,7 +219,7 @@ def test_backfill_reads_the_ledger_only_for_a_series_with_something_left(tmp_pat
     install(tmp_path, monkeypatch)
     clock, ledger, calls, reads = Clock(DAY0), Ledger(), [], []
     real = ledger.snapshot
-    monkeypatch.setattr(ledger, "snapshot", lambda *, clock: reads.append(1) or real(clock=clock))
+    monkeypatch.setattr(ledger, "snapshot", lambda *, clock, only: reads.append(only) or real(clock=clock))
     src = {"binance-spot": Source("api.binance.com", calls=calls), "bybit-spot": Source("api.bybit.com", calls=calls)}
     ctx = _ctx(clock, ledger, src)
     keys = [(cid, sid, m.market, iv) for cid, sid, m in collector.series("bars", now=ctx.now())
@@ -238,6 +238,16 @@ def test_backfill_reads_the_ledger_only_for_a_series_with_something_left(tmp_pat
     del ctx.exhausted[gap]
     collector._backfill(ctx)
     assert len(reads) == 1 and [c[:2] for c in calls] == [("BTCUSDT", "1h")] and calls[0][3] == DAY0 - timedelta(hours=2)
+
+
+def test_a_sweep_asks_the_ledger_for_the_host_of_the_series_alone(tmp_path, monkeypatch, isolated_cache):
+    """Every minute, for 200 series: the files of all 37 hosts each time were 10 MB a sweep."""
+    install(tmp_path, monkeypatch)
+    ledger, asked = Ledger(), []
+    real = ledger.snapshot
+    monkeypatch.setattr(ledger, "snapshot", lambda *, clock, only: asked.append(only) or real(clock=clock))
+    collector._sweep("1m", "bars")(_ctx(Clock(DAY0 + timedelta(hours=1)), ledger, {"binance-spot": Source("api.binance.com"), "bybit-spot": Source("api.bybit.com")}))
+    assert set(asked) == {"api.binance.com", "api.bybit.com"}
 
 
 def test_a_failed_coin_is_recorded_and_the_rest_continue(tmp_path, monkeypatch, isolated_cache):

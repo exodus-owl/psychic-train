@@ -233,7 +233,7 @@ def _retention_start(interval: str, now: datetime) -> datetime:
 
 
 def _halted(ctx: Context, host: str) -> bool:
-    snap = ctx.ledger.snapshot(clock=ctx.clock).get(host)
+    snap = ctx.ledger.snapshot(clock=ctx.clock, only=host).get(host)
     return bool(snap and snap.halted_until)
 
 
@@ -357,8 +357,8 @@ def _backfill(ctx: Context) -> JobResult:
             step = timedelta(seconds=bar_store.STEP_S[interval])
             if first is None or first - step < pd.Timestamp(target):
                 continue
-            # Only for a series with something left to ask: a snapshot reads the ledger file of every host.
-            snap = ctx.ledger.snapshot(clock=ctx.clock).get(host)
+            # Only for a series with something left to ask: a snapshot reads the ledger file of the host.
+            snap = ctx.ledger.snapshot(clock=ctx.clock, only=host).get(host)
             if snap is None or snap.halted_until or snap.used * 2 >= snap.share:
                 full.add(host)
                 break

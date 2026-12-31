@@ -486,11 +486,13 @@ def report(host: str, *, used_weight_header: int | None, status: int | None = No
         _write(host, state)
 
 
-def snapshot(*, clock: Callable[[], float] = time.time) -> dict[str, HostBudget]:
-    """Read-only view per host in the share file (for `/collection`). Reads without the lock."""
+def snapshot(*, clock: Callable[[], float] = time.time, only: str | None = None) -> dict[str, HostBudget]:
+    """Read-only view per host in the share file (for `/collection`), or of one host: every host is a file. Reads without the lock."""
     now = clock()
     out = {}
     for host, row in load_shares().items():
+        if only not in (None, host):
+            continue
         state = _norm(_read(host), row, now)
         main = row.windows[0]
         used, _ = _used(state, main, now, True)
