@@ -177,7 +177,7 @@ SQLITE_CONNECT_ALLOWLIST: frozenset[str] = frozenset({
 
 # Rule 4 keeps the site's own data behind `cache.py`. These write a copy in a folder of their own, on a server where only
 # Python's standard library is there yet, so they cannot import it.
-STANDALONE_REPLACE_ALLOWLIST: frozenset[str] = frozenset({"api/scripts/data_set.py"})
+STANDALONE_REPLACE_ALLOWLIST: frozenset[str] = frozenset({"api/scripts/data_set.py", "api/scripts/data_send.py"})
 
 DUCKDB_CONNECT_ALLOWLIST: frozenset[str] = frozenset({
     "api/data/cache.py",

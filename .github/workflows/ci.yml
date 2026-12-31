@@ -147,7 +147,7 @@ jobs:
       - uses: astral-sh/setup-uv@v3
       - run: uv sync --project api --frozen
       - run: uv run --project api python -m api.scripts.install_duckdb_extensions
-      - run: uv run --project api pytest api/tests/deploy/test_set_between_systems.py -v -n 0
+      - run: uv run --project api python -m pytest api/tests/deploy/test_set_between_systems.py -v -n 0
       - uses: actions/upload-artifact@v4
         with: { name: set-from-windows, path: made, if-no-files-found: error, include-hidden-files: true, retention-days: 1 }
 
@@ -164,7 +164,7 @@ jobs:
       - run: uv run --project api python -m api.scripts.install_duckdb_extensions
       - uses: actions/download-artifact@v4
         with: { name: set-from-windows, path: "../made" }
-      - run: uv run --project api pytest api/tests/deploy/test_set_between_systems.py -v -n 0
+      - run: uv run --project api python -m pytest api/tests/deploy/test_set_between_systems.py -v -n 0
 
   e2e-build:
     name: e2e — build web & seed fixture
