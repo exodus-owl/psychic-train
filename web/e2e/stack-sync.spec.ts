@@ -180,13 +180,38 @@ test.describe("SyncedStack E2E (S3-G4, S3-G8, S3-G9)", () => {
     expect(wheelQueries).toBeLessThanOrEqual(2);
     await expect(page.locator('[data-testid="quant-stack-canvas"] canvas').first()).toBeVisible();
 
+    // R2-1: after a zoom, setting "As known on" MUST send a fresh query with as_of_ms
+    const asOfPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes("/api/catalog/query") &&
+        res.request().method() === "POST" &&
+        (res.request().postDataJSON() as { as_of_ms?: number | null }).as_of_ms !== null,
+    );
+    await page.getByTestId("workbench-asof-input").fill("2026-03-01T00:00");
+    const asOfRes = await asOfPromise;
+    expect(asOfRes.status()).toBe(200);
+
+    // R2-2: pressing 180d and then zooming keeps the zoom without an extra fit reset
+    await page.getByTestId("wb-range-180d").click();
+    await page.waitForTimeout(400);
+    const beforePostPresetZoom = queries.length;
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + 60);
+    for (let i = 0; i < 15; i += 1) {
+      await page.mouse.wheel(0, -120);
+    }
+    await page.waitForTimeout(500);
+    const postPresetZoomQueries = queries.length - beforePostPresetZoom;
+    expect(postPresetZoomQueries).toBeGreaterThanOrEqual(1);
+    expect(postPresetZoomQueries).toBeLessThanOrEqual(2);
+
     expect(pageErrors).toEqual([]);
   });
 
-  test("S3-G9 perf probe: 6 panes x 3,200 points has 0 React re-renders during pointer sweep", async ({ page }) => {
+  test("S3-G9 perf probe: 6 panes x 3,200 points draw latency, readout p95, and 0 React re-renders", async ({ page }) => {
     const pageErrors: string[] = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));
 
+    let responseServedAt = 0;
     await page.route("**/api/catalog/series*", async (route) => {
       await route.fulfill({
         status: 200,
@@ -196,6 +221,7 @@ test.describe("SyncedStack E2E (S3-G4, S3-G8, S3-G9)", () => {
     });
     await page.route("**/api/catalog/query", async (route) => {
       const body = route.request().postDataJSON() as { from_ms: number; to_ms: number };
+      responseServedAt = Date.now();
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -206,16 +232,30 @@ test.describe("SyncedStack E2E (S3-G4, S3-G8, S3-G9)", () => {
     await page.setViewportSize({ width: 1600, height: 960 });
     await page.goto(`/workbench?panes=${encodeSixPanes()}&from=${BASE_MS}&to=${BASE_MS + 120 * DAY_MS}`);
     await expect(page.locator('[data-testid="quant-stack-canvas"] canvas').first()).toBeVisible();
-    await page.waitForTimeout(200);
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+    const firstDrawMs = Date.now() - responseServedAt;
+    // Target <= 150ms locally; 1500ms CI guard catches any 10x regression on shared runners (R2-3)
+    expect(firstDrawMs).toBeLessThanOrEqual(1500);
+
+    // Wait past the 250ms range-change debounce so initial mount settles before sweeping pointer
+    await page.waitForTimeout(400);
 
     const stack = page.getByTestId("quant-synced-stack");
     const rendersBefore = Number(await stack.getAttribute("data-render-count"));
     const canvasBox = (await page.getByTestId("quant-stack-canvas").boundingBox())!;
 
+    const latencies: number[] = [];
     for (let i = 0; i < 20; i += 1) {
+      const t0 = Date.now();
       await page.mouse.move(canvasBox.x + canvasBox.width * (0.2 + i * 0.03), canvasBox.y + 60);
+      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+      latencies.push(Date.now() - t0);
     }
-    await page.waitForTimeout(100);
+    latencies.sort((a, b) => a - b);
+    const p95 = latencies[Math.floor(latencies.length * 0.95)];
+    // Target <= 16ms locally; 160ms CI guard catches any 10x regression on shared runners (R2-3)
+    expect(p95).toBeLessThanOrEqual(160);
+
     const rendersAfter = Number(await stack.getAttribute("data-render-count"));
     expect(rendersAfter).toBe(rendersBefore);
     expect(pageErrors).toEqual([]);

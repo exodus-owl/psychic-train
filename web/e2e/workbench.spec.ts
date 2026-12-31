@@ -70,14 +70,25 @@ test.describe("Workbench page (Step 3 PR 4)", () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    // Open series picker, verify OHLC add succeeds without 422 (R1-1)
+    // Open series picker, search for daily close with OHLC group, add OHLC and verify 200 + kind="ohlc" (R1-1, R2-4)
     await page.getByTestId("workbench-toggle-picker").click();
     await expect(page.getByTestId("series-picker")).toBeVisible();
+    await page.getByTestId("picker-search").fill(":1d:close");
     const ohlcBtn = page.locator('[data-testid^="picker-add-ohlc-"]').first();
-    if ((await ohlcBtn.count()) > 0) {
-      await ohlcBtn.click();
-      await expect(page.getByTestId("quant-stack-fetch-error")).toHaveCount(0);
-    }
+    await expect(ohlcBtn).toBeVisible();
+    const ohlcQueryPromise = page.waitForResponse(
+      (res) => res.url().includes("/api/catalog/query") && res.request().method() === "POST",
+    );
+    await ohlcBtn.click();
+    const ohlcRes = await ohlcQueryPromise;
+    expect(ohlcRes.status()).toBe(200);
+    const ohlcBody = ohlcRes.request().postDataJSON() as {
+      panes: Array<{ series: Array<{ kind: string; series_id: string | null; ohlc_group: string | null }> }>;
+    };
+    const ohlcSeries = ohlcBody.panes.flatMap((p) => p.series).filter((s) => s.kind === "ohlc");
+    expect(ohlcSeries.length).toBeGreaterThanOrEqual(1);
+    expect(ohlcSeries.every((s) => s.series_id === null && typeof s.ohlc_group === "string")).toBe(true);
+    await expect(page.getByTestId("quant-stack-fetch-error")).toHaveCount(0);
 
     // URL round-trip: reload with explicit panes + from + to + asof + mutable series refusal
     await page.route("**/api/catalog/series*", async (route) => {

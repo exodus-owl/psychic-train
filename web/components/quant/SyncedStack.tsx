@@ -279,6 +279,12 @@ function SyncedStackInner({
   onVisibleRangeChangeRef.current = onVisibleRangeChange;
   const lastBusRangeRef = useRef<readonly [number, number] | null>(null);
   const lastZoomRangeRef = useRef<readonly [number, number] | null>(null);
+  const prevQueryDepsRef = useRef<{
+    dataQueryKey: string;
+    scope: CatalogScope;
+    asOfMs: number | null;
+    rangeResetSeq: number;
+  } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
   const [theme, setTheme] = useState<ChartTheme>(() => resolveChartTheme());
@@ -419,8 +425,14 @@ function SyncedStackInner({
     if (!bus) return;
     return bus.subscribe((state, source) => {
       const nextBrush = getBrush(state);
-      brushRef.current = nextBrush;
-      setBrushMs(nextBrush);
+      const prevBrush = brushRef.current;
+      const brushChanged =
+        (nextBrush === null) !== (prevBrush === null) ||
+        (nextBrush !== null && prevBrush !== null && (nextBrush[0] !== prevBrush[0] || nextBrush[1] !== prevBrush[1]));
+      if (brushChanged) {
+        brushRef.current = nextBrush;
+        setBrushMs(nextBrush);
+      }
       writeReadoutAt(state.cursorMs, false);
 
       // R1-6: honour rangeMs set on the bus (e.g. BrushActions "Zoom to selection")
@@ -525,9 +537,18 @@ function SyncedStackInner({
   }, [panes]);
 
   useEffect(() => {
-    // If fromMs/toMs came back from our own pan/zoom notification, skip redundant fit refetch.
+    const prev = prevQueryDepsRef.current;
+    const onlyRangeChanged =
+      prev !== null &&
+      prev.dataQueryKey === dataQueryKey &&
+      prev.scope === scope &&
+      prev.asOfMs === asOfMs &&
+      prev.rangeResetSeq === rangeResetSeq;
+    prevQueryDepsRef.current = { dataQueryKey, scope, asOfMs, rangeResetSeq };
+
+    // R2-1 & R2-2: only skip when NOTHING but fromMs/toMs changed AND it matches our own pan/zoom echo.
     const own = lastZoomRangeRef.current;
-    if (own && own[0] === fromMs && own[1] === toMs && rangeResetSeq === 0 && responseRef.current) {
+    if (onlyRangeChanged && own && own[0] === fromMs && own[1] === toMs && responseRef.current) {
       return;
     }
     lastZoomRangeRef.current = null;

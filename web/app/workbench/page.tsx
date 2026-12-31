@@ -52,7 +52,8 @@ function toPaneDefs(specs: readonly WorkbenchPaneSpec[], metaMap: ReadonlyMap<st
     stretch: p.stretch,
     scaleMode: p.scale === "log" ? "log" : "linear",
     series: p.series.map((s) => {
-      const meta = s.seriesId ? metaMap.get(s.seriesId) : undefined;
+      const lookupId = s.seriesId ?? (s.ohlcGroup ? `${s.ohlcGroup}:close` : undefined);
+      const meta = lookupId ? metaMap.get(lookupId) : undefined;
       return {
         refId: s.refId,
         kind: s.kind,
@@ -137,9 +138,13 @@ function WorkbenchInner() {
     } else if (!initializedDefaultRef.current) {
       initializedDefaultRef.current = true;
       void (async () => {
-        // Low: prefer BTC candles when the catalog has them, else fall back to first available series
-        let res = await fetchCatalogSeries({ q: "BTC", limit: 20 }, { signal: controller.signal });
+        // Low: prefer BTC daily candles when the catalog has them, else fall back to first available series
+        let res = await fetchCatalogSeries({ q: ":BTC:1d:close", limit: 10 }, { signal: controller.signal });
         let chosen = res.series.find((s) => Boolean(s.ohlc_group)) ?? res.series[0];
+        if (!chosen && !controller.signal.aborted) {
+          res = await fetchCatalogSeries({ q: "BTC", limit: 20 }, { signal: controller.signal });
+          chosen = res.series.find((s) => Boolean(s.ohlc_group)) ?? res.series[0];
+        }
         if (!chosen && !controller.signal.aborted) {
           res = await fetchCatalogSeries({ limit: 4 }, { signal: controller.signal });
           chosen = res.series[0];

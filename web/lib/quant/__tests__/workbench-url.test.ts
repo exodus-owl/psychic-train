@@ -126,6 +126,6 @@ describe("workbench-url codec", () => {
         ],
       },
     ]);
-    expect(ids).toEqual(["s1", "s2"]);
+    expect(ids).toEqual(["s1", "s2", "g1:close"]);
   });
 });

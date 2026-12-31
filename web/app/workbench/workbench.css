@@ -36,12 +36,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
-  padding: 5px 10px;
+  gap: 4px 8px;
+  padding: 4px 8px;
   border: 1px solid var(--rule);
   border-radius: 6px;
   background: var(--paper-2);
-  min-height: 40px;
+  min-height: 38px;
 }
 
 .wb-ctrl-inline {
@@ -283,8 +283,9 @@
 }
 
 .wb-share-input {
-  min-width: 180px;
-  max-width: 300px;
+  width: 140px;
+  min-width: 110px;
+  max-width: 240px;
   font-family: var(--font-mono, monospace);
 }
 

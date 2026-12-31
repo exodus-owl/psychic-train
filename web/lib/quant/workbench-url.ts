@@ -216,12 +216,13 @@ export function maxIdNumber(panes: readonly WorkbenchPaneSpec[]): number {
   return max;
 }
 
-/** Collects all unique `seriesId`s referenced across panes for batch resolution (`GET /api/catalog/series?ids=...`). */
+/** Collects all unique `seriesId`s (and `<ohlcGroup>:close` for OHLC) for batch resolution (`GET /api/catalog/series?ids=...`). */
 export function collectPaneSeriesIds(panes: readonly WorkbenchPaneSpec[]): string[] {
   const ids = new Set<string>();
   for (const p of panes) {
     for (const s of p.series) {
       if (s.seriesId) ids.add(s.seriesId);
+      else if (s.ohlcGroup) ids.add(`${s.ohlcGroup}:close`);
     }
   }
   return [...ids];

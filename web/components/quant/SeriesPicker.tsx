@@ -22,7 +22,8 @@ export const CATALOG_DOMAINS = [
 export const CATALOG_CADENCES = ["15m", "1h", "2h", "4h", "8h", "1d", "1w", "event"] as const;
 
 const PAGE_LIMIT = 60;
-const MAX_CURSOR_PAGES = 25;
+const CADENCE_SCAN_PAGE_LIMIT = 500;
+const MAX_CURSOR_PAGES = 32;
 
 export interface SeriesPickerProps {
   onAddSeries: (meta: SeriesMeta, mode: "line" | "ohlc", targetPaneId: string | null) => void;
@@ -64,6 +65,7 @@ export function SeriesPicker({
   const [targetPane, setTargetPane] = useState<string>("");
   const [items, setItems] = useState<SeriesMeta[]>([]);
   const [hasMore, setHasMore] = useState(false);
+  const [scannedCount, setScannedCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,7 +80,9 @@ export function SeriesPicker({
         const collected: SeriesMeta[] = [];
         let cursor: string | undefined = undefined;
         let more = false;
+        let scanned = 0;
         const maxPages = needle ? MAX_CURSOR_PAGES : 1;
+        const pageLimit = needle ? CADENCE_SCAN_PAGE_LIMIT : PAGE_LIMIT;
 
         for (let page = 0; page < maxPages; page += 1) {
           const res = await fetchCatalogSeries(
@@ -87,7 +91,7 @@ export function SeriesPicker({
               domain: domain || undefined,
               family: family.trim() || undefined,
               vintage_class: vintageClass || undefined,
-              limit: PAGE_LIMIT,
+              limit: pageLimit,
               cursor,
             },
             { signal: controller.signal, fetchImpl },
@@ -95,10 +99,11 @@ export function SeriesPicker({
           if (controller.signal.aborted) return;
 
           for (const s of res.series) {
+            scanned += 1;
             if (!needle || s.cadence.toLowerCase() === needle) {
               collected.push(s);
               if (collected.length >= PAGE_LIMIT) {
-                more = Boolean(res.next_cursor) || res.series.length > 0;
+                more = Boolean(res.next_cursor) || scanned < res.series.length;
                 break;
               }
             }
@@ -115,6 +120,7 @@ export function SeriesPicker({
         if (!controller.signal.aborted) {
           setItems(collected);
           setHasMore(more);
+          setScannedCount(scanned);
         }
       })()
         .catch((err) => {
@@ -281,7 +287,7 @@ export function SeriesPicker({
 
       {hasMore && (
         <div className="wb-picker__more" data-testid="picker-has-more">
-          Showing first {items.length} matches — more series exist, refine your search or filters.
+          Showing first {items.length} matches (looked at {scannedCount} series) — refine your search or filters.
         </div>
       )}
     </section>
