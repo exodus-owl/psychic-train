@@ -146,7 +146,7 @@ def clean_rows(source: str, symbol: str) -> dict[date, web_evidence.EvidenceRow]
     lag = known_lag_days(source)
     return {
         d: r for d, r in rows.items()
-        if not r.backfilled and r.collected_at.date() <= d + timedelta(days=lag)
+        if readable(source, r) and not r.backfilled and r.collected_at.date() <= d + timedelta(days=lag)
     }
 
 
@@ -171,10 +171,14 @@ READ_METHODS: dict[str, frozenset[str]] = {
 }
 
 
+def readable(source: str, row: web_evidence.EvidenceRow) -> bool:
+    return source not in READ_METHODS or row.method in READ_METHODS[source]
+
+
 def counts_for_scoring(source: str, row: web_evidence.EvidenceRow, lag: int) -> bool:
     """True when the evidence row counts for the history gate and scoring: known at time, or an archive row
     of a named store and method (SCORING_ARCHIVE_METHODS: exchange OI, GitHub commit history)."""
-    if source in READ_METHODS and row.method not in READ_METHODS[source]:
+    if not readable(source, row):
         return False
     if not row.backfilled and row.collected_at.date() <= row.date + timedelta(days=lag):
         return True

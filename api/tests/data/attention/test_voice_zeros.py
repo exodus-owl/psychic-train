@@ -84,11 +84,13 @@ def test_two_of_twenty_channels_cut_off_is_still_a_measured_day(lists):
     assert "zeros=1" in _go(farcaster, _farcaster(endless=2))        # 90%, the bar that Telegram has
 
 
-def test_a_coin_that_is_always_named_does_not_get_a_sudden_zero(lists):
+@pytest.mark.parametrize("method, zeros", [(farcaster.METHOD, 0), ("neynar-farcaster-channels", 1)], ids=["real days", "days before there were zeros"])
+def test_a_coin_that_is_always_named_does_not_get_a_sudden_zero(lists, method, zeros):
+    """Ten days with twelve voices. Of the first version they prove nothing: the quiet days between them were not kept."""
     for back in range(2, 12):
         web_evidence.commit_points("farcaster", "BTC", [(YESTERDAY - timedelta(days=back), 12.0, False, "neynar", {"voices": 12})],
-                                   now=NOW - timedelta(days=back - 1), method=farcaster.METHOD)
-    assert "zeros=0" in _go(farcaster, _farcaster())
+                                   now=NOW - timedelta(days=back - 1), method=method)
+    assert f"zeros={zeros}" in _go(farcaster, _farcaster())
 
 
 @pytest.mark.parametrize("module, old", [(farcaster, "neynar-farcaster-channels"), (youtube_channels, "youtube-channels-v3")])
@@ -105,6 +107,15 @@ def test_the_days_before_there_were_zeros_are_no_base(isolated_cache, module, ol
     assert got.points == [(TODAY - timedelta(days=2), 0.0), (TODAY - timedelta(days=1), 0.0)]
     assert registry.read_series(module.STORE_NAME, "AAA", TODAY, min_days=30).counts_from == TODAY + timedelta(days=27)
     assert len(store.read_points(module.STORE_NAME, "AAA")) == 12     # nothing is thrown away
+
+
+@pytest.mark.parametrize("module, old", [(farcaster, "neynar-farcaster-channels"), (youtube_channels, "youtube-channels-v3")])
+def test_the_voices_of_those_days_do_not_count_either(isolated_cache, module, old):
+    who = [f"{i:016x}" for i in range(12)]
+    day = TODAY - timedelta(days=1)
+    for symbol, method in (("OLD", old), ("NEW", module.METHOD)):
+        web_evidence.commit_points(module.STORE_NAME, symbol, [(day, 12.0, False, "x", {"voices": 12, "voice_sketch": who})], now=NOW, method=method)
+    assert discovery._breadth_for_day(module.STORE_NAME, "OLD", day) == 0 and discovery._breadth_for_day(module.STORE_NAME, "NEW", day) == 12
 
 
 def test_the_method_that_is_written_is_the_one_that_is_read():

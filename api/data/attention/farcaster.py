@@ -22,6 +22,7 @@ from api.data.attention import (
     voice_commit,
     voice_day,
     voice_lists,
+    web_evidence,
 )
 from api.data.pair_trading import budget, sources as pt_sources
 
@@ -169,9 +170,14 @@ def run(
 
     written = coins_written = zeros = 0
     if cov_ok and canary_ok:
-        written, coins_written, zeros = voice_commit.commit_voices(
-            STORE_NAME, yesterday, coin_voices, provider=PROVIDER, method=METHOD, now=now_utc, reached=reached, listed=listed_n,
+        rows = voice_commit.voice_rows(
+            STORE_NAME, yesterday, coin_voices, provider=PROVIDER, reached=reached, listed=listed_n,
             zeros_ok=voice_day.coverage_ok(listed_n - len(states), listed_n, floor=MIN_SWITCH_ON_CHANNELS))
+        for sym, row in rows.items():
+            new = web_evidence.commit_points(STORE_NAME, sym, [row], now=now_utc, method=METHOD)
+            written += new
+            coins_written += bool(new and row[1])
+            zeros += bool(new and not row[1])
 
     reason = "ok" if (cov_ok and canary_ok) else ("coverage" if not cov_ok else "canary")
     voice_commit.write_completeness(

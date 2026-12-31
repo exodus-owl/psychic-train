@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 import json
 import math
 from pathlib import Path
@@ -73,10 +73,16 @@ def day_is_written(store_name: str, day: date) -> bool:
 
 
 def trailing_median(store_name: str, symbol: str, day: date, *, window_days: int = 28) -> voice_day.Median:
-    """Compute the trailing 28-day median strictly before `day`; never turns unreadable into 0."""
+    """Compute the trailing 28-day median strictly before `day`; never turns unreadable into 0. Days from before a store kept zeros are
+    left out: of a coin that was named on two days in a month they hold only those two."""
+    from api.data.attention import registry
+
     try:
         points = store.read_points(store_name, symbol)
-    except store.StoreReadError:
+        if store_name in registry.READ_METHODS:
+            rows = web_evidence.read_rows(store_name, symbol)
+            points = [(d, v) for d, v in points if d in rows and registry.readable(store_name, rows[d])]
+    except (store.StoreReadError, OSError, ValueError, KeyError, TypeError):
         return voice_day.Median(None, "unreadable")
 
     start = day - timedelta(days=window_days)
@@ -124,25 +130,21 @@ def build_row(
     return (day, float(day_value.value), False, provider, extra)
 
 
-def commit_voices(store_name: str, day: date, voices: Mapping[str, set[str]], *, provider: str, method: str, now: datetime,
-                  reached: int, listed: int, zeros_ok: bool) -> tuple[int, int, int]:
-    """One complete day of a list of channels: per coin the number of voices. Returns (days written, coins with a voice, zeros).
+def voice_rows(store_name: str, day: date, voices: Mapping[str, set[str]], *, provider: str, reached: int, listed: int,
+               zeros_ok: bool) -> dict[str, tuple[date, float, bool, str, dict[str, object]]]:
+    """One complete day of a list of channels: per coin the row for `web_evidence.commit_points`, its value the number of voices.
 
     A coin nobody named gets a 0 only when `zeros_ok` (enough channels were read to the end of the day) and its usual number is
     small, the rule Telegram has (`voice_day.zero_ok`): a coin that is named by ten voices every day and by none today is more likely
     a fault of ours."""
-    written = coins = zeros = 0
+    out = {}
     for symbol, who in sorted(voices.items()):
-        if not who:
-            if not zeros_ok or not voice_day.zero_ok(True, True, trailing_median(store_name, symbol, day)):
-                continue
+        if not who and not (zeros_ok and voice_day.zero_ok(True, True, trailing_median(store_name, symbol, day))):
+            continue
         sketch = sorted(who)[:voice_day.SKETCH_K]
-        extra = {"voices": len(who), "listed": listed, "reached": reached, **({"voice_sketch": sketch} if sketch else {})}
-        new = web_evidence.commit_points(store_name, symbol, [(day, float(len(who)), False, provider, extra)], now=now, method=method)
-        written += new
-        coins += bool(new and who)
-        zeros += bool(new and not who)
-    return written, coins, zeros
+        extra: dict[str, object] = {"voices": len(who), "listed": listed, "reached": reached, **({"voice_sketch": sketch} if sketch else {})}
+        out[symbol] = (day, float(len(who)), False, provider, extra)
+    return out
 
 
 def bad_streak(store_name: str, ident: str, day: date, *, max_lookback: int = 30) -> int:
