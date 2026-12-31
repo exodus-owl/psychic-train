@@ -97,3 +97,36 @@ def test_nothing_outside_the_set_and_no_strange_hash(tmp_path):
     with pytest.raises(ds.Stop, match="not a SHA-256"):
         send.take(tmp_path, io.BytesIO(b"../../evil 1\nxend\n"))
     assert Path(tmp_path / "x").exists() is False or not (tmp_path / "x" / ds.MANIFEST).exists()
+
+
+@pytest.mark.parametrize("fault", ["the connection broke after 7254 files. Start the same command again: it goes on from there",
+                                   "the connection to the server broke", "ssh: connect to host x port 22: Connection timed out"])
+def test_a_broken_connection_goes_on_by_itself(fault):
+    tries, waits, said = [], [], []
+
+    def work():
+        tries.append(1)
+        if len(tries) < 4:
+            raise ds.Stop(fault)
+        return "good"
+    assert send.keep_going(work, say=said.append, sleep=waits.append) == "good"
+    assert len(tries) == 4 and waits == [send.PAUSE_S] * 3 and len(said) == 3
+
+
+def test_but_not_for_ever_and_not_with_another_fault():
+    tries = []
+
+    def work(text):
+        tries.append(1)
+        raise ds.Stop(text)
+    for fault, times in {"the connection to the server broke": send.TRIES, "the server needs 5.0 GB and has 1.0 GB free": 1,
+                         "arrived with another content than it left: ab": 1}.items():
+        tries.clear()
+        with pytest.raises(ds.Stop, match=fault[:20]):
+            send.keep_going(lambda: work(fault), say=lambda x: None, sleep=lambda s: None)
+        assert len(tries) == times
+
+
+def test_ssh_accepts_the_options():
+    shown = send.subprocess.run(["ssh", *send.ALIVE, "-G", "somewhere"], capture_output=True, text=True)
+    assert shown.returncode == 0 and "serveraliveinterval 15" in shown.stdout.lower()
