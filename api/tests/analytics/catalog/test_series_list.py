@@ -425,6 +425,24 @@ def test_trading_allowed_mark_and_direction_token_invariance(ask):
     assert trading_allowed("coinmetrics.btc.active_addresses") is False
     assert trading_allowed("unknown:provider:BTC:1d:close") is False
 
+    # R2-1: unchecked/unknown exchanges MUST fail closed (`False`), and every real-catalogue provider has its own rule
+    assert got["ohlcv:gate-spot:AKE:1d:volume"]["trading_allowed"] is False
+    assert trading_allowed("ohlcv:gate-spot:X:1d:close") is False
+    assert trading_allowed("ohlcv:bigone-spot:X:1d:close") is False
+    assert trading_allowed("ohlcv:deribit:BTC:1d:close") is False and rule_for("ohlcv:deribit:BTC:1d:close") is None
+    assert trading_allowed("ohlcv:binancefoo:BTC:1d:close") is False and rule_for("ohlcv:binancefoo:BTC:1d:close") is None
+    assert trading_allowed("funding:newvenue:BTC:-:rate") is False and rule_for("funding:newvenue:BTC:-:rate") is None
+    real_providers = {
+        "binance": True, "binance-usdm": True, "binance-usdm-hourly": True, "binance-usdm-metrics": True,
+        "binance-spot": True, "bybit": True, "bybit-spot": True, "hyperliquid": True, "hyperliquid-perp": True,
+        "hyperliquid-perp-all": True, "hyperliquid-xyz-all": True, "hyperliquid-ctx": True, "hyperliquid-xyz-ctx": True,
+        "gate-spot": False, "bigone-spot": False,
+    }
+    for prov, want in real_providers.items():
+        sid = f"ohlcv:{prov}:BTC:1d:close"
+        rule = rule_for(sid)
+        assert rule is not None and rule.allowed is want and trading_allowed(sid) is want, prov
+
     # All 5 fast-lane sources (F2) MUST be explicitly classified and allowed
     assert len(direction_fast.SOURCES) == 5
     for fid in direction_fast.SOURCES:

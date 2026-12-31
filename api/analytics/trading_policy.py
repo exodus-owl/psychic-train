@@ -1,8 +1,9 @@
 """Trading-use policy for catalog series and direction sources (TS §4 Step 5 r15, Step F §5.2).
 
 Single source of truth for whether a series or direction source may enter a trading rule or causal backtest.
-Every known prefix has an explicit PolicyRule with its decision, reason, and where/when terms were checked.
-Unknown identifiers fail closed (``False``).
+Every known prefix (and every exchange provider under ohlcv/pt_bars/funding/perp/universe, closed with `:`)
+has an explicit PolicyRule with its decision, reason, and where/when terms were checked.
+Unknown identifiers and unchecked exchanges fail closed (``False``).
 """
 from __future__ import annotations
 
@@ -16,9 +17,26 @@ class PolicyRule(NamedTuple):
     terms_ref: str
 
 
+def _venue_rules(
+    families: tuple[str, ...],
+    providers: tuple[str, ...],
+    *,
+    allowed: bool,
+    reason: str,
+    terms_ref: str,
+) -> tuple[PolicyRule, ...]:
+    return tuple(
+        PolicyRule(f"{fam}:{prov}:", allowed, reason, terms_ref)
+        for fam in families
+        for prov in providers
+    )
+
+
+_EXCHANGE_FAMILIES = ("ohlcv", "pt_bars", "funding", "perp", "universe")
+
 # Evaluated in order (more specific / disallowed prefixes first). Every rule records why and where terms were checked.
 POLICY: tuple[PolicyRule, ...] = (
-    # --- Disallowed (non-commercial, historically revised, unverified licence, or personal-use display only) ---
+    # --- Disallowed (non-commercial, historically revised, unverified licence, unchecked exchange, or personal display) ---
     PolicyRule("onchain:coinmetrics:", False, "CC BY-NC 4.0 non-commercial only", "CoinMetrics terms, checked 30-12-26 (Step F r6)"),
     PolicyRule("coinmetrics.", False, "CC BY-NC 4.0 non-commercial only", "CoinMetrics terms, checked 30-12-26 (Step F r6)"),
     PolicyRule("onchain:growthepie:", False, "CC BY-NC 4.0 non-commercial; commercial use needs written permission", "docs.growthepie.com Data And API Terms, updated 24-12-26"),
@@ -35,14 +53,46 @@ POLICY: tuple[PolicyRule, ...] = (
     PolicyRule("liqtide.", False, "archived liquidity display-only feed", "liqtide_adapter.py, RFC-003 checked 24-09-26"),
     PolicyRule("narrative:coingecko", False, "CoinGecko narrative proxy; display/context only", "api/data/pair_trading/sources.json, checked 31-12-26"),
     PolicyRule("narrative:pytrends", False, "Google Trends proxy; display/context only", "pytrends_adapter.py, checked 31-12-26"),
+    *_venue_rules(
+        _EXCHANGE_FAMILIES,
+        ("gate-spot", "bigone-spot"),
+        allowed=False,
+        reason="terms not checked for trading use",
+        terms_ref="live catalog audit, checked 31-12-26 (F-1 PR 1 r2)",
+    ),
 
-    # --- Allowed (primary exchange market data, public-domain US macro, verified open on-chain) ---
+    # --- Allowed: checked primary exchanges (each provider closed with `:` so unknown exchanges fail closed) ---
+    *_venue_rules(
+        _EXCHANGE_FAMILIES,
+        ("binance", "binance-spot", "binance-usdm", "binance-usdm-hourly", "binance-usdm-metrics"),
+        allowed=True,
+        reason="Binance primary exchange market data",
+        terms_ref="Binance API Market Data Terms v1.0 (04-12-2026) & sources.json, checked 30-12-26",
+    ),
+    *_venue_rules(
+        _EXCHANGE_FAMILIES,
+        ("hyperliquid", "hyperliquid-perp", "hyperliquid-perp-all", "hyperliquid-xyz-all", "hyperliquid-ctx", "hyperliquid-xyz-ctx"),
+        allowed=True,
+        reason="Hyperliquid primary exchange market data",
+        terms_ref="Hyperliquid terms & sources.json, checked 30-12-26",
+    ),
+    *_venue_rules(
+        _EXCHANGE_FAMILIES,
+        ("bybit", "bybit-spot", "bybit-linear"),
+        allowed=True,
+        reason="Bybit primary exchange market data",
+        terms_ref="Bybit terms & sources.json, checked 30-12-26",
+    ),
+    *_venue_rules(
+        _EXCHANGE_FAMILIES,
+        ("kraken-spot", "kraken-spot-history"),
+        allowed=True,
+        reason="Kraken primary exchange market data (private use)",
+        terms_ref="Kraken EEA Terms §11 (16-12-2026) & help page (02-11-2026), checked 30-12-26",
+    ),
+
+    # --- Allowed: derived primary exchange, direction fast/price, public-domain US macro, verified open on-chain ---
     PolicyRule("fast.", True, "direction fast-lane metrics computed from Binance perpetual bars & metrics", "Binance API Market Data Terms v1.0 (04-12-2026), checked 31-12-26"),
-    PolicyRule("ohlcv:", True, "primary exchange OHLCV bars", "sources.json & Binance/Hyperliquid/Bybit/Kraken terms, checked 30-12-26"),
-    PolicyRule("pt_bars:", True, "primary exchange spot bars (Pair Trading store)", "sources.json (binance-spot/bybit-spot/kraken-spot), checked 30-12-26"),
-    PolicyRule("funding:", True, "primary exchange perpetual funding rates", "Binance/Hyperliquid/Bybit terms, checked 30-12-26"),
-    PolicyRule("perp:", True, "primary exchange perpetual positioning & spread snapshots", "Binance/Hyperliquid/Bybit terms, checked 30-12-26"),
-    PolicyRule("universe:", True, "primary exchange listed-instruments history", "Hyperliquid terms, checked 30-12-26"),
     PolicyRule("co_movement:", True, "derived from primary exchange spot bars", "sources.json, checked 30-12-26"),
     PolicyRule("btc.", True, "direction price source derived from primary exchange daily bars", "sources.json, checked 30-12-26"),
     PolicyRule("ethbtc.", True, "direction ratio derived from primary exchange daily bars", "sources.json, checked 30-12-26"),
