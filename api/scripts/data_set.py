@@ -343,7 +343,8 @@ def _give(path: Path, owner: str, group: str, mode: int) -> None:
 
 
 def _programs() -> list[str]:
-    return sorted(p.name for p in (layout.CHECKOUT / "deploy" / "systemd").glob("mysite-*.service"))
+    """Also the timers: one of them could start a program halfway."""
+    return sorted(p.name for p in (layout.CHECKOUT / "deploy" / "systemd").glob("mysite-*.*") if p.suffix in (".service", ".timer"))
 
 
 # --- the command ------------------------------------------------------------------------------------------------------------
