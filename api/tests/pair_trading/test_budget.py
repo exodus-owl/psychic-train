@@ -147,6 +147,7 @@ def test_snapshot_reports_share_used_halt_and_header(shares, clock):
     assert (b.share, b.used, b.window_seconds, b.halted_until, b.last_header) == (1200, 40, 60, None, 40)
     assert snap["fast.example"].halted_until == pytest.approx(T0 + 60)
     assert set(snap) == set(HOSTS)
+    assert budget.snapshot(clock=clock, only="fast.example") == {"fast.example": snap["fast.example"]}
 
 
 def test_monthly_window_refuses_with_its_state_until_the_first(shares, clock):

@@ -56,6 +56,14 @@ def test_second_append_keeps_first_seen_and_updates_only_story_fields():
     assert (got["story_id"], got["other_source_count"], got["source_state"]) == ("b", 1, "resolved")
 
 
+def test_one_call_may_name_an_item_twice_and_items_of_two_months():
+    old = _item("old", NOW - timedelta(days=40))
+    assert hs.append([old, _item("a", NOW), _item("a", NOW, story_id="s2")]) == 2
+    assert hs.append([_item("old", NOW, story_id="s3"), _item("a", NOW, other_source_count=4), _item("b", NOW)]) == 1
+    got = {i["id"]: (i["story_id"], i["other_source_count"], i["first_seen_at"]) for i in hs.read()}
+    assert got == {"old": ("s3", 0, old["first_seen_at"]), "a": ("a", 4, _iso(NOW)), "b": ("b", 0, _iso(NOW))}
+
+
 def test_filters_by_lane_and_coin():
     tag = {"coin_id": "pepe", "symbol": "PEPE", "rule": "cashtag", "matched_text": "$PEPE"}
     hs.append([_item("a", NOW, coins=[tag]), _item("s", NOW, lane="service-status", event_type=None)])

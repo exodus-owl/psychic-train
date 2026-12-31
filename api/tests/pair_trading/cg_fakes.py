@@ -25,7 +25,7 @@ class Ledger:
     def report(self, host, *, used_weight_header, status, clock=None):
         self.reports.append((host, status))
 
-    def snapshot(self, *, clock):
+    def snapshot(self, *, clock, only=None):
         return {}
 
 

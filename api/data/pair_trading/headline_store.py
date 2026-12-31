@@ -63,19 +63,19 @@ def _t(ts: str) -> datetime:
 def append(items: list[dict]) -> int:
     """Idempotent on `id`: a new id is added to its `first_seen_at` month; a known id keeps everything but the
     `UPDATABLE` fields. Returns the number of new items."""
-    known: dict[str, Path] = {}
+    known: dict[str, tuple[Path, dict]] = {}
     files: dict[Path, list[dict]] = {}
     for p in _month_files():
         files[p] = _items(p)
         for it in files[p]:
-            known[it["id"]] = p
+            if it["id"] not in known or known[it["id"]][0] != p:     # of one id the first row of its newest month
+                known[it["id"]] = p, it
     changed: set[Path] = set()
     new = 0
     for raw in items:
         it = _project(raw)
-        p = known.get(it["id"])
-        if p is not None:
-            row = next(r for r in files[p] if r["id"] == it["id"])
+        if it["id"] in known:
+            p, row = known[it["id"]]
             upd = {k: it[k] for k in UPDATABLE if row.get(k) != it[k]}
             if upd:
                 row.update(upd)
@@ -84,7 +84,7 @@ def append(items: list[dict]) -> int:
         p = root() / f"items-{it['first_seen_at'][:7]}.json"
         files.setdefault(p, [])
         files[p].append(it)
-        known[it["id"]] = p
+        known[it["id"]] = p, it
         changed.add(p)
         new += 1
     for p in sorted(changed):
