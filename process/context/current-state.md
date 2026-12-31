@@ -16,7 +16,7 @@ date: 24-12-26
 ## Repository (read)
 
 - Step 12A (#339, Hyperliquid account archive) is merged. It has nothing to archive until the owner writes an `accounts.json`; the `/portfolio` page is not built.
-- One workflow, `ci.yml`, with five jobs: `api` (pytest 1/2, 2/2), `web` (vitest, tsc, island build), `e2e-build` (production Next.js + islands + single seed), `e2e` (8 Playwright shards on `next start`, `retries: 0`), and `e2e-isolated` (`D18_E2E` + `B2_E2E`). Code scanning runs through GitHub's own default setup, without a file.
+- One workflow, `ci.yml`, with five jobs: `api` (pytest 1/6 to 6/6), `web` (vitest, tsc, island build), `e2e-build` (production Next.js + islands + single seed), `e2e` (8 Playwright shards on `next start`, `retries: 0`), and `e2e-isolated` (`D18_E2E` + `B2_E2E`). Code scanning runs through GitHub's own default setup, without a file.
 - No data job runs on GitHub (D-36).
 - Next.js is 15.5.31 since #345. `web/next-env.d.ts` is no longer tracked; `web/next-types.d.ts` must stay, CI's type check needs it.
 - `decisions.md` holds D-0 to D-38, D-48, D-50, D-51 and D-53 (D-48 and D-50 added by R1; D-51 by Step Q E-1 PR 1). The other approved upgrade decisions are added by the first build PR that needs each (`planning/big-upgrade-map.md`). The next free number is D-58 (D-55 and D-56 approved 30-12-26, D-57 proposed). Temporary items: `retirement-ledger.md`.
