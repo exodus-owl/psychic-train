@@ -176,7 +176,7 @@ SQLITE_CONNECT_ALLOWLIST: frozenset[str] = frozenset({
 
 # Outside the frozen lists: these never write the site's own data. They make a copy in a folder of their own (`os.replace`, and
 # SQLite's own backup of a source that is opened read-only), also on a server where only Python's standard library is there yet.
-STANDALONE_ALLOWLIST: frozenset[str] = frozenset({"api/scripts/data_set.py"})
+STANDALONE_ALLOWLIST: frozenset[str] = frozenset({"api/scripts/data_set.py", "api/scripts/data_send.py"})
 
 DUCKDB_CONNECT_ALLOWLIST: frozenset[str] = frozenset({
     "api/data/cache.py",

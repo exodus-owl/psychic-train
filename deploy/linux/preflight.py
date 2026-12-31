@@ -67,6 +67,10 @@ def firewall_faults(ruleset: dict, rules_wanted: int) -> list[str]:
     return [] if have == rules_wanted else [f"the firewall has {have} rules instead of {rules_wanted}"]
 
 
+def value_of(text: str, name: str) -> str:
+    return next((line.split("=", 1)[1].strip().strip("\"'") for line in text.splitlines() if line.strip().startswith(f"{name}=")), "")
+
+
 # --- the checks -------------------------------------------------------------------------------------------------------
 
 def machine() -> Iterable[str]:
@@ -95,6 +99,8 @@ def keys() -> Iterable[str]:
             yield f"{layout.KEYS / name} is missing. {AGAIN}"
         elif install.rights(layout.KEYS / name) != ("root", "root", 0o600):
             yield f"others can read {layout.KEYS / name}. {AGAIN}"
+    if len({value_of(text_of(layout.KEYS / name) or "", layout.STORE_KEY) for name in layout.STORE_KEY_FILES}) > 1:
+        yield f"{layout.STORE_KEY} is not the same in {' and '.join(layout.STORE_KEY_FILES)}"
 
 
 def programs() -> Iterable[str]:
@@ -215,7 +221,7 @@ CHECKS: dict[str, tuple[str, Check]] = {
     "machine": ("Debian 13, called justowling", machine),
     "users": ("users and groups", users),
     "folders": ("folders and their rights", folders),
-    "keys": ("only root can read the key files", keys),
+    "keys": ("only root can read the key files, and the store key is the same everywhere", keys),
     "programs": ("the programs are those of the checkout, and none has failed", programs),
     "address": ("the programs know the Tailscale address", address),
     "tools": ("Node, Python, libraries and pages", tools),

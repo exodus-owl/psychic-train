@@ -113,7 +113,7 @@ def copy_file(source: Path, target: Path) -> dict[str, Any]:
         after = source.stat()
         if (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns) and size == after.st_size:
             os.utime(target, ns=(after.st_atime_ns, after.st_mtime_ns))
-            return {"size": size, "sha256": h.hexdigest()}
+            return {"size": size, "sha256": h.hexdigest(), "mtime_ns": after.st_mtime_ns}
     raise Stop(f"changed {TRIES} times while it was read: {source}")
 
 
@@ -146,7 +146,7 @@ def copy_database(source: Path, target: Path) -> tuple[dict[str, Any], dict[str,
     changed = source.stat()
     os.utime(target, ns=(changed.st_atime_ns, changed.st_mtime_ns))
     rows = look_into(target)
-    return {"size": target.stat().st_size, "sha256": digest(target)}, rows
+    return {"size": target.stat().st_size, "sha256": digest(target), "mtime_ns": changed.st_mtime_ns}, rows
 
 
 def lake_files(catalog: Path) -> set[str]:
@@ -231,10 +231,15 @@ def make(source: Path, folder: Path, lists: Mapping[str, Path] | None = None) ->
     manifest = {"v": 1, "started_utc": started.isoformat(timespec="seconds"), "ended_utc": ended.isoformat(timespec="seconds"), "commit": _commit(),
                 "source": str(source), "site_was_running": _running(folder / "state" / "supervisor.sqlite3", started),
                 "files": dict(sorted(files.items())), "databases": dict(sorted(databases.items())), "gone_while_reading": gone}
+    write_manifest(folder, manifest)
+    return manifest
+
+
+def write_manifest(folder: Path, manifest: Mapping[str, Any]) -> None:
+    """Whole or not at all. Always the last thing that is written in a set."""
     part = folder / f"{MANIFEST}.part"
     part.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     os.replace(part, folder / MANIFEST)
-    return manifest
 
 
 def _commit() -> str | None:
@@ -259,9 +264,13 @@ def manifest_of(folder: Path) -> dict[str, Any]:
     path = folder / MANIFEST
     if not path.is_file():
         raise Stop(f"{folder} is not a set: it has no {MANIFEST}")
-    got = json.loads(path.read_text(encoding="utf-8"))
+    return known(json.loads(path.read_text(encoding="utf-8")))
+
+
+def known(got: dict[str, Any]) -> dict[str, Any]:
+    """A manifest that we may follow: it names nothing outside the set."""
     if got.get("v") != 1:
-        raise Stop(f"{path} is of another version")
+        raise Stop("this set is of another version")
     if bad := [p for p in got["files"] if PurePosixPath(p).is_absolute() or ".." in PurePosixPath(p).parts or "\\" in p or ":" in p]:
         raise Stop(f"not a path inside a set: {p}" for p in bad)
     return got
@@ -323,14 +332,14 @@ def put(folder: Path, *, trial_again: bool = False, target: Path = Path(layout.D
     if (free := shutil.disk_usage(target).free) < (need := sum(f["size"] for f in manifest["files"].values()) * 1.05 + (1 << 30)):
         raise Stop(f"needs {need / 1e9:.1f} GB, and only {free / 1e9:.1f} GB is free")
     done: set[str] = set()
-    for path in manifest["files"]:
+    for path, entry in manifest["files"].items():
         for part in reversed([p.as_posix() for p in PurePosixPath(path).parents][:-1]):
             if part not in done:
                 done.add(part)
                 (target / part).mkdir(exist_ok=True)
                 _give(target / part, *rights(part, folder=True))
         shutil.copyfile(folder / path, target / path)
-        shutil.copystat(folder / path, target / path)
+        os.utime(target / path, ns=(entry["mtime_ns"], entry["mtime_ns"]))
         _give(target / path, *rights(path, folder=False))
     if faults := list(faults_of(target, manifest, also_there=mine | empty)):
         raise Stop(faults)

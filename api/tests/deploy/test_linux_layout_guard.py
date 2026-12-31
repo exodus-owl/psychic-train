@@ -149,3 +149,30 @@ def test_the_commands_need_nothing_that_must_be_installed_first():
         assert b"\r" not in raw and raw.isascii(), path.name
         names = set(re.findall(r"^\s*(?:from|import) (\w+)", raw.decode(), re.M))
         assert names <= set(sys.stdlib_module_names) | {"layout", "install"}, path.name
+
+
+def test_the_store_key_is_made_once_and_for_both_programs(tmp_path, monkeypatch, capsys):
+    from api.data.pair_trading import coingecko_store
+    assert layout.STORE_KEY == coingecko_store.KEY_NAME and all(layout.STORE_KEY in layout.KEY_FILES[n] for n in layout.STORE_KEY_FILES)
+    monkeypatch.setattr(layout, "KEYS", tmp_path)
+    with pytest.raises(install.Stop, match="shows a key"):
+        install.make_store_key()
+    monkeypatch.setattr(install.sys.stdout, "isatty", lambda: True, raising=False)
+    with pytest.raises(install.Stop, match="is not there"):
+        install.make_store_key()
+    for name in layout.STORE_KEY_FILES:
+        (tmp_path / name).write_text(layout.key_file_text(name) + "FRED_API_KEY=mine\n")
+    install.make_store_key()
+    values = {preflight.value_of((tmp_path / n).read_text(), layout.STORE_KEY) for n in layout.STORE_KEY_FILES}
+    said, key = capsys.readouterr().out, next(iter(values))
+    assert len(values) == 1 and len(coingecko_store.key_of(key)) == 32 and said.count(key) == 1 and layout.check_number(key) in said
+    assert all("FRED_API_KEY=mine\n" in (tmp_path / n).read_text() for n in layout.STORE_KEY_FILES)
+    before = (tmp_path / "api.env").read_text()
+    with pytest.raises(install.Stop, match="a key already") as e:
+        install.make_store_key()
+    assert (tmp_path / "api.env").read_text() == before and key not in str(e.value)
+    monkeypatch.setattr(install, "rights", lambda path: ("root", "root", 0o600))
+    assert not [f for f in preflight.keys() if layout.STORE_KEY in f]
+    (tmp_path / "api.env").write_text(f"{layout.STORE_KEY}=other\n")
+    fault = [f for f in preflight.keys() if layout.STORE_KEY in f]
+    assert len(fault) == 1 and key not in fault[0] and "other" not in fault[0]

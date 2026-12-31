@@ -128,3 +128,44 @@ def test_dpapi_refuses_off_windows(monkeypatch):
     with pytest.raises(OSError):
         st.write("coingecko-supply", doc(), fetched_at=NOW)
     assert not st.root("coingecko-supply").exists() or not any(st.root("coingecko-supply").iterdir())
+
+
+# --- the lock of the server (home server S5, P9) ---
+
+KEY_1, KEY_2 = ("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", "HwECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
+
+
+def test_with_a_key_the_store_writes_and_reads_everywhere(monkeypatch):
+    monkeypatch.setattr(st, "DEFAULT_CODEC", None)
+    monkeypatch.setenv(st.KEY_NAME, KEY_1)
+    st.write("coingecko-supply", doc(), fetched_at=NOW)
+    body = next(st.root("coingecko-supply").iterdir()).read_bytes()
+    assert body.startswith(st.MARK) and b"rows" not in body
+    assert st.newest("coingecko-supply")[1].value["rows"] == doc()["rows"]
+    codec = st.StoreCodec()
+    assert codec.encode(b"same") != codec.encode(b"same")                                       # a new nonce each time
+
+
+@pytest.mark.parametrize("harm", ["key", "no key", "bad key", "byte", "mark", "nonce", "short"])
+def test_a_file_that_does_not_open_is_unreadable_and_never_a_value(monkeypatch, harm):
+    monkeypatch.setattr(st, "DEFAULT_CODEC", None)
+    monkeypatch.setenv(st.KEY_NAME, KEY_1)
+    body = bytearray(st.StoreCodec().encode(b'{"v": 1}'))
+    if harm in ("key", "no key", "bad key"):
+        monkeypatch.setenv(st.KEY_NAME, {"key": KEY_2, "no key": "", "bad key": "AAEC"}[harm])
+    elif harm == "short":
+        body = body[:20]
+    else:
+        body[{"byte": -20, "mark": 7, "nonce": 9}[harm]] ^= 1
+    got = st.decode_doc(bytes(body))
+    assert (got.value, got.state) == (None, "source-unavailable")
+    with pytest.raises(OSError) as e:
+        st.StoreCodec().decode(bytes(body))
+    assert KEY_1 not in str(e.value) and "AAEC" not in str(e.value)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI is Windows only")
+def test_with_a_key_the_old_files_of_this_pc_still_open(monkeypatch):
+    old = st.DpapiCodec().encode(b"old")
+    monkeypatch.setenv(st.KEY_NAME, KEY_1)
+    assert st.StoreCodec().decode(old) == b"old"

@@ -5,6 +5,7 @@ folders in the code. Only Python's standard library: it runs before anything els
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -58,12 +59,15 @@ FOLDERS: dict[str, tuple[str, str, int]] = {
 SHARED_FILES: dict[str, tuple[str, str, int]] = {f"{DATA}/state/research/experiments.sqlite3": ("mysite", "mysite-research", 0o660)}
 WEB_CACHE = ("mysite-deploy", "mysite", 0o2775)                          # web/.next/cache, once there is a build
 
-# Key file -> the names the owner fills in. `[]`: nothing secret, may stay empty.
+# Locks the stored CoinGecko files. `install.py --make-store-key` makes it, once; the two programs below must have the same one.
+STORE_KEY, STORE_KEY_FILES = "PAIR_TRADING_STORE_KEY", ("api.env", "pair-trading.env")
+
+# Key file -> the names that must get a value. `[]`: nothing secret, may stay empty.
 KEY_FILES: dict[str, list[str]] = {
-    "api.env": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "LSE_API_KEY", "FRED_API_KEY"],
+    "api.env": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "LSE_API_KEY", "FRED_API_KEY", STORE_KEY],
     "collector.env": [],
     "narrative.env": ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_AI_TOKEN", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
-    "pair-trading.env": ["PAIR_TRADING_COINGECKO_DEMO_KEY"],
+    "pair-trading.env": ["PAIR_TRADING_COINGECKO_DEMO_KEY", STORE_KEY],
     "research-worker.env": [],
     "sync.env": ["GITHUB_READ_TOKEN"],
     "watch.env": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
@@ -110,3 +114,8 @@ def host_texts(address: str) -> dict[str, str]:
 def key_file_text(name: str) -> str:
     lines = [f"# {name}: one NAME=value per line, without quotes. Only root can read this file."]
     return "\n".join(lines + [f"#{key}=" for key in KEY_FILES[name]]) + "\n"
+
+
+def check_number(key: str) -> str:
+    """Six signs that say whether a key was pasted right, and nothing about the key."""
+    return hashlib.sha256(b"my_site check number " + key.strip().encode()).hexdigest()[:6]

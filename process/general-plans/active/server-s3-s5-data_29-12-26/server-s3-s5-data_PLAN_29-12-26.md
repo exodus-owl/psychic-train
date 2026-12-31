@@ -147,3 +147,13 @@ Gate: PASS (`server-s3-s5-plan-check-r2_29-12-26.md`)
 - An ordinary file that disappears while the set is made is named in the manifest. In `archive/` and `htf/objects/` it stops the set: `pack_htf` may just have replaced it by another name.
 - `put` replaces only while `trial.env` is there, and only with every program stopped. It leaves `state/sync`, `state/watch` and `logs` of the server alone.
 - A data folder has no free name at the top on the server (`root`, 0751). A folder there that `layout.py` does not know is made by `put` with the rights of `cache/`.
+
+**PR 2 (31-12-26)**
+
+- `data_send.py` holds both sides. The server keeps every file once under its SHA-256 (`~/mysite-sets/objects`) and links them into the set, so a second set or a second try only sends what is new. Nothing in that folder is removed yet; after the move it may go by hand.
+- Three calls over `ssh` (`have`, `take`, `assemble`), one stream of data. The set gets its manifest only after the server has read everything once more.
+- The manifest now also holds the time of change of each file, and `put` sets it: two files with the same content share one object, and would else share one time.
+- The key is made with `install.py --make-store-key`, apart from `--apply`, and only in a window. It shows six signs (`check number`) that the PC shows again, so a wrongly pasted key is noticed before anything is changed.
+- `convert` takes the manifest away first. Broken off halfway the folder is no set any more, and is made again.
+- The list of old and new hashes stands in the manifest (`converted`, `unreadable`).
+- Test 6 is two CI jobs: `set-windows` makes the set with the real lock of Windows, `set-linux` reads it with the site's own readers.
