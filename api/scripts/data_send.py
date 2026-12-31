@@ -42,7 +42,7 @@ def have(store: Path, asked: BinaryIO) -> list[str]:
     """`{sha: size}` goes in, what is not here yet comes out. An object only exists when its SHA-256 was right."""
     wanted: dict[str, int] = json.loads(asked.read())
     folder = objects(store)
-    missing = sorted(sha for sha in wanted if not (folder / _sha(sha)).is_file())
+    missing = sorted(sha for sha in wanted if not (folder / sha_text(sha)).is_file())
     need, free = sum(wanted[sha] for sha in missing), shutil.disk_usage(store).free
     if free < need + SPARE:
         raise ds.Stop(f"the server needs {(need + SPARE) / 1e9:.1f} GB and has {free / 1e9:.1f} GB free")
@@ -56,7 +56,7 @@ def take(store: Path, stream: BinaryIO) -> int:
         if not line.endswith(b"\n"):
             raise ds.Stop(f"the connection broke after {count} files. Start the same command again: it goes on from there")
         sha, size = line.split()
-        part = folder / f"{_sha(sha.decode('ascii'))}.part"
+        part = folder / f"{sha_text(sha.decode('ascii'))}.part"
         h, left = hashlib.sha256(), int(size)
         with part.open("wb") as f:
             while left and (block := stream.read(min(BLOCK, left))):
@@ -87,14 +87,14 @@ def assemble(store: Path, name: str, manifest: dict[str, Any]) -> dict[str, Any]
     shutil.rmtree(folder, ignore_errors=True)                        # half a set, of a try that was broken off
     for path, entry in manifest["files"].items():
         (folder / path).parent.mkdir(parents=True, exist_ok=True)
-        os.link(stock / _sha(entry["sha256"]), folder / path)
+        os.link(stock / sha_text(entry["sha256"]), folder / path)
     if faults := list(ds.faults_of(folder, manifest)):
         raise ds.Stop(faults)
     ds.write_manifest(folder, manifest)
     return manifest
 
 
-def _sha(text: str) -> str:
+def sha_text(text: str) -> str:
     if not SHA.fullmatch(text):
         raise ds.Stop("not a SHA-256")
     return text
@@ -121,7 +121,7 @@ def send(folder: Path, server: list[str], *, say=print) -> dict[str, Any]:
 def _ask(command: list[str], text: bytes) -> bytes:
     got = subprocess.run(command, input=text, capture_output=True)
     if got.returncode:
-        raise ds.Stop(_words(got.stderr))
+        raise ds.Stop(words_of(got.stderr))
     return got.stdout
 
 
@@ -152,10 +152,10 @@ def _stream(folder: Path, server: list[str], files: list[tuple[str, str, int]], 
         raise
     _, errors = process.communicate()
     if process.returncode:
-        raise ds.Stop(_words(errors))
+        raise ds.Stop(words_of(errors))
 
 
-def _words(errors: bytes) -> list[str]:
+def words_of(errors: bytes) -> list[str]:
     lines = [x.removeprefix("STOP: ") for x in errors.decode("utf-8", "replace").splitlines() if x.strip()]
     return lines or ["the connection to the server broke. Start the same command again: it goes on from there"]
 

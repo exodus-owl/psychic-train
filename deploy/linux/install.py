@@ -117,14 +117,17 @@ def said(want: tuple[str, str, int]) -> str:
 def users() -> Iterator[Step]:
     import grp
     import pwd
-    known_groups, known_users = {g.gr_name for g in grp.getgrall()}, {u.pw_name for u in pwd.getpwall()}
+    known_groups, known_users = {g.gr_name for g in grp.getgrall()}, {u.pw_name: u.pw_shell for u in pwd.getpwall()}
     for name in layout.USERS:
         if name not in known_groups:
             yield f"group {name}", lambda name=name: run("groupadd", "--system", name)
     for name, extra in layout.USERS.items():
+        shell = layout.LOGIN.get(name, "/usr/sbin/nologin")
         if name not in known_users:
-            yield f"user {name}, without a login", lambda name=name: run(
-                "useradd", "--system", "--gid", name, "--no-create-home", "--home-dir", "/nonexistent", "--shell", "/usr/sbin/nologin", name)
+            yield f"user {name}, {'which can only fetch the backup' if name in layout.LOGIN else 'without a login'}", lambda name=name, shell=shell: run(
+                "useradd", "--system", "--gid", name, "--no-create-home", "--home-dir", "/nonexistent", "--shell", shell, name)
+        elif known_users[name] != shell:
+            yield f"{name} gets {shell} again", lambda name=name, shell=shell: run("usermod", "--shell", shell, name)
         for group in extra:
             if group not in known_groups or name not in grp.getgrnam(group).gr_mem:
                 yield f"{name} joins group {group}", lambda name=name, group=group: run("usermod", "-aG", group, name)
@@ -197,7 +200,7 @@ def programs(address: str) -> Iterator[Step]:
         for name in ("mysite-api.service", "mysite-web.service"):
             if run("systemctl", "is-enabled", name, check=False).stdout.strip() != "enabled":
                 yield f"{name} starts with the machine", lambda name=name: run("systemctl", "enable", name)
-        for name in ("mysite-watch.timer", "mysite-sync-main.timer"):
+        for name in ("mysite-watch.timer", "mysite-sync-main.timer", "mysite-backup.timer"):
             if run("systemctl", "is-enabled", name, check=False).stdout.strip() != "enabled":
                 yield f"{name} runs from now on", lambda name=name: run("systemctl", "enable", "--now", name)
 

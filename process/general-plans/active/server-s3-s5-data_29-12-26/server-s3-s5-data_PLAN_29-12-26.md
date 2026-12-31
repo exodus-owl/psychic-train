@@ -157,3 +157,13 @@ Gate: PASS (`server-s3-s5-plan-check-r2_29-12-26.md`)
 - `convert` takes the manifest away first. Broken off halfway the folder is no set any more, and is made again.
 - The list of old and new hashes stands in the manifest (`converted`, `unreadable`).
 - Test 6 is two CI jobs: `set-windows` makes the set with the real lock of Windows, `set-linux` reads it with the site's own readers.
+
+**PR 3 (31-12-26): P12 to P15. P16 (the message) and P17 (the drill) come in PR 4**
+
+- A set shares what did not change (same size and time of change) with the set before it, as hard links, also outside the archives. So nothing has to be kept apart, and a removed set takes nothing away from another. If the check then finds a file that went bad on the disk, the backup is made once more without sharing.
+- The door knows a fourth word, `manifest`, and `get` takes a list of files and sends them as one stream. One connection per file would be about 30,000 connections.
+- The PC keeps its files as `data_send.py` does (each once, under its SHA-256), so a week only brings what is new.
+- `mysite-backup` must see the names in `/var/lib/my_site`, so that folder now has the group `mysite` (still `root`, 0751: nobody makes or removes a folder there).
+- `make` does not look into the folders that stay behind any more: two of them belong to other users.
+- A database that nobody has open is read as `immutable`: a user who may only read cannot make SQLite's helper files.
+- To try on the real server: whether Tailscale's own SSH starts the login program of `mysite-fetch` as OpenSSH does.
