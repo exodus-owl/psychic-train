@@ -7,10 +7,5 @@
     "1024": 360,
     "375": 400
   },
-  "measured_first_screen_top_px": {
-    "1440": 236,
-    "1024": 252,
-    "375": 318
-  },
   "max_layout_shift_px": 0
 }

@@ -56,7 +56,7 @@ test.describe("Workbench page (Step 3 PR 4)", () => {
     const settledTop = (await page.locator(budget.main_surface_selector).boundingBox())!.y;
     expect(Math.abs(settledTop - initialTop)).toBeLessThanOrEqual(budget.max_layout_shift_px);
 
-    // Check first-screen top budget at 1440, 1024, and 375 px
+    // Check first-screen top budget and no horizontal overflow at 1440, 1024, and 375 px
     for (const [vw, maxTop] of [
       [1440, budget.max_first_screen_top_px["1440"]],
       [1024, budget.max_first_screen_top_px["1024"]],
@@ -66,6 +66,13 @@ test.describe("Workbench page (Step 3 PR 4)", () => {
       const box = await page.locator(budget.main_surface_selector).boundingBox();
       expect(box, `stack container box at ${vw}px`).not.toBeNull();
       expect(box!.y, `first-screen top at ${vw}px`).toBeLessThanOrEqual(maxTop);
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(overflow.scrollWidth, `no horizontal overflow at ${vw}px`).toBeLessThanOrEqual(
+        overflow.clientWidth,
+      );
     }
 
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -76,9 +83,15 @@ test.describe("Workbench page (Step 3 PR 4)", () => {
     await page.getByTestId("picker-search").fill(":1d:close");
     const ohlcBtn = page.locator('[data-testid^="picker-add-ohlc-"]').first();
     await expect(ohlcBtn).toBeVisible();
-    const ohlcQueryPromise = page.waitForResponse(
-      (res) => res.url().includes("/api/catalog/query") && res.request().method() === "POST",
-    );
+    const ohlcQueryPromise = page.waitForResponse((res) => {
+      if (!res.url().includes("/api/catalog/query") || res.request().method() !== "POST") {
+        return false;
+      }
+      const body = res.request().postDataJSON() as {
+        panes?: Array<{ series?: Array<{ kind?: string }> }>;
+      } | null;
+      return Boolean(body?.panes?.some((p) => p.series?.some((s) => s.kind === "ohlc")));
+    });
     await ohlcBtn.click();
     const ohlcRes = await ohlcQueryPromise;
     expect(ohlcRes.status()).toBe(200);

@@ -314,18 +314,31 @@
     min-height: 0;
   }
 
-  .wb-notice,
-  .wb-picker {
+  .wb-controls {
     order: 2;
+    min-height: 0;
   }
 
-  .wb-stack-wrap {
+  .wb-controls .wb-ctrl-inline {
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .wb-controls input[type="datetime-local"] {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .wb-notice,
+  .wb-picker {
     order: 3;
   }
 
-  .wb-controls {
+  .wb-stack-wrap {
     order: 4;
-    min-height: 0;
   }
 
   .wb-pane-bar {
