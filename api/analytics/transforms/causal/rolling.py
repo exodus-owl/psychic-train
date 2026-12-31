@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 from pydantic import Field
 
-from api.analytics.transforms.base import (Params, TransformResult, TransformSpec, blocks, keep_null, log_returns, rolling,
+from api.analytics.transforms.base import (EPS, Params, TransformResult, TransformSpec, blocks, keep_null, log_returns, rolling,
                                            share_of, windows)
 
 
@@ -61,6 +61,16 @@ def run_std(inputs, p: StdWindow) -> TransformResult:
     return TransformResult({"vol": keep_null(np.where(n >= p.need, np.sqrt(spread / np.maximum(n - 1, 1)), np.nan), x)})
 
 
+def run_zscore(inputs, p: StdWindow) -> TransformResult:
+    """How many standard deviations a value lies from the mean of its window, itself included."""
+    x = inputs["x"].value
+    n, total, spread = _sums(x, p)
+    var = spread / np.maximum(n - 1, 1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        z = np.where((n >= p.need) & (var > EPS), (x - total / np.maximum(n, 1)) / np.sqrt(var), np.nan)
+    return TransformResult({"z": keep_null(z, x)})
+
+
 def _spec(op, run, field):
     return TransformSpec(op, 1, Window, run, (field,), min_periods=lambda p: p.need, warmup_points=lambda p: p.w - 1)
 
@@ -68,3 +78,5 @@ def _spec(op, run, field):
 SUM, MEAN, MAX = _spec("rolling_sum", run_sum, "sum"), _spec("rolling_mean", run_mean, "mean"), _spec("rolling_max", run_max, "max")
 STD = TransformSpec("rolling_std_logret", 1, StdWindow, run_std, ("vol",), min_periods=lambda p: p.need + 1,
                     warmup_points=lambda p: p.w)
+ZSCORE = TransformSpec("rolling_zscore", 1, StdWindow, run_zscore, ("z",), min_periods=lambda p: p.need,
+                       warmup_points=lambda p: p.w - 1)

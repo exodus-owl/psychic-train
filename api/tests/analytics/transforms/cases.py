@@ -12,6 +12,7 @@ PARAMS = {
     "vol_parkinson": {"w": 3}, "vol_garman_klass": {"w": 3}, "vol_yang_zhang": {"w": 3}, "drawdown": {},
     "simple_return": {"L": 7, "s": 1}, "log_return": {"L": 3}, "px_to_high": {"w": 28}, "rolling_std_logret": {"w": 24},
     "rolling_sum": {"w": 5}, "rolling_mean": {"w": 30, "f": 0.8}, "rolling_max": {"w": 24, "f": 0.9},
+    "rolling_zscore": {"w": 24}, "rolling_beta": {"w": 24}, "spread": {"hedge_ratio": 0.5}, "threshold_band": {"entry": 101.0, "exit": 99.0},
 }
 
 

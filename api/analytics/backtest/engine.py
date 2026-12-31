@@ -1,7 +1,8 @@
 """The walk through the hours (Step 5 plan P1). One core for every kind of replay: a kind only says which positions it wants, and
 when. Funding, fills, liquidation and bookkeeping happen here and nowhere else.
 
-In every hour, in this order: the price moves to the open, funding for the hour that ended, orders that are due at the open,
+In every hour, in this order: the price moves to the open, funding for the hour that ended, orders that are due at the open
+(first those that make a position smaller: they free the money for the others),
 a decision made inside the hour (its orders come later), and then whether the position lived through the hour. What a position
 needs and is not known, stops the replay: nothing is filled in.
 
@@ -67,9 +68,11 @@ class _Order:
 
 
 def replay(market: Market, moments: Sequence[int], decide: Decide, account: Account, cell: Cell, *, venue: Venue, leverage: float,
-           execution: Execution, tiers: TierBook, knowledge: Sequence[int | None] | None = None, keep_rest: bool = False) -> Run:
+           execution: Execution, tiers: TierBook, knowledge: Sequence[int | None] | None = None, keep_rest: bool = False,
+           together: bool = False) -> Run:
     """`moments`: the decisions, in order; `knowledge`: when the newest row behind each became known. `keep_rest`: after a
-    liquidation the rest stays with the account, unless less is left than the exchange's own limit for taking it over."""
+    liquidation the rest stays with the account, unless less is left than the exchange's own limit for taking it over.
+    `together`: when one coin is liquidated, the others are sold at the close of that hour: nobody reacts at once."""
     n, start = market.hours, market.start
     legs = [(name, _Leg(name, hours, start)) for name, hours in market.legs.items()]
     prices = {name: 0.0 for name, _ in legs}
@@ -101,22 +104,29 @@ def replay(market: Market, moments: Sequence[int], decide: Decide, account: Acco
         for name, leg in legs:
             if (p := account.positions.get(name)) is not None and p.size:
                 forward(t, i, name, leg, leg.bar(i))
+        ready = []
         for name, leg in legs:
             order = due.get(name)
             if order is not None and order.at[order.done] == i:
                 size = p.size if (p := account.positions.get(name)) is not None else 0.0
                 if change := order.next(size, leg.bar(i)):
-                    trade(t, i, name, leg, change, leg.open[i])
+                    ready.append((abs(size + change) > abs(size), name, leg, change))
                 if order.done == len(order.at):
                     del due[name]
+        for _, name, leg, change in sorted(ready, key=lambda r: r[0]):
+            trade(t, i, name, leg, change, leg.open[i])
         while k < len(moments) and moments[k] < t + HOUR:
             at = clock.fills(moments[k], execution)
             clock.assert_post_decision(moments[k], None if knowledge is None else knowledge[k], at)
             known = {name: leg.close[i - 1] if i and leg.close[i - 1] == leg.close[i - 1] else prices[name] for name, leg in legs}
             hours = [int(h - start) // HOUR for h in at]
             for name, wanted in decide(k, account.equity(known)).items():
-                due[name] = _Order(wanted, hours)
+                if wanted or ((p := account.positions.get(name)) is not None and p.size):
+                    due[name] = _Order(wanted, hours)
+                else:                                                # nothing held and nothing wanted needs no price
+                    due.pop(name, None)
             k += 1
+        closed = account.counts["liquidations"]
         open_now, some_open, booked = 0.0, False, account.booked      # as it was before a liquidation in this hour
         for name, leg in legs:
             p = account.positions.get(name)
@@ -142,6 +152,12 @@ def replay(market: Market, moments: Sequence[int], decide: Decide, account: Acco
             account.counts["liquidation-over-100k"] += notional > 100_000              # the exchange closes that in steps
             fills.append(Fill(t, name, -p.size, price))
             due.pop(name, None)                                      # flat until the next decision
+        if together and account.counts["liquidations"] > closed:
+            due.clear()
+            for name, leg in legs:
+                if (p := account.positions.get(name)) is not None and p.size:
+                    forward(t + HOUR, i + 1, name, leg, leg.close[i])
+                    trade(t + HOUR, i + 1, name, leg, -p.size, leg.close[i])
         if some_open:
             held_hours += 1
             exposure += open_now * MICRO / booked if booked > 0 else 0.0
