@@ -577,7 +577,7 @@ def ok_values_by_day(
             by_day=by_day,
             min_days=min_days,
             floor=floor,
-            least=scfg.min_daily_median,
+            least=scfg.least_on(d),
             end_date=end_date,
             breadth=breadth,
             applicable=applicable,
@@ -593,11 +593,11 @@ def below_floor(src: str, symbol: str, impl_store: str, s: DiscoverySource, end:
                 points=()) -> bool:
     """Too few voices, trades or dollars behind the change `s`: it is shown and does not count. The score and the coverage table both ask
     here."""
-    if breadth is None or (settings.breadth_floor <= 0 and settings.min_daily_median <= 0):
+    if breadth is None or (settings.breadth_floor <= 0 and settings.least_on(end) <= 0):
         return False
     anchor = min(end, date.fromisoformat(s.as_of)) if s.as_of else end
     state, _ = source_day_state(src, symbol, anchor, impl_store=impl_store, sorted_dates=[], by_day=dict(points), min_days=0,
-                                floor=settings.breadth_floor, least=settings.min_daily_median, breadth=breadth, require_day_point=False)
+                                floor=settings.breadth_floor, least=settings.least_on(end), breadth=breadth, require_day_point=False)
     return state == "low-breadth"
 
 

@@ -21,7 +21,7 @@ FORBIDDEN_IO_RE = re.compile(r"(\bCACHE_ROOT\b|\bos\.replace\(|\.to_parquet\()")
 FORBIDDEN_PRUNE_RE = re.compile(r"def\s+prune|trials\.jsonl.*unlink|unlink.*trials\.jsonl", re.IGNORECASE)
 
 # Moved by the owner v4 switch (2026-12-20); the v3 bytes stay pinned on api/tests/fixtures/discovery_v3.json.
-DISCOVERY_JSON_SHA256 = "c1c4a2288473618edc547f7a11c5c1e59405f3e5968406bc0bc8643b726697e5"   # Coinbase volume removed (owner 2026-12-26)
+DISCOVERY_JSON_SHA256 = "638716d2d7e54bfaece6bf2120774177fad6c075bb26ba805da88505bf5343fb"   # floor for fees from 2027-01-02, futures of small markets (owner 2026-12-31)
 
 
 @pytest.fixture(autouse=True)

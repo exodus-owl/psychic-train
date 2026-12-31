@@ -23,7 +23,7 @@ import pandas as pd
 from api.data import cache, catalog_store, experiments_queue as queue
 from api.scripts import research_worker
 
-SERIES = [f"ohlcv:soak:{c}:1m:close" for c in ("AAA", "BBB", "CCC")]
+SERIES = [f"ohlcv:soak:{c}:1h:close" for c in ("AAA", "BBB", "CCC")]
 PER_BATCH = 200
 SHORT_LEASE_S = 2.0
 

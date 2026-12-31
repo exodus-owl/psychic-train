@@ -125,9 +125,12 @@ def test_fees_under_a_hundred_dollars_are_shown_and_do_not_count(fees, small):
     cfg = discovery.settings_for_day(discovery.load_config(readiness.V4_CONFIG_PATH), end)
     assert discovery.below_floor("defillama", "DASH", "defillama", s, end, cfg["defillama"], lambda *a: 0, points) is small
     assert discovery.below_floor("defillama", "DASH", "defillama", s, end, scoring_settings.DEFAULTS, lambda *a: 0, points) is False   # days of version 3
+    before = [(d - timedelta(days=30), v) for d, v in points]
+    old = s.model_copy(update={"as_of": before[-1][0].isoformat()})
+    assert discovery.below_floor("defillama", "DASH", "defillama", old, before[-1][0], cfg["defillama"], lambda *a: 0, before) is False  # 2026: as it was
     assert discovery.below_floor("wikipedia", "DASH", "wikipedia", s, end, cfg["wikipedia"], lambda *a: 0, points) is False
     state, _ = discovery.source_day_state("defillama", "DASH", end, impl_store="defillama", sorted_dates=[d for d, _ in points], by_day=dict(points), min_days=0, floor=0,
-                                         least=cfg["defillama"].min_daily_median)
+                                         least=cfg["defillama"].least_on(end))
     assert (state == "low-breadth") is small
 
 

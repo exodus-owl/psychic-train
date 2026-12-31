@@ -118,3 +118,15 @@ Gate: PASS
 - Oracle price instead of mark price for PEARL, as for every other coin of Hyperliquid.
 - The new histories are stored but do not enter `source_impl` yet: they have no 30 days before February. That change comes with PR A and B, so that the configuration of the score changes once.
 - No switch of its own: it runs in the step `perp_oi`. **So this PR is merged after the move**, because the PC would lock the files with a key that the server cannot open.
+
+## Changed while building PR B
+
+- **DEX, tried at DexScreener on 31-12-26:** counting soon: MAGMA, NIGHT, LIT, JST, and also PEARL (on NEAR), CC (on Solana), GT and CRO's token on Ethereum. BGB and WBT get a value that stays under 50 trades. **Not KCS:** CoinGecko lists no address for it, and the rule is that only those count. The coin that pays for its chain is left out on that chain (`OWN_CHAIN`), copies count only for CC and M (`COPIES_COUNT`).
+- The price to check an address against comes from CoinGecko when we have none ourselves (one call, kept nowhere). Without a price nothing is accepted.
+- **GitHub, looked at on 31-12-26:** people at work in the last 28 days at BGB, CC, HASH, MNT, OKB, SOL, TAO, WLD. ETHFI, INJ, JST, M, QNT, ZRO, ENA and SKY go through the newest repositories of their organisation, as the collector does already. **No subtraction of the parent's commits (F1 of round 1 in B3):** of the three forks WBT and SHIB had no commit at all and KCS three, by two people. So forks do not count, but for `anza-xyz/agave`, which is Solana's main code.
+- **Fees:** ETHFI, MAGMA, SHIB, XMR by hand. The floor of 100 dollars a day stands in the configuration (`min_daily_median`) with the day it begins (`min_daily_median_from`, 2 January 2027), so every earlier day keeps its score.
+- **Trends terms (B5) and the Wikipedia pages** are not in this PR.
+- The futures of PR D stand in `source_impl` now; they count after their 30 days.
+- `lake_soak.py`: the made-up hours reached today after 300 writes; they are minutes now. Found while running it for 30 minutes on the server.
+
+**Compared on the real data of 31-12-26, as if the floor already held:** 72 of 76 coins have exactly the same score. Four lose a fee source that said nothing: ETC and GT (median 0 dollars a day), HASH (13) and ATOM (43). ETC goes from -9.8 to -25.1, ATOM from -27.3 to -33.4 (and from 30 to 22 points of weight), HASH from -27.8 to +2.8, GT from -40.8 to -28.2. No trigger changes.
