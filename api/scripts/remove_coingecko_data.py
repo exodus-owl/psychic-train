@@ -17,7 +17,8 @@ if __package__ in (None, ""):
 from api.data import cache  # noqa: E402
 
 OURS = ("pair_trading/coingecko", "pair_trading/supply/archive/coingecko-supply", "attention/coingecko", "attention/universe.json",
-        "attention/categories.json", "attention/onboarding/dex_platforms.json")
+        "attention/categories.json", "attention/onboarding/dex_platforms.json", "narrative/coingecko", "narrative/coingecko-narrative",
+        "narrative/coingecko_trending.parquet")
 MIXED = ("attention/universe_pit", "attention/signals", "attention/signals_shadow", "attention/mindshare_daily", "attention/onboarding/enrichment.json",
          "attention/onboarding/coin_ledger.json", "attention/markets/small_futures.json")
 WORD = "DELETE"

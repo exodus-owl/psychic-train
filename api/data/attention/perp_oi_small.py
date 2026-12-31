@@ -49,6 +49,10 @@ MARKETS = (
 )
 
 
+class MarketChanged(Exception):
+    """The history here belongs to another market."""
+
+
 class Unavailable(Exception):
     """No good answer: nothing is known, so nothing changes."""
 
@@ -130,14 +134,16 @@ def _from_builder(market: Market, client, sleep, now) -> Seen | None:
     return Seen(usd, ctx.oracle_px, ctx.open_interest)
 
 
+def _record(symbol: str) -> dict | None:
+    got = coingecko_store.newest_key(CG_SOURCE, symbol)
+    if got is not None and got[1].value is None:
+        raise OSError(coingecko_store.UNREADABLE)
+    return got[1].value if got else None
+
+
 def history(symbol: str) -> list[tuple[date, float]]:
     """The days of a coin that comes via CoinGecko. A file that does not open raises, it is never "no history"."""
-    got = coingecko_store.newest_key(CG_SOURCE, symbol)
-    if got is None:
-        return []
-    if got[1].value is None:
-        raise OSError(coingecko_store.UNREADABLE)
-    return [(date.fromisoformat(d), float(v)) for d, v in got[1].value["days"]]
+    return [(date.fromisoformat(d), float(v)) for d, v in (_record(symbol) or {"days": []})["days"]]
 
 
 def _store(market: Market, day: date, seen: Seen, now: datetime) -> bool:
@@ -146,6 +152,9 @@ def _store(market: Market, day: date, seen: Seen, now: datetime) -> bool:
             STORE_BUILDER, market.symbol,
             [(day, seen.usd, False, "hyperliquid", {"window_end_utc": now.isoformat(), "base_oi": seen.base, "scale": 1})],
             now=now, method="hl-builder-meta-and-ctxs", positive=True) == 1
+    record = _record(market.symbol)
+    if record and (record["exchange"], record["market"]) != (market.exchange, market.name):
+        raise MarketChanged                                          # also when the list of accepted markets was lost
     days = history(market.symbol)
     if any(d >= day for d, _ in days):
         return False                                                 # the first answer of a day counts
@@ -198,6 +207,9 @@ def run(symbols: Iterable[str], client: httpx.Client | None, today: date, sleep:
             continue
         try:
             stored += _store(m, today - timedelta(days=1), seen, now_utc)
+        except MarketChanged:
+            wrong[m.symbol] = "market-changed"
+            continue
         except OSError:
             wrong[m.symbol] = "locked"
             continue

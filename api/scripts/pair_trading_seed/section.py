@@ -34,6 +34,7 @@ CONVERSION_FAMILY = "conversion"
 # Approved rows the section serves no value for (owner 2026-12-10, Phase 09 report): their failure is proven on the
 # status rows only. Identity probe rows are reviewed into identity.json; the others have no served field yet.
 STATUS_ONLY: dict[str, str] = {
+    "coingecko-derivatives-exchanges": "futures of BGB, GT and WBT for Narrative, not served by Pair Trading",
     "coingecko-coin-detail": "identity probe row; reviewed into identity.json, not served",
     "binance-spot-instruments": "identity probe row; reviewed into identity.json, not served",
     "binance-usdm-instruments": "identity probe row; reviewed into identity.json, not served",

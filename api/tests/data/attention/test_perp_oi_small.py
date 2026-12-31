@@ -159,6 +159,9 @@ def test_a_history_never_goes_on_at_another_market(world, monkeypatch):
     world.run()
     monkeypatch.setattr(small, "MARKETS", tuple(small.Market("GT", "gatechain-token", "bitget_futures", "GT_USDT") if m.symbol == "GT" else m for m in small.MARKETS))
     assert world.run(days=1) == "partial 3/4 wrong=GT:market-changed" and len(small.history("GT")) == 1
+    small._accepted_path().unlink()                                  # and not when the list of accepted markets is gone
+    world.rows["bitget_futures"].append(world.rows["gate_futures"][0])
+    assert world.run(days=2) == "partial 3/4 wrong=GT:market-changed" and len(small.history("GT")) == 1
 
 
 def test_only_coins_that_are_followed_and_whose_ticker_is_theirs_alone(world):
@@ -180,7 +183,10 @@ def test_the_remover_shows_first_asks_for_a_word_and_leaves_the_rest(world, tmp_
     other = tmp_path / "attention" / "wikipedia" / "BTC.parquet"
     other.parent.mkdir(parents=True)
     other.write_bytes(b"x")
+    trending = tmp_path / "narrative" / "coingecko" / "2026-12-31.parquet"
+    trending.parent.mkdir(parents=True)
+    trending.write_bytes(b"x")
     assert remove_coingecko_data.main([]) == 0 and len(small.history("BGB")) == 1
     assert remove_coingecko_data.main(["--delete"], ask=lambda _: "yes") == 1 and len(small.history("BGB")) == 1
     assert remove_coingecko_data.main(["--delete"], ask=lambda _: "DELETE") == 0
-    assert small.history("BGB") == [] and other.exists() and len(store.read_points(small.STORE_BUILDER, "PEARL")) == 1
+    assert small.history("BGB") == [] and not trending.exists() and other.exists() and len(store.read_points(small.STORE_BUILDER, "PEARL")) == 1
