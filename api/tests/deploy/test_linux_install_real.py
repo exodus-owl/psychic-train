@@ -96,7 +96,7 @@ def test_f_the_check_is_green_but_for_what_github_cannot_have():
     assert set(bad) <= NOT_ON_GITHUB, bad
     assert "machine" in bad and found["ok"] is False and found["trial"] is True
     assert not [f for faults in found["checks"].values() for f in faults if "could not be checked" in f], bad
-    assert found["keys_not_filled_in"]["watch.env"] == ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
+    assert found["keys_not_filled_in"]["watch.env"] == ["HEARTBEAT_PING_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
 
 
 @pytest.mark.parametrize("check, spoil", [
