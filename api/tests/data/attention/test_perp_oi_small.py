@@ -157,7 +157,7 @@ def test_a_file_that_does_not_open_is_not_written_over(world, monkeypatch):
 
 def test_a_history_never_goes_on_at_another_market(world, monkeypatch):
     world.run()
-    monkeypatch.setattr(small, "MARKETS", tuple(small.Market("GT", "gatechain-token", "bitget_futures", "GT_USDT") if m.symbol == "GT" else m for m in small.MARKETS))
+    monkeypatch.setattr(small, "MARKETS", tuple(small.FuturesListing("GT", "gatechain-token", "bitget_futures", "GT_USDT") if m.symbol == "GT" else m for m in small.MARKETS))
     assert world.run(days=1) == "partial 3/4 wrong=GT:market-changed" and len(small.history("GT")) == 1
     small._accepted_path().unlink()                                  # and not when the list of accepted markets is gone
     world.rows["bitget_futures"].append(world.rows["gate_futures"][0])

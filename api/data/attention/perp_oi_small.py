@@ -34,7 +34,7 @@ FIRST_MAX, LATER_MAX = 0.10, 0.30
 
 
 @dataclass(frozen=True)
-class Market:
+class FuturesListing:
     symbol: str
     coin_id: str                                                     # CoinGecko
     exchange: str                                                    # "hyperliquid", or CoinGecko's derivatives exchange id
@@ -42,10 +42,10 @@ class Market:
 
 
 MARKETS = (
-    Market("PEARL", "pearl-2", "hyperliquid", "io:PRL"),
-    Market("BGB", "bitget-token", "bitget_futures", "BGBUSDT_UMCBL"),
-    Market("GT", "gatechain-token", "gate_futures", "GT_USDT"),
-    Market("WBT", "whitebit", "whitebit_futures", "WBT_PERP"),
+    FuturesListing("PEARL", "pearl-2", "hyperliquid", "io:PRL"),
+    FuturesListing("BGB", "bitget-token", "bitget_futures", "BGBUSDT_UMCBL"),
+    FuturesListing("GT", "gatechain-token", "gate_futures", "GT_USDT"),
+    FuturesListing("WBT", "whitebit", "whitebit_futures", "WBT_PERP"),
 )
 
 
@@ -94,12 +94,12 @@ def _cg(ctx: collector.Context, path: str, params: dict, transport: httpx.Client
     return doc
 
 
-def _prices(ctx, markets: Iterable[Market], transport) -> dict[str, float]:
+def _prices(ctx, markets: Iterable[FuturesListing], transport) -> dict[str, float]:
     doc = _cg(ctx, "/simple/price", {"ids": ",".join(m.coin_id for m in markets), "vs_currencies": "usd"}, transport)
     return {i: p for i, row in doc.items() if isinstance(row, dict) and (p := _positive(row.get("usd")))}
 
 
-def _from_coingecko(ctx, market: Market, transport) -> Seen | None:
+def _from_coingecko(ctx, market: FuturesListing, transport) -> Seen | None:
     """None: the exchange answered, and does not have the market any more."""
     doc = _cg(ctx, f"/derivatives/exchanges/{market.exchange}", {"include_tickers": "unexpired"}, transport)
     tickers = doc.get("tickers")
@@ -117,7 +117,7 @@ def _from_coingecko(ctx, market: Market, transport) -> Seen | None:
     return Seen(usd, price)
 
 
-def _from_builder(market: Market, client, sleep, now) -> Seen | None:
+def _from_builder(market: FuturesListing, client, sleep, now) -> Seen | None:
     notes: list[str] = []
     try:
         listed = perp_fetch.fetch_hl_ctx(client=client, sleep=sleep, now=now, dex=market.name.split(":")[0], notes=notes)
@@ -146,7 +146,7 @@ def history(symbol: str) -> list[tuple[date, float]]:
     return [(date.fromisoformat(d), float(v)) for d, v in (_record(symbol) or {"days": []})["days"]]
 
 
-def _store(market: Market, day: date, seen: Seen, now: datetime) -> bool:
+def _store(market: FuturesListing, day: date, seen: Seen, now: datetime) -> bool:
     if market.exchange == "hyperliquid":
         return web_evidence.commit_points(
             STORE_BUILDER, market.symbol,
