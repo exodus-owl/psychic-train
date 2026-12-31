@@ -165,5 +165,5 @@ Gate: PASS (`server-s3-s5-plan-check-r2_29-12-26.md`)
 - The PC keeps its files as `data_send.py` does (each once, under its SHA-256), so a week only brings what is new.
 - `mysite-backup` must see the names in `/var/lib/my_site`, so that folder now has the group `mysite` (still `root`, 0751: nobody makes or removes a folder there).
 - `make` does not look into the folders that stay behind any more: two of them belong to other users.
-- A database that nobody has open is read as `immutable`: a user who may only read cannot make SQLite's helper files.
+- A database is read the ordinary way, with its locks. Only when that fails and there is no `-wal` (WAL mode, nobody has it open, and a user who may only read cannot make SQLite's helper files) it is read as `immutable`, and then only counts when nobody touched it in the meantime (agy, round 1).
 - To try on the real server: whether Tailscale's own SSH starts the login program of `mysite-fetch` as OpenSSH does.
