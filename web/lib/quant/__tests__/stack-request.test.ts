@@ -95,5 +95,9 @@ describe("stack/request (S3-G2)", () => {
     expect(shouldRefetch({ fromMs: 3_000, toMs: 8_100 }, loaded)).toBe(false);
     // Zoom in to 20% when NO series is decimated -> no refetch
     expect(shouldRefetch({ fromMs: 4_000, toMs: 6_000 }, { ...loaded, hasDecimatedSeries: false })).toBe(false);
+    // 1-grid-step slack absorbs fitContent half-slot padding and 1-bucket pan (S3-G4)
+    expect(shouldRefetch({ fromMs: 900, toMs: 11_100 }, { ...loaded, gridStepMs: 100 })).toBe(false);
+    expect(shouldRefetch({ fromMs: 899, toMs: 10_000 }, { ...loaded, gridStepMs: 100 })).toBe(true);
+    expect(shouldRefetch({ fromMs: 2_000, toMs: 11_101 }, { ...loaded, gridStepMs: 100 })).toBe(true);
   });
 });

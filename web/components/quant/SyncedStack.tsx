@@ -527,6 +527,7 @@ function SyncedStackInner({
     let rafId = 0;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     let unsubTheme: (() => void) | null = null;
+    let removePointerLeave: (() => void) | null = null;
     let resizeObserver: ResizeObserver | null = null;
 
     const hostEl = chartContainerRef.current;
@@ -586,6 +587,26 @@ function SyncedStackInner({
         }
       });
 
+      // Pointer leaving the host container always clears the cursor (even if LWC omits sourceEvent on mouseleave).
+      const onHostPointerLeave = () => {
+        pendingCursor = null;
+        if (!rafId) {
+          rafId = requestAnimationFrame(() => {
+            rafId = 0;
+            if (pendingCursor !== undefined) {
+              bus?.set({ cursorMs: pendingCursor }, stackSourceRef.current ?? "pointer");
+              pendingCursor = undefined;
+            }
+          });
+        }
+      };
+      hostEl.addEventListener("pointerleave", onHostPointerLeave);
+      hostEl.addEventListener("mouseleave", onHostPointerLeave);
+      removePointerLeave = () => {
+        hostEl.removeEventListener("pointerleave", onHostPointerLeave);
+        hostEl.removeEventListener("mouseleave", onHostPointerLeave);
+      };
+
       // Visible range change -> 250ms debounced conditional refetch using logical range -> time (R2-1)
       chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
         notifyAllViewListeners();
@@ -611,11 +632,13 @@ function SyncedStackInner({
             }
           }
           if (visFromMs === null || visToMs === null) return;
-          const maxEpochMs = Math.max(Date.now(), toMsRef.current);
+          // Compare against the asked/loaded end, not the wall clock, so right-side whitespace never creeps forward.
+          const maxEpochMs = Math.max(loaded.loadedToMs, toMsRef.current);
           const clampedFrom = Math.max(MIN_EPOCH_MS, Math.min(maxEpochMs - 60_000, visFromMs));
           const clampedTo = Math.max(clampedFrom + 60_000, Math.min(maxEpochMs, visToMs));
           const vis = { fromMs: clampedFrom, toMs: clampedTo };
-          if (shouldRefetch(vis, loaded)) {
+          const gridStepMs = currentPlot.gridStepSec > 0 ? currentPlot.gridStepSec * 1000 : 0;
+          if (shouldRefetch(vis, { ...loaded, gridStepMs })) {
             void runQuery(vis.fromMs, vis.toMs, "preserve");
           }
         }, RANGE_DEBOUNCE_MS);
@@ -666,6 +689,7 @@ function SyncedStackInner({
       if (rafId) cancelAnimationFrame(rafId);
       if (debounceTimer) clearTimeout(debounceTimer);
       unsubTheme?.();
+      removePointerLeave?.();
       resizeObserver?.disconnect();
       // C6: MUST run every paneSlots disposer BEFORE chart.remove()
       disposeAllPaneSlots();

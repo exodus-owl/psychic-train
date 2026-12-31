@@ -57,14 +57,17 @@ export interface LoadedCoverage {
   loadedFromMs: number;
   loadedToMs: number;
   hasDecimatedSeries: boolean;
+  /** Optional 1-grid-step slack (ms) at each side so fitContent's half-slot padding never causes spurious refetches. */
+  gridStepMs?: number;
 }
 
 /**
- * Returns true iff the visible window leaves `[loadedFromMs, loadedToMs]`
+ * Returns true iff the visible window leaves `[loadedFromMs - slack, loadedToMs + slack]`
  * OR any visible series is decimated and the visible span shrunk to <= 50% of the loaded span.
  */
 export function shouldRefetch(visible: VisibleRange, loaded: LoadedCoverage): boolean {
-  if (visible.fromMs < loaded.loadedFromMs || visible.toMs > loaded.loadedToMs) {
+  const slack = Math.max(0, loaded.gridStepMs ?? 0);
+  if (visible.fromMs < loaded.loadedFromMs - slack || visible.toMs > loaded.loadedToMs + slack) {
     return true;
   }
   if (!loaded.hasDecimatedSeries) return false;
