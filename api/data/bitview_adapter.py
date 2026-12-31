@@ -1,7 +1,10 @@
 """Individually bound, version-consistent Bitview day1 metrics."""
 from datetime import date, datetime, timedelta, timezone
+import json
+from pathlib import Path
 import time
 
+from api.data import cache, htf_store
 from api.data.htf_transport import SourceError, iso_day, number, request_json, utc_stamp
 from api.models.htf import HtfSeries
 
@@ -14,6 +17,12 @@ METRICS = {
     'realized_cap': 'Dollars', 'subsidy_cumulative': 'Bitcoin',
     'fees_cumulative': 'Bitcoin', 'difficulty': 'Difficulty',
 }
+STH_METRICS = {
+    'sth_realized_price': 'Dollars',
+    'sth_sopr_24h': 'Multiple',
+}
+STH_SIDECAR_NAME = 'bitview_sth_sidecar.json'
+STH_BADGE = 'changes its history, for the eye only'
 
 
 def parse(identifier, payload, *, observed_at, start, end):
@@ -116,3 +125,131 @@ def fetch(client, start, end, *, now=None, pause=time.sleep):
         stamp = number(payload['data'][0], positive=True)
         halvings[str(height)] = datetime.fromtimestamp(stamp, timezone.utc).isoformat().replace('+00:00', 'Z')
     return series, max(valid) if valid else None, halvings, raw, {'sync': sync, 'boundaries_version': boundaries.version}
+
+
+def sth_sidecar_path(root: Path | None = None) -> Path:
+    """Separate sidecar file for optional Bitview STH series, apart from htf_store's core manifest and digest (F6)."""
+    return htf_store.private_root(root) / STH_SIDECAR_NAME
+
+
+def read_sth_sidecar(root: Path | None = None) -> dict:
+    """Read-only accessor for the optional Bitview STH sidecar; never fetches and never raises."""
+    path = sth_sidecar_path(root)
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def parse_optional(identifier: str, payload, *, observed_at, start: str, end: str) -> HtfSeries:
+    """Parse an optional Bitview day1 STH series with the same bounds and domain checks as core metrics."""
+    expected_type = STH_METRICS.get(identifier)
+    if expected_type is None:
+        raise SourceError(f'Unapproved optional Bitview metric: {identifier}')
+    if not isinstance(payload, dict) or payload.get('index') != 'day1':
+        raise SourceError('Bitview response is not a day1 series')
+    a, b, version = (payload.get(k) for k in ('start', 'end', 'version'))
+    if any(type(v) is not int or v < 0 for v in (a, b, version)) or b < a:
+        raise SourceError('Invalid Bitview positional range/version')
+    values = payload.get('data')
+    if not isinstance(values, list) or b - a != len(values):
+        raise SourceError('Bitview positional range does not match its data')
+    unit = payload.get('type')
+    if unit != expected_type:
+        raise SourceError(f'Bitview metric unit/type changed: {unit!r}')
+    lo, hi = (date.fromisoformat(iso_day(v)) - EPOCH for v in (start, end))
+    if a < lo.days or b > hi.days:
+        raise SourceError('Bitview data escaped its requested exclusive-end interval')
+    result = HtfSeries('Bitview', str(version), unit, metadata={
+        'metric': identifier, 'index': 'day1', 'epoch': '2009-01-01',
+        'cohort': 'STH <155 days', 'badge': STH_BADGE, 'revises_history': True,
+        'license': 'CC BY 4.0', 'url': 'https://bitview.space/',
+        'license_url': 'https://creativecommons.org/licenses/by/4.0/'})
+    for i, raw in enumerate(values):
+        day = (EPOCH + timedelta(days=a + i)).isoformat()
+        try:
+            value = None if raw is None else number(raw, positive=True)
+        except SourceError as exc:
+            value = None
+            result.issues[day] = str(exc)
+        result.values[day] = value
+        result.first_seen[day] = utc_stamp(observed_at)
+    return result
+
+
+def fetch_optional(client, start: str, end: str, *, root: Path | None = None, now=None, pause=time.sleep,
+                   metrics: tuple[str, ...] | None = None) -> dict:
+    """Fetch optional Bitview STH series into their own sidecar file, after and apart from core `htf_evidence`.
+
+    Never raises past this boundary and never touches `htf_store`'s manifest, receipts, or generation digest.
+    HTTP 404 (or an explicit retired payload) records status `'retired'` (never `'empty'` and never `0`).
+    """
+    fixed_now = now
+    stamp = utc_stamp(now or datetime.now(timezone.utc))
+    iso_day(start)
+    iso_day(end)
+    span = (date.fromisoformat(end) - date.fromisoformat(start)).days
+    if not 0 < span <= 10000:
+        raise SourceError('Bitview explicit range must be between 1 and 10000 days')
+
+    existing = read_sth_sidecar(root)
+    series_out: dict = dict(existing.get('series', {})) if isinstance(existing.get('series'), dict) else {}
+    target_metrics = tuple(metrics) if metrics is not None else tuple(STH_METRICS)
+
+    for identifier in target_metrics:
+        pause(1)
+        prev = series_out.get(identifier) if isinstance(series_out.get(identifier), dict) else {}
+        try:
+            payload, receipt = request_json(
+                client, BASE + '/api/series/' + identifier + '/day1',
+                params={'start': start, 'end': end, 'limit': span},
+                provider='Bitview', now=fixed_now,
+            )
+            if isinstance(payload, dict) and payload.get('status') == 'retired':
+                series_out[identifier] = {
+                    'status': 'retired', 'unit': prev.get('unit'), 'badge': STH_BADGE,
+                    'reason': str(payload.get('reason') or 'Bitview metric retired'),
+                    'updated_at': stamp, 'values': {},
+                }
+                continue
+            parsed = parse_optional(
+                identifier, payload,
+                observed_at=datetime.fromisoformat(receipt['retrieved_at'].replace('Z', '+00:00')),
+                start=start, end=end,
+            )
+            merged_values = dict(prev.get('values', {})) if isinstance(prev.get('values'), dict) else {}
+            for day, val in parsed.values.items():
+                if val is not None:
+                    merged_values[day] = val
+            series_out[identifier] = {
+                'status': 'ok', 'unit': parsed.unit, 'version': parsed.version, 'badge': STH_BADGE,
+                'reason': None, 'updated_at': stamp, 'values': dict(sorted(merged_values.items())),
+            }
+        except SourceError as exc:
+            msg = str(exc)
+            if 'HTTP 404' in msg:
+                series_out[identifier] = {
+                    'status': 'retired', 'unit': prev.get('unit'), 'badge': STH_BADGE,
+                    'reason': 'Bitview HTTP 404 (metric retired)', 'updated_at': stamp, 'values': {},
+                }
+            else:
+                series_out[identifier] = {
+                    'status': 'unavailable', 'unit': prev.get('unit'), 'badge': STH_BADGE,
+                    'reason': msg, 'updated_at': stamp,
+                    'values': dict(prev.get('values', {})) if isinstance(prev.get('values'), dict) else {},
+                }
+        except Exception as exc:
+            series_out[identifier] = {
+                'status': 'unavailable', 'unit': prev.get('unit'), 'badge': STH_BADGE,
+                'reason': f'unexpected error: {type(exc).__name__}', 'updated_at': stamp,
+                'values': dict(prev.get('values', {})) if isinstance(prev.get('values'), dict) else {},
+            }
+
+    doc = {'v': 1, 'updated_at': stamp, 'badge': STH_BADGE, 'series': series_out}
+    path = sth_sidecar_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cache._atomic_write_json(doc, path)
+    return doc

@@ -426,6 +426,17 @@ def refresh(
     _clear_provider_state(root)
     if active_store is not None:
         active_store.complete_checkpoint('htf_evidence')
+    if not offline and not resume:
+        opt_client = httpx.Client(timeout=30, follow_redirects=False) if owns_client else client
+        try:
+            if hasattr(opt_client, 'get'):
+                boundary_end = (datetime.fromisoformat(end).date() + timedelta(days=1)).isoformat()
+                bitview_adapter.fetch_optional(opt_client, begin, boundary_end, root=root)
+        except Exception:
+            pass
+        finally:
+            if owns_client:
+                opt_client.close()
     return {'generation': generation, 'data_day': last, 'status': evidence['status'],
             'score': evidence['score'], 'profile': evidence['profile'], 'history_rows': len(history),
             'basis': 'first_seen current; explicitly modeled/revised historical replay'}
