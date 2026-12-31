@@ -845,6 +845,8 @@ DEFAULT_SPECS: tuple[DatasetSpec, ...] = (
              "Research Store: US Macro Data with Every Revision (FRED)"),
             ("lake_treasury_bills", "us_treasury_fiscaldata", "backfillable", "macro_lag_2bd", 21600, 432000,
              "Research Store: US Treasury Bills Net Issuance (Fiscal Data)"),
+            ("lake_kraken_history", "kraken_spot", "backfillable", "crypto_24x7", 86400, 172800,
+             "Research Store: Kraken Long Daily Spot History (BTC, ETH/BTC, SOL)"),
             ("lake_perp_mirror", "local_cache", "derived", "crypto_24x7", 3600, 14400,
              "Research Store: Funding and Impact Spread (BTC/ETH)"),
             ("lake_archive_ingest", "local_cache", "derived", "crypto_24x7", 900, 7200,

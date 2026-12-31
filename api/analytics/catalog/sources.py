@@ -66,7 +66,10 @@ def describe(parts: dict[str, str]) -> tuple[str, str, str]:
     """(name, unit, scale) of a series from the parts of its id."""
     family, source, item, interval, field = (parts[k] for k in ("family", "source_id", "instrument", "interval", "field"))
     if family in ("ohlcv", "pt_bars"):
-        money = "USD" if family == "pt_bars" or source.startswith("hyperliquid") or source == "bitfinex-spot" else "USDT"
+        if source == "kraken-spot-history":
+            money = "BTC" if item.endswith("BTC") else "USD"
+        else:
+            money = "USD" if family == "pt_bars" or source.startswith("hyperliquid") or source == "bitfinex-spot" else "USDT"
         unit, scale = {"volume": ("base units", "linear"), "taker_buy_volume": ("base units", "linear"),
                        "volume_quote": (money, "linear")}.get(field, (money, "log"))
         return f"{item} {_words(field)}, {interval} bars ({_words(source)})", unit, scale

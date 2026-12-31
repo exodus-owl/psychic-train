@@ -46,6 +46,7 @@ EXEMPT: dict[str, str] = {
     "lake_perp_mirror": "audited by the store's writer",
     "lake_fred_alfred": "audited by the store's writer",
     "lake_treasury_bills": "audited by the store's writer",
+    "lake_kraken_history": "audited by the store's writer",
     "lake_maintenance": "writes no values",
     "lake_archive_ingest": "audited by the store's writer",
     "lake_hl_funding_backfill": "raw copy; `lake_archive_ingest` audits it",

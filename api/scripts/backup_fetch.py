@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.host.startswith("-"):
             raise ds.Stop("this is not the name of a server")
-        name = fetch(args.folder, ["ssh", "-o", "BatchMode=yes", args.host])
+        name = send.keep_going(lambda: fetch(args.folder, ["ssh", "-o", "BatchMode=yes", *send.ALIVE, args.host]))
     except (ds.Stop, OSError, ValueError) as e:
         print(f"STOP: {e}", file=sys.stderr)
         return 1
