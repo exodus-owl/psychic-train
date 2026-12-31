@@ -66,6 +66,10 @@ class Market:
     def hours(self) -> int:
         return len(next(iter(self.legs.values())).open)
 
+    def named(self, coins: dict[str, str]) -> Market:
+        """The same hours under other names: `{name of a leg: its coin}`."""
+        return Market(self.start, {name: self.legs[coin] for name, coin in coins.items()}, coins)
+
 
 def names(coins: Iterable[str], venue: Venue) -> list[str]:
     """The series there are for these coins. A coin without bars on this exchange is refused, and never replaced by another market."""

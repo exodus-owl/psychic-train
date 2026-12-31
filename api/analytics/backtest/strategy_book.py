@@ -214,7 +214,7 @@ class Perpetuals:
     def _ask(self, strategy: str, own: _Own, now: Seen, room: Any) -> dict[str, Wish]:
         rule = self.spec.rules[strategy]
         if strategy == "trend_legs":
-            return trend_legs.decide(rule, {c: trend_legs.Market(b, now.rates[c]) for c, b in now.bars.items()}, own.legs, own.last, now.lists, room)
+            return trend_legs.decide(rule, {c: trend_legs.CoinNow(b, now.rates[c]) for c, b in now.bars.items()}, own.legs, own.last, now.lists, room)
         return strong_weak.decide(rule, now.bars, own.legs, now.lists, room, now.day_ms)
 
     def _see(self, strategy: str, own: _Own) -> None:

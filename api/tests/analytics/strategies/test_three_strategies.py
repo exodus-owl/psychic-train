@@ -11,7 +11,7 @@ from api.analytics.strategies.rules import DAY_MS, Bars, Exit, SettingError, Tra
 from api.analytics.strategies.selection import Lists, Place
 from api.analytics.strategies.spot_season import Spot, SpotSeason
 from api.analytics.strategies.strong_weak import StrongWeak
-from api.analytics.strategies.trend_legs import FundingBrake, Market, TrendLegs
+from api.analytics.strategies.trend_legs import CoinNow, FundingBrake, TrendLegs
 from api.tests.analytics.strategies.conftest import bars, upside_down
 
 FULL = Room(1.0, 1.0, True)
@@ -30,7 +30,7 @@ SITS = bars([10, 11, 12, 13, 13.5])
 
 
 def go(rule, coins, book=None, last=None, lists=None, room=FULL, funding=()):
-    coins = {name: Market(b, funding) for name, b in coins.items()}
+    coins = {name: CoinNow(b, funding) for name, b in coins.items()}
     return trend_legs.decide(rule, coins, book or {}, last or {}, lists or ranked(coins), room)
 
 

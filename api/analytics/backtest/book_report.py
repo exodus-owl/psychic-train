@@ -34,9 +34,8 @@ class Played(NamedTuple):
 def world(spec: StrategyBook, start: int, end: int) -> World:
     perps = spot = None
     if spec.order:
-        got = market.several(spec.coins, spec.venue, start, end, ingest_cutoff=spec.ingest_cutoff)
-        names = {f"{s}/{c}": c for s in spec.order for c in spec.coins}
-        perps = market.Market(start, {name: got.legs[c] for name, c in names.items()}, names)
+        perps = market.several(spec.coins, spec.venue, start, end, ingest_cutoff=spec.ingest_cutoff).named(
+            {f"{s}/{c}": c for s in spec.order for c in spec.coins})
     if spec.spot_season:
         spot = market.several(spec.spot_season.rule.weights, books.SPOT_VENUE, start, end, ingest_cutoff=spec.ingest_cutoff)
     return World(perps, spot)
