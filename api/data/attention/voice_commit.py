@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import json
 import math
 from pathlib import Path
@@ -122,6 +122,27 @@ def build_row(
         extra["reactions"] = day_value.reactions
     web_evidence.validate_extra(extra)
     return (day, float(day_value.value), False, provider, extra)
+
+
+def commit_voices(store_name: str, day: date, voices: Mapping[str, set[str]], *, provider: str, method: str, now: datetime,
+                  reached: int, listed: int, zeros_ok: bool) -> tuple[int, int, int]:
+    """One complete day of a list of channels: per coin the number of voices. Returns (days written, coins with a voice, zeros).
+
+    A coin nobody named gets a 0 only when `zeros_ok` (enough channels were read to the end of the day) and its usual number is
+    small, the rule Telegram has (`voice_day.zero_ok`): a coin that is named by ten voices every day and by none today is more likely
+    a fault of ours."""
+    written = coins = zeros = 0
+    for symbol, who in sorted(voices.items()):
+        if not who:
+            if not zeros_ok or not voice_day.zero_ok(True, True, trailing_median(store_name, symbol, day)):
+                continue
+        sketch = sorted(who)[:voice_day.SKETCH_K]
+        extra = {"voices": len(who), "listed": listed, "reached": reached, **({"voice_sketch": sketch} if sketch else {})}
+        new = web_evidence.commit_points(store_name, symbol, [(day, float(len(who)), False, provider, extra)], now=now, method=method)
+        written += new
+        coins += bool(new and who)
+        zeros += bool(new and not who)
+    return written, coins, zeros
 
 
 def bad_streak(store_name: str, ident: str, day: date, *, max_lookback: int = 30) -> int:

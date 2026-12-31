@@ -724,18 +724,21 @@ class ReadinessCoverageCell(BaseModel):
 
     ok: passes the history gate; filling: has data, counts from `counts_from`; waiting: nothing stored yet;
     no-market: no perp on the Binance or Hyperliquid list and no OI stored; ended: source retired; behind: enough
-    history, but the page cannot use it today (newest day too old, recent days missing, or a zero base)."""
+    history, but the page cannot use it today (newest day too old, recent days missing, or a zero base); measured: shown, but it
+    does not count in the score, `reason` says why (few-voices, few-trades)."""
     source: str
-    state: Literal["ok", "behind", "filling", "waiting", "no-market", "ended"]
+    state: Literal["ok", "measured", "behind", "filling", "waiting", "no-market", "ended"]
     days: int = 0
     counts_from: str | None = None
     last_day: str | None = None
+    reason: str | None = None
 
 
 class ReadinessCoverageRow(BaseModel):
     """Coverage of one eligible coin across the weighted v4 sources."""
     symbol: str
     covered_weight: float
+    measured_weight: float = 0.0                 # of every source with a stored day, counted or not
     cells: list[ReadinessCoverageCell] = []
 
 

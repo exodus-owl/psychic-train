@@ -22,7 +22,6 @@ from api.data.attention import (
     voice_commit,
     voice_day,
     voice_lists,
-    web_evidence,
 )
 from api.data.pair_trading import budget, sources as pt_sources
 
@@ -31,7 +30,7 @@ SOURCE_ID = "neynar"
 BUDGET_HOST = "neynar"
 HALT_SOURCE = "neynar"
 ENV_KEY = "NARRATIVE_NEYNAR_KEY"
-METHOD = "neynar-farcaster-channels"
+METHOD = "neynar-farcaster-channels-v2"                      # v2: a day without a mention is a stored 0
 PROVIDER = "neynar"
 BASE_URL = "https://api.neynar.com"
 USER_AGENT = "my-site-farcaster/1.0 (+https://github.com/exodus-owl/psychic-train)"
@@ -97,11 +96,11 @@ def run(
     canary_reached = 0
     canary_total = sum(1 for e in entries.values() if isinstance(e, dict) and e.get("canary"))
     coin_voices: dict[str, set[str]] = {s: set() for s in uniq}
+    states: dict[str, str] = {}                                      # the channels that were not read to the end of the day
 
     for cid, entry in entries.items():
-        if clk() >= deadline:
-            break
-        if not isinstance(entry, dict):
+        states[cid] = "not-reached"
+        if clk() >= deadline or not isinstance(entry, dict):
             continue
         cursor: str | None = None
         chan_ok = False
@@ -121,6 +120,7 @@ def run(
                     timeout=REQUEST_TIMEOUT_S,
                 )
             except httpx.HTTPError:
+                states[cid] = "failed"
                 break
 
             budget.report(BUDGET_HOST, used_weight_header=None, status=resp.status_code, clock=clk)
@@ -133,14 +133,17 @@ def run(
                 source_halt.halt(HALT_SOURCE, now_utc, reason=reason)
                 return f"halted {reason}"
             if resp.status_code != 200:
+                states[cid] = "failed"
                 break
 
             chan_ok = True
+            states[cid] = "capped"
             try:
                 casts, next_cursor, cutoff = fc_parse.parse_channel_feed(
                     resp.json(), channel_id=cid, target_day=yesterday,
                 )
             except ValueError:
+                states[cid] = "failed"
                 break
 
             for cast in casts:
@@ -151,6 +154,7 @@ def run(
                         coin_voices[sym].add(vh)
 
             if cutoff or not next_cursor:
+                del states[cid]
                 break
             cursor = next_cursor
 
@@ -163,31 +167,11 @@ def run(
     cov_ok = voice_day.coverage_ok(reached, listed_n, floor=MIN_SWITCH_ON_CHANNELS)
     canary_ok = canary_total > 0 and canary_reached >= 1
 
-    written = 0
-    coins_written = 0
+    written = coins_written = zeros = 0
     if cov_ok and canary_ok:
-        for sym in uniq:
-            voices = sorted(coin_voices[sym])
-            val = float(len(voices))
-            if val <= 0:
-                continue
-            extra = {
-                "voices": len(voices),
-                "listed": listed_n,
-                "reached": reached,
-                "voice_sketch": voices[:16],
-            }
-            w = web_evidence.commit_points(
-                STORE_NAME,
-                sym,
-                [(yesterday, val, False, PROVIDER, extra)],
-                now=now_utc,
-                method=METHOD,
-                positive=True,
-            )
-            written += w
-            if w > 0:
-                coins_written += 1
+        written, coins_written, zeros = voice_commit.commit_voices(
+            STORE_NAME, yesterday, coin_voices, provider=PROVIDER, method=METHOD, now=now_utc, reached=reached, listed=listed_n,
+            zeros_ok=voice_day.coverage_ok(listed_n - len(states), listed_n, floor=MIN_SWITCH_ON_CHANNELS))
 
     reason = "ok" if (cov_ok and canary_ok) else ("coverage" if not cov_ok else "canary")
     voice_commit.write_completeness(
@@ -198,7 +182,7 @@ def run(
             "listed_effective": listed_n,
             "suspended": [],
             "reached": reached,
-            "states": {},
+            "states": states,
             "moved_to": {},
             "canary": {"ok": canary_ok, "reached": canary_reached, "total": canary_total},
             "reason": reason,
@@ -207,4 +191,4 @@ def run(
             "retry": False,
         },
     )
-    return f"ok coins={coins_written} written={written} reached={reached}/{listed_n}"
+    return f"ok coins={coins_written} written={written} zeros={zeros} reached={reached}/{listed_n} cut={len(states)}"

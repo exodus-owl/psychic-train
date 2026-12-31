@@ -161,9 +161,19 @@ SCORING_ARCHIVE_METHODS: dict[str, frozenset[str]] = {
 }
 
 
+# These two stores kept only the days on which a coin was named, until they learned to store a 0 (31-12-26). Such days are no base: next
+# to real zeros every quiet week would look like a fall. They stay on the disk and are not read for a score, a history gate or a table.
+READ_METHODS: dict[str, frozenset[str]] = {
+    "youtube_channels": frozenset({"youtube-channels-v4"}),
+    "farcaster": frozenset({"neynar-farcaster-channels-v2"}),
+}
+
+
 def counts_for_scoring(source: str, row: web_evidence.EvidenceRow, lag: int) -> bool:
     """True when the evidence row counts for the history gate and scoring: known at time, or an archive row
     of a named store and method (SCORING_ARCHIVE_METHODS: exchange OI, GitHub commit history)."""
+    if source in READ_METHODS and row.method not in READ_METHODS[source]:
+        return False
     if not row.backfilled and row.collected_at.date() <= row.date + timedelta(days=lag):
         return True
     return row.method in SCORING_ARCHIVE_METHODS.get(source, frozenset())

@@ -25,6 +25,7 @@ function fmtNum(val: number | null | undefined): string {
 
 const CELL_MARK: Record<ReadinessCoverageCell["state"], string> = {
   ok: "\u2713",
+  measured: "\u25cb",
   behind: "!",
   filling: "",
   waiting: "\u00b7",
@@ -36,14 +37,21 @@ function cellText(c: ReadinessCoverageCell): string {
   return c.state === "filling" ? `${c.days}d` : CELL_MARK[c.state];
 }
 
+const REASON: Record<string, string> = {
+  "few-voices": "too few different voices this week",
+  "few-trades": "too few trades that day",
+};
+
 function cellTitle(c: ReadinessCoverageCell): string {
   switch (c.state) {
     case "ok":
       return `${c.source}: scoring (${c.days} days)`;
+    case "measured":
+      return `${c.source}: measured (${c.days} days), not counted: ${REASON[c.reason ?? ""] ?? "too little"}`;
     case "behind":
       return `${c.source}: not used today, newest day ${c.last_day ?? "unknown"} (too old or days missing)`;
     case "filling":
-      return `${c.source}: filling, ${c.days} days stored${c.counts_from ? `, counts from ${c.counts_from}` : ""}`;
+      return `${c.source}: filling, ${c.days} days stored${c.counts_from ? `, can count from ${c.counts_from}` : ""}`;
     case "waiting":
       return `${c.source}: nothing stored yet`;
     case "no-market":
@@ -65,14 +73,15 @@ function CoverageTable({ data }: { data: DiscoveryReadinessResponse }) {
         {`Data coverage: ${full} of ${rows.length} coins have every source that can exist`}
       </h3>
       <p className="basket-note">
-        {"\u2713 scoring; ! has history but not used today (newest day too old or days missing); Nd filling (days stored so far); \u00b7 nothing stored yet; n/a cannot exist (no perp market); \u2014 source ended"}
+        {"\u2713 scoring; \u25cb measured, not counted; ! has history but not used today (newest day too old or days missing); Nd filling (days stored so far); \u00b7 nothing stored yet; n/a cannot exist (no perp market); \u2014 source ended"}
       </p>
       <div className="table-scroll" role="region" aria-label="Data coverage per coin and source" tabIndex={0}>
         <table className="discovery-coins" data-testid="coverage-table">
           <thead>
             <tr>
               <th scope="col">Coin</th>
-              <th scope="col" className="basket-table__num">Weight</th>
+              <th scope="col" className="basket-table__num" title="Weight of the sources that count in the score">Counts</th>
+              <th scope="col" className="basket-table__num" title="Weight of the sources with at least one stored day">Measured</th>
               {cols.map((c) => (
                 <th key={c.source} scope="col" className="basket-table__num" title={`${c.source} (weight ${c.weight})`}>
                   {c.source.replace(/_/g, " ")}
@@ -85,6 +94,7 @@ function CoverageTable({ data }: { data: DiscoveryReadinessResponse }) {
               <tr key={r.symbol} data-testid={`coverage-row-${r.symbol}`}>
                 <th scope="row">{r.symbol}</th>
                 <td className="basket-table__num">{fmtNum(r.covered_weight)}</td>
+                <td className="basket-table__num">{fmtNum(r.measured_weight)}</td>
                 {r.cells.map((c) => (
                   <td
                     key={c.source}

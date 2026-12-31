@@ -101,4 +101,14 @@ D, A, B, C. Each after the check and the merge of the one before; D and A touch 
 
 Round 1 (agy, 31-12-26, `d7c06d61`): CONDITIONAL, four findings, all right, all worked in.
 
-Gate: (waits for agy, round 2)
+Round 2 (agy, 31-12-26, `bddc8e33`): all four resolved.
+
+Gate: PASS
+
+## Changed while building PR A
+
+- **When a zero is valid:** not "one channel that was cut off makes all zeros invalid" but the bar Telegram has: at least 90% of the channels read to the end of the day, the canary there, and a usual number below 5. Which channels were cut off now stands in the day's record (`states`), so that we can see how often it happens.
+- **The first version's days** are left out by their method (`registry.READ_METHODS`), not by a date in `source_catalog`: it needs no date that is only known on the day of the merge, and it is the same one door (`read_series`).
+- A cell that is filling says "can count from", not "counts from": with too few voices it will be `measured` on that day.
+
+**Compared on the real data of 31-12-26:** all 76 coins have exactly the same score, covered weight and trigger. 83 cells go from `filling` to `waiting` until the first day with zeros (YouTube 50, Farcaster 33): ten or eleven stored days are given up.
