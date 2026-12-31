@@ -10,12 +10,11 @@ from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
-from api.analytics.backtest.data import History, history, there
+from api.analytics.backtest.data import History, history, interval, there
 from api.analytics.backtest.spec import Basket, SpecError, TargetSeries
 from api.analytics.transforms.base import TransformError, log_returns, step_ms, to_grid
 from api.analytics.transforms.causal.pairs import beta_of
 from api.analytics.transforms.pipeline import Step, feature_pipeline
-from api.data import catalog_store as cs
 
 DAY = pd.Timedelta(days=1)
 CLOSES = {"hyperliquid": "ohlcv:hyperliquid-perp-all:{}:1d:close", "binance": "ohlcv:binance-usdm:{}USDT:1d:close"}
@@ -69,7 +68,7 @@ def positions(signal: TargetSeries, times: Sequence[pd.Timestamp], *, ingest_cut
         raise SpecError("unknown-series", ", ".join(missing))
     try:
         calculate = feature_pipeline(steps)
-        grid = {sid: step_ms(cs.parse_series_id(sid)["interval"]) for sid in ids}
+        grid = {sid: step_ms(interval(sid)) for sid in ids}
         parts = {how: [s for s in ids if s.startswith("ohlcv:") == prices] for how, prices in (("exchange_close", True), ("observed", False))}
         seen = [(history(part, times[-1], ingest_cutoff=ingest_cutoff, availability=how), part) for how, part in parts.items() if part]
         return [_position(signal, t, seen, grid, calculate) for t in times]
