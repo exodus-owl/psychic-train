@@ -5,8 +5,9 @@
     sudo /usr/bin/python3 /opt/my_site/deploy/linux/install.py --apply            does it; a second run changes nothing
     sudo /usr/bin/python3 /opt/my_site/deploy/linux/install.py --keep-firewall    typed in a NEW connection, within 5 minutes
     sudo /usr/bin/python3 /opt/my_site/deploy/linux/install.py --make-store-key   once: the key of the stored CoinGecko files
+    sudo /usr/bin/python3 /opt/my_site/deploy/linux/install.py --take-keys <file>   what `deploy/pc/send-keys.ps1` brought; the file is wiped
 
-It touches only what `layout.py` names and deletes nothing. It never asks for, shows or writes a key of yours. The one exception is the
+It touches only what `layout.py` names and deletes nothing but the file of --take-keys. It never shows a key of yours. The one exception is the
 key that it makes itself with --make-store-key: that is shown once, because a backup cannot be opened without it.
 """
 from __future__ import annotations
@@ -16,6 +17,7 @@ import base64
 import ipaddress
 import os
 import platform
+import re
 import secrets
 import shutil
 import subprocess
@@ -182,6 +184,42 @@ def make_store_key() -> None:
         write(path, "\n".join([*kept, f"{layout.STORE_KEY}={key}"]) + "\n", 0o600)
 
 
+def take_keys(source: Path) -> None:
+    """`NAME=value` per line. Each goes into every file that `layout.py` gives that name; what is there already is replaced."""
+    fd = os.open(source, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "r+b") as file:
+        info = os.fstat(fd)
+        try:
+            if os.name == "posix" and info.st_mode & 0o077:
+                raise Stop("Others can read that file. Send the keys again.")
+            found: dict[str, str] = {}
+            for line in file.read(1 << 16).decode("utf-8-sig", "replace").splitlines():
+                name, _, value = line.strip().partition("=")
+                if not value:
+                    continue
+                if name == layout.STORE_KEY or not any(name in names for names in layout.KEY_FILES.values()):
+                    raise Stop(f"{name[:40]!r} is not a key that is brought here. Nothing was changed.")
+                if not re.fullmatch(r"[A-Za-z0-9_:.+/=@~-]{4,400}", value):
+                    raise Stop(f"{name} has a sign in it that does not belong in a key. Nothing was changed.")
+                found[name] = value
+            if not found:
+                raise Stop("There is no key in that file.")
+            missing = [n for n in layout.KEY_FILES if not (layout.KEYS / n).is_file()]
+            if missing:
+                raise Stop(f"{layout.KEYS / missing[0]} is not there. Run install.py --apply first.")
+            for name, names in layout.KEY_FILES.items():
+                if mine := [n for n in names if n in found]:
+                    kept = [x for x in (text_of(layout.KEYS / name) or "").splitlines() if x.strip().lstrip("#").split("=")[0].strip() not in mine]
+                    write(layout.KEYS / name, "\n".join([*kept, *(f"{n}={found[n]}" for n in mine)]) + "\n", 0o600)
+                    print(f"{name}: {', '.join(mine)}")
+        finally:
+            file.seek(0)
+            file.write(b"0" * info.st_size)
+            file.flush()
+            os.fsync(fd)
+    source.unlink()
+
+
 def programs(address: str) -> Iterator[Step]:
     texts = {layout.UNITS / p.name: p.read_text(encoding="ascii") for p in sorted(REPO_UNITS.iterdir())}
     texts |= {layout.UNITS / f"{name}.d" / "10-host.conf": text for name, text in layout.host_texts(address).items()}
@@ -274,6 +312,7 @@ def main(argv: list[str] | None = None) -> int:
     what.add_argument("--apply", action="store_true", help="really do it; without this it only shows")
     what.add_argument("--keep-firewall", action="store_true", help="keep the firewall; type this in a new connection")
     what.add_argument("--make-store-key", action="store_true", help="once: make the key of the stored CoinGecko files and show it")
+    what.add_argument("--take-keys", type=Path, metavar="FILE", help="put the keys that the PC sent in their files, and wipe that file")
     parser.add_argument("--ci-machine", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--rollback-seconds", type=int, default=300, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -291,13 +330,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.make_store_key:
             make_store_key()
             return 0
+        if args.take_keys:
+            take_keys(args.take_keys)
+            return 0
         count = 0
         for text, do in every_step(args.rollback_seconds):
             count += 1
             if args.apply:
                 do()
             print(f"{'did' if args.apply else 'would'}: {text}", flush=True)
-    except Stop as why:
+    except (Stop, FileNotFoundError) as why:
         print(f"STOP: {why}", file=sys.stderr)
         return 1
     print(f"\n{count} things {'done' if args.apply else 'to do. Nothing was changed; add --apply to do it'}." if count else "\nNothing to change.")

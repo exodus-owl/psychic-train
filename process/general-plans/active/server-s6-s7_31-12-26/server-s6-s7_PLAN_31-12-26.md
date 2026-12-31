@@ -34,6 +34,7 @@ The owner decided on 31-12-26: one night of trial instead of a week, the real mo
 | P4 | Both services have `ConditionPathExists=!/etc/my_site/trial.env`: during the trial they start and do nothing. Two machines that fetch would use up each other's limits |
 | P5 | **The move is one switch:** when `trial.env` is gone, `install.py --apply` switches on the pair collector, the pair archive, the Telegram bot, the research worker and both attention timers. While it is there, none of them |
 | P6 | `api/scripts/heartbeat.py`: `host` ping as the first act of the watcher; `api` ping when all is well, `api/fail` at once when it is not, also after the restart. `curl` with the address on stdin, never as an argument; 7 seconds at most; it never raises and never delays a restart. Without a key it does nothing. Key `HEARTBEAT_PING_KEY` in `watch.env` (departure from j2: no file of its own, because only this one program uses it) |
+| P7 | **The keys come from the PC, and nobody types or sees them.** `deploy/pc/send-keys.ps1`, run by the owner, opens the DPAPI files in memory and sends them over ssh into a file with mode 0600; `install.py --take-keys` puts each in every file that `layout.py` gives that name, and wipes the file, also after a fault. **Departure from F6 of the plan S3/S5** ("typed again, never copied"): fewer mistakes, the same closed road, and the owner starts both halves. The store key is refused there |
 
 ## Tests (each with a planted mistake)
 
@@ -42,10 +43,11 @@ The owner decided on 31-12-26: one night of trial instead of a week, the real mo
 3. A closed gate skips; a non-fatal failure goes on; a fatal one gives the exit code and one alert; a good run takes it back.
 4. In CI, for real: with `trial.env` the service does nothing and nothing extra is enabled; without it `install.py --apply` enables them all, and a second run changes nothing.
 5. Heartbeat: right address, POST, no key in `argv` or output; time-out, refused, "OK (not found)" and no key: `False`, never an exception; the watcher does its work all the same.
+6. `--take-keys`: every program gets its key, a name that is not in `layout.py` or a strange sign changes nothing, the file is wiped, no value in any output.
 
 ## Out
 
-Battery, boot report, the order program. The keys themselves: the owner types them. The PC tasks are switched off at the move, by hand.
+Battery, boot report, the order program. The PC tasks are switched off at the move, by hand.
 
 ## Validate Contract
 

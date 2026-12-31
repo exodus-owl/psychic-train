@@ -30,7 +30,8 @@ import layout  # noqa: E402  the folders, users and rights of the server
 MANIFEST = "manifest.json"
 MAGIC = b"SQLite format 3\0"
 CATALOG = "lake/catalog.sqlite3"
-LISTS = ("watchlist.json", "equities.json", "layout.json", "chart_markers.json")          # on the PC they stand outside the data folder
+# On the PC the site reads a list directly in the data folder when it stands there, and else the one beside its code. On the server: `lists/`
+LISTS = ("watchlist.json", "equities.json", "layout.json", "chart_markers.json")
 # What does not go along, and why. Everything else does, also a folder nobody thought of.
 LEFT_OUT = {
     "cache/attention/_pc_state": "browser sessions of the PC, which are secrets",
@@ -206,10 +207,14 @@ def make(source: Path, folder: Path, lists: Mapping[str, Path] | None = None, *,
     if (source / "lists").is_dir():
         if lists:
             raise Stop("this data folder has its own lists")
-    elif missing := [n for n in LISTS if n not in lists]:
+    elif both := [n for n in lists if (source / n).is_file()]:
+        raise Stop(f"the site reads {n} in the data folder, not the one you name" for n in both)
+    elif missing := [n for n in LISTS if n not in lists and not (source / n).is_file()]:
         raise Stop(f"where does it stand? --list {n}=<path>" for n in missing)
     if wrong := [n for n in lists if n not in LISTS]:
         raise Stop(f"not one of the lists: {n}" for n in wrong)
+    if not (source / "lists").is_dir():
+        lists |= {n: source / n for n in LISTS if (source / n).is_file()}
     wanted = files_of(source, skip=left_out)
     earlier = manifest_of(share)["files"] if share else {}
     need = sum((source / p).stat().st_size for p in wanted if (source / p).exists())
