@@ -37,7 +37,7 @@ class TestParse:
         self.flows = _flows(self.df)
 
     def test_fixture_parse_total_column(self):
-        assert list(self.df.columns) == ["date", "net_flow_usd_m"]
+        assert list(self.df.columns) == ["date", "net_flow_usd_m", "issuers_reported_count", "is_provisional"]
         assert self.flows["2024-01-11"] == pytest.approx(655.3)
         assert self.flows["2024-01-12"] == pytest.approx(203.9)
         assert self.df["date"].is_monotonic_increasing
