@@ -50,7 +50,7 @@ def test_week_after_week(server):
         (data / "cache/b.txt").write_text(f"week {n}" * (n + 1))
         (data / f"archive/new{n}.gz").write_text("x")
         names.append(bk.backup(data, home, now=week(n))["set"])
-    assert [p.name for p in bk.sets_in(home)] == names[1:] == [p.name for p in (home / "sets").iterdir()]
+    assert [p.name for p in bk.sets_in(home)] == names[1:] == sorted(p.name for p in (home / "sets").iterdir())
     for name in names[1:]:
         ds.check(home / "sets" / name)
     assert links(home, names[2], "archive/a.gz") == 2 and links(home, names[2], "archive/new2.gz") == 1 and links(home, names[2], "cache/b.txt") == 1
