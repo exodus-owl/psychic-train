@@ -71,6 +71,10 @@ def describe(parts: dict[str, str]) -> tuple[str, str, str]:
                        "volume_quote": (money, "linear")}.get(field, (money, "log"))
         return f"{item} {_words(field)}, {interval} bars ({_words(source)})", unit, scale
     if family == "macro":
+        if source == "ust":
+            if item == "bills_net_issuance":
+                return "US Treasury Bills Net Issuance (Daily, Fiscal Data)", "USD millions", "linear"
+            return f"US Treasury {_words(item)}", "USD millions", "linear"
         name = f"FRED {item}: {_FRED_NAMES[item]}" if item in _FRED_NAMES else f"FRED {item}"
         return name, _FRED_UNITS.get(item, "as published by FRED"), "linear"
     if family == "regime" and item in components.SPEC_BY_ID:

@@ -40,6 +40,7 @@ DATASET_QUESTIONS: dict[str, tuple[str, str]] = {
     # Macro, liquidity & ETF flows
     "fred_liquidity": ("us_macro_fred_series", ""),
     "lake_fred_alfred": ("us_macro_fred_series", "bitemporal ALFRED vintage lake copy (as_of knowledge_ts vs. mutable cache)"),
+    "lake_treasury_bills": ("us_treasury_bills_net_issuance", ""),
     "defillama_stablecoins": ("stablecoin_circulating_supply", ""),
     "liqtide": ("liquidity_archive_and_btc_etf_flows", ""),
     "regime_composite": ("regime_liquidity_composite_derived", ""),
