@@ -1,13 +1,15 @@
 """The compass of a replay is the compass of the site (G5), and the one of the Compass history."""
 from __future__ import annotations
 
+from functools import partial
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from api.analytics import direction_listed, direction_replay, direction_sources
 from api.analytics.backtest import compass
-from api.analytics.backtest.data import newest_run
+from api.analytics.backtest.data import decision_frame, newest_run
 from api.analytics.direction_state.profile import DirectionProfile
 from api.analytics.direction_state.start_model import START_MODEL
 from api.data import cache, direction_computed_store, direction_fast_bars
@@ -16,6 +18,7 @@ from api.models.direction import FastSettings
 from api.scripts import made_up_store as made
 from api.tests.analytics.backtest.conftest import reading
 
+READ = partial(decision_frame, ingest_cutoff=10**6)
 DAY, HOUR = pd.Timedelta(days=1), pd.Timedelta(hours=1)
 CORRECTED = [pd.Timestamp("2026-06-11", tz="UTC"), pd.Timestamp("2026-06-20", tz="UTC")]     # known two days later, at 05:05
 
@@ -56,7 +59,7 @@ def test_400_days_every_price_source_equals_the_page(world, hours):
                 cache.write_ohlcv(symbol, "1d", bars.assign(open=bars["close"], high=bars["close"], low=bars["close"], volume=1.0), fetched_at=day)
             written = known
         page = direction_sources.price_sources(day)
-        assert compass.price_catalogue(t, 10**6, []) == page, day                            # every field, the token too
+        assert compass.price_catalogue(t, READ) == page, day                            # every field, the token too
         seen |= {(s["id"], s["status"]) for s in page}
     assert written == CORRECTED
     assert {s for s, status in seen if status == "ok"} >= {"btc.1d.rsi14", "btc.1w.sma12", "btc.1m.sma12", "btc.1q.change", "btc.200d.distance", "ethbtc.1w.ratio"}
@@ -70,7 +73,7 @@ def test_70_days_the_fred_sources_equal_the_page(world):
     def compare(at):
         page = {s["id"]: s for s in direction_listed.catalogue(at.to_pydatetime())}
         for entry in direction_listed.LIST:
-            made_again = compass.listed(entry, at, 10**6, [])
+            made_again = compass.listed(entry, at, READ)
             assert made_again == page[entry.id], (at, entry.id)
             seen.add((entry.id, made_again["data_day"]))
 

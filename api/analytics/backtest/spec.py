@@ -43,12 +43,14 @@ class Execution(StrictModel):
     """At the next open, or in equal parts over the next `twap_bars` hours."""
     mode: Literal["next_open", "twap"]
     twap_bars: int | None = Field(default=None, ge=2, le=24)
-    latency_bars: int = Field(ge=0, le=24)
+    latency_bars: int = Field(ge=0, le=23)
 
     @model_validator(mode="after")
     def matched(self):
         if (self.mode == "twap") != (self.twap_bars is not None):
             raise ValueError("twap_bars belongs to twap")
+        if self.latency_bars + (self.twap_bars or 1) > 24:
+            raise ValueError("The last part must be filled before the next decision, a day later")
         return self
 
 
@@ -78,7 +80,9 @@ class TargetSeries(StrictModel):
 
 
 class _Backtest(StrictModel):
-    """`venue`: whose prices and spot pairs. `ingest_cutoff`: the newest load of the store that may be read."""
+    """`venue`: whose prices, fees and spot pairs. `ingest_cutoff`: the newest load of the store that may be read.
+    `after_liquidation`: what is left of the margin is lost (careful), or as the exchange does it: it stays with the trader, unless
+    less than two thirds of the maintenance margin is left."""
     v: Literal[1]
     period: Period
     venue: Literal["hyperliquid", "binance"]
@@ -88,6 +92,7 @@ class _Backtest(StrictModel):
     sizing: Sizing
     initial_equity: Above0
     ingest_cutoff: int = Field(ge=1)
+    after_liquidation: Literal["all_lost", "by_the_exchange"] = "all_lost"
 
 
 class DirectionSingle(_Backtest):
@@ -97,7 +102,7 @@ class DirectionSingle(_Backtest):
     direction_config: DirectionConfig
     signal_lane: AnyLane
     short_policy: Literal["flat", "short"] = "flat"
-    degraded_policy: Literal["flat", "hold", "trade"] = "flat"
+    degraded_policy: Literal["flat", "hold"] = "flat"              # when the lane has no reading
 
     @property
     def instruments(self) -> tuple[str, ...]:

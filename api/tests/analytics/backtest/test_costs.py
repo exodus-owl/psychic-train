@@ -11,6 +11,7 @@ def test_the_six_cells():
     assert costs.HEADLINE == ("taker", 1.0)
     assert [c.slip(4.0) for c in costs.CELLS] == [pytest.approx(x) for x in (0.0002, 0.0003, 0.0004, 0, 0, 0)]
     assert [costs.Cell(r, 1.0).fee(m) for m in ("perp", "spot") for r in ("taker", "maker")] == [0.00045, 0.00015, 0.0007, 0.0004]
+    assert [costs.Cell(r, 1.0).fee("perp", "binance") for r in ("taker", "maker")] == [0.0005, 0.0002]
 
 
 def test_the_guess_for_a_day_without_a_measurement():

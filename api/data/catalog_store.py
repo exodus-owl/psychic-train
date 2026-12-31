@@ -12,9 +12,11 @@ attaches the lake, writes it and reads it.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
 import uuid
@@ -30,6 +32,8 @@ import pandas as pd
 
 from api.data import cache
 from api.data.reliability import audit
+
+log = logging.getLogger(__name__)
 
 EXTENSIONS = ("parquet", "sqlite", "ducklake")
 SPEC_VERSION = "1.0"                       # what a DuckDB 1.5 reader can still open
@@ -293,6 +297,53 @@ def reader(*, threads: int = 1, memory_limit: str = "512MB") -> Iterator[duckdb.
             con.close()
 
 
+# A reader without write right on the folder (the calculation worker on the server) cannot open the catalog when nobody has it
+# open: SQLite then has to make `-wal` and `-shm` first. So on Linux the site keeps one connection open. Not a handle of Python's
+# `sqlite3`: that is another copy of SQLite, and in one process closing a file in one copy drops the locks of the other.
+# It stands outside `_LAKE_GATE`, so that maintenance never waits for it.
+_KEEP = threading.Lock()
+_kept: duckdb.DuckDBPyConnection | None = None
+_keeping = False
+
+
+def keep_open() -> None:
+    """From the start of the site until `let_go`. Without a store yet, from the moment it is made."""
+    global _keeping
+    _keeping = sys.platform == "linux"
+    _hold()
+
+
+def let_go() -> None:
+    global _keeping
+    _keeping = False
+    _drop()
+
+
+def _hold() -> None:
+    global _kept
+    with _KEEP:
+        if _kept is not None or not _keeping or not (lake_root() / "catalog.sqlite3").is_file():
+            return
+        con = None
+        try:
+            con = _open(threads=1, memory_limit="64MB")
+            _attach(con, read_only=True)
+            con.execute("SELECT count(*) FROM lake.series_registry").fetchall()
+            _kept = con
+        except (duckdb.Error, LakeUnavailable) as e:         # the site works without it; only the worker cannot read
+            log.warning("the store is not kept open: %s", type(e).__name__)
+            if con is not None:
+                con.close()
+
+
+def _drop() -> None:
+    global _kept
+    with _KEEP:
+        if _kept is not None:
+            _kept.close()
+            _kept = None
+
+
 @contextmanager
 def _writer(*, threads: int = 1, memory_limit: str = "512MB") -> Iterator[duckdb.DuckDBPyConnection]:
     with writer_lock():
@@ -310,6 +361,7 @@ def _writer(*, threads: int = 1, memory_limit: str = "512MB") -> Iterator[duckdb
             try:
                 _attach(con, read_only=False)
                 _create_schema(con)
+                _hold()
                 yield con
             finally:
                 con.close()
@@ -670,11 +722,14 @@ def maintain(*, keep_days: int = 7) -> tuple[str, ...]:
                         notes.append(f"{name}:{type(e).__name__}")
             finally:
                 con.close()
+        _drop()
         try:
             with _LAKE_GATE.exclusive():
                 notes += _checkpoint_and_backup(catalog)
         except LakeBusy as e:
             notes.append(str(e))
+        finally:
+            _hold()
     return tuple(notes)
 
 
@@ -721,7 +776,7 @@ def _instant(t: Any, name: str) -> pd.Timestamp:
 
 
 def _read(series_ids: Iterable[str], where: str, params: list[Any], *, availability: str = "observed",
-          known_by: pd.Timestamp | None = None, cutoff: int | None = None, output: str = "pandas") -> Any:
+          known_by: pd.Timestamp | None = None, cutoff: int | None = None, output: str = "pandas", every: bool = False) -> Any:
     if output not in ("pandas", "arrow"):
         raise ValueError(f"unknown output {output!r}")
     ids = list(dict.fromkeys(series_ids))
@@ -749,6 +804,9 @@ def _read(series_ids: Iterable[str], where: str, params: list[Any], *, availabil
                 LEFT JOIN (SELECT * FROM lake.first_live_mirror WHERE TRUE {by_run}) f USING (series_id)
                 WHERE {where}""")
         known = "" if known_by is None else f"AND effective_ts <= TIMESTAMPTZ '{known_by.isoformat()}'"
+        if every:
+            return con.execute(f"SELECT series_id, event_ts_utc, value, quality_flag, effective_ts FROM ({' UNION ALL '.join(parts)}) WHERE TRUE {by_run} {known} "
+                               "ORDER BY series_id, event_ts_utc, effective_ts, run_seq", params * len(parts)).df()
         sql = (
             f"""SELECT * EXCLUDE ({'run_seq' if output == 'arrow' else 'effective_ts, run_seq'}) FROM (
                   SELECT * FROM ({' UNION ALL '.join(parts)}) WHERE TRUE {by_run} {known}
@@ -775,6 +833,20 @@ def as_of(series_ids: Iterable[str], t0: Any, *, ingest_cutoff: int | None = Non
         where += " AND event_ts_utc >= ?::TIMESTAMPTZ"
         params.append(_instant(start, "start").isoformat())
     return _read(series_ids, where, params, availability=availability, known_by=at, cutoff=ingest_cutoff, output=output)
+
+
+def versions(series_ids: Iterable[str], until: Any, *, ingest_cutoff: int | None = None, start: Any = None,
+             availability: str = "observed") -> pd.DataFrame:
+    """Every version of every key that was known at `until`, also a withdrawn one (`absent`), with `effective_ts`: when it became
+    known. In order of key and that moment: the last of a key up to `t` is what `as_of(t)` gives."""
+    if availability not in ("observed", "exchange_close"):
+        raise ValueError(f"unknown availability {availability!r}")
+    at = _instant(until, "until")
+    where, params = "event_ts_utc <= ?::TIMESTAMPTZ", [at.isoformat()]
+    if start is not None:
+        where += " AND event_ts_utc >= ?::TIMESTAMPTZ"
+        params.append(_instant(start, "start").isoformat())
+    return _read(series_ids, where, params, availability=availability, known_by=at, cutoff=ingest_cutoff, every=True)
 
 
 def latest(series_ids: Iterable[str], *, start: Any = None, end: Any = None, ingest_cutoff: int | None = None,

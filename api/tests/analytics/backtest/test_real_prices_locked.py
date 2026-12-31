@@ -2,21 +2,23 @@
 from __future__ import annotations
 
 import ast
+from functools import partial
 
 import pandas as pd
 import pytest
 
 from api.analytics.backtest import data
 from api.analytics.backtest.spec import SpecError
-from api.data import cache, catalog_store as cs
-from api.scripts import backtest_parity, made_up_store
+from api.data import cache, catalog_store as cs, experiments_queue as queue
+from api.scripts import backtest_parity, made_up_store, research_worker
 from api.tests.analytics.backtest.conftest import copy_of
+from api.tests.analytics.backtest.test_fast_path import a_spec
 from api.tests.data.test_catalog_store import CLOSE, T0, put, rows
 from api.tests.tooling_guards._common import API_DIR, walk_py
 
 MADE = "ohlcv:hyperliquid-perp-all:BTC:1h:close"
 WINDOW = (made_up_store.LIVE - pd.Timedelta(days=2), made_up_store.LIVE)
-MONEY = {"engine", "ledger", "costs", "funding", "margin", "report"}
+MONEY = {"engine", "ledger", "costs", "funding", "margin", "market", "report", "run", "direction_single"}
 
 
 def refused(monkeypatch, series_id):
@@ -44,6 +46,18 @@ def test_one_real_load_closes_a_made_up_store(made_up, tmp_path, monkeypatch):
         assert len(data.outcome_frame([MADE], *WINDOW, ingest_cutoff=1).series(MADE)) == 48       # the first load ends before `LIVE`
         put(rows(CLOSE, [1.0]))
         assert refused(monkeypatch, MADE) == "needs-trial-ledger"
+
+
+def test_the_job_is_refused_on_a_real_store_before_it_reads(isolated_cache, monkeypatch):
+    """Through the queue and the worker, as a replay is really asked."""
+    put(rows(CLOSE, [1.0, 2.0]))
+    (cs.lake_root() / data.MARK).write_text("by hand")
+    asked = []
+    monkeypatch.setattr(cs, "_read", lambda *a, **k: asked.append(a))
+    job = queue.enqueue(queue.BACKTEST, a_spec(1).model_dump(mode="json"), ingest_cutoff=1)
+    assert research_worker.work_once(research_worker.Heart("w"))
+    assert (queue.get(job).status, queue.get(job).error_code, asked) == ("failed", "needs-trial-ledger", [])
+    assert not (cache.data_root() / "research").exists()
 
 
 def test_an_empty_store_with_the_mark_is_closed(isolated_cache, monkeypatch):
@@ -80,12 +94,15 @@ def test_the_program_goes_back_to_its_own_store(tmp_path):
 
 # --- nobody goes around it ----------------------------------------------------------------------------------------------
 
-def makes_an_outcome(source: str) -> bool:
-    """Calls `OutcomeFrame`, under whatever name it was imported."""
+def makes(name: str, source: str) -> bool:
+    """Calls the class `name`, under whatever name it was imported."""
     tree = ast.parse(source)
-    names = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names if a.name == "OutcomeFrame"}
+    names = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names if a.name == name}
     calls = [n.func for n in ast.walk(tree) if isinstance(n, ast.Call)]
-    return any(isinstance(f, ast.Name) and f.id in names | {"OutcomeFrame"} or isinstance(f, ast.Attribute) and f.attr == "OutcomeFrame" for f in calls)
+    return any(isinstance(f, ast.Name) and f.id in names | {name} or isinstance(f, ast.Attribute) and f.attr == name for f in calls)
+
+
+makes_an_outcome = partial(makes, "OutcomeFrame")
 
 
 def imported(source: str) -> set[str]:
@@ -112,6 +129,14 @@ def test_only_the_door_makes_an_outcome():
     assert readers == ["data.py"]                                                            # no other way into the store
     for way in ("from api.analytics.backtest.data import OutcomeFrame as F\nF(1, 2)", "from api.analytics.backtest import data\ndata.OutcomeFrame(1, 2)"):
         assert makes_an_outcome(way)
+
+
+def test_only_the_market_is_made_from_an_outcome():
+    """`engine.replay` walks through a `Market`, and nothing else in the program makes one."""
+    for name, place in (("Market", "analytics/backtest/market.py"), ("Hours", "analytics/backtest/market.py")):
+        makers = [p.relative_to(API_DIR).as_posix() for p in walk_py(API_DIR)
+                  if "tests" not in p.relative_to(API_DIR).parts and makes(name, p.read_text(encoding="utf-8"))]
+        assert makers == [place]
 
 
 def test_the_parity_command_knows_no_money():

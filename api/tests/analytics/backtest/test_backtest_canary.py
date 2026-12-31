@@ -27,11 +27,18 @@ def rows_of(availability, ids, t0, *, ingest_cutoff):
     return decision_frame(ids, t0, ingest_cutoff=ingest_cutoff, availability=availability).rows.drop(columns="effective_ts")
 
 
+def rows_from_history(availability, ids, t0, *, ingest_cutoff):
+    """Read up to ten days later, and then asked about `t0`."""
+    known = data.history(ids, t0 + pd.Timedelta(days=10), ingest_cutoff=ingest_cutoff, availability=availability).at(t0).rows
+    return known.drop(columns="effective_ts")
+
+
 def test_the_door_passes_the_canary_of_the_store(tmp_path):
     world = canary.world.__wrapped__()
-    readers = {name: partial(rows_of, name) for name in ("observed", "exchange_close")}
-    canary.run_canary(readers, {name: f"as_of:{name}" for name in readers}, world, tmp_path)
-    assert data.CAUSAL_READERS == {"decision_frame": decision_frame}
+    names = ("observed", "exchange_close")
+    readers = {name: partial(rows_of, name) for name in names} | {f"{name}, read once": partial(rows_from_history, name) for name in names}
+    canary.run_canary(readers, {name: f"as_of:{name.split(',')[0]}" for name in readers}, world, tmp_path)
+    assert data.CAUSAL_READERS == {"decision_frame": decision_frame, "history": data.history}
 
 
 def config():

@@ -2,17 +2,18 @@
 
     uv run --project api python -m api.scripts.research_worker run              (the scheduled task)
     uv run --project api python -m api.scripts.research_worker enqueue lake_probe
+    uv run --project api python -m api.scripts.research_worker enqueue backtest_run --spec <file.json>
     uv run --project api python -m api.scripts.research_worker status
 
 It takes jobs from `experiments_queue` one at a time, reads the lake READ_ONLY and writes nothing but its answer (that of a
-replay lies in `research/direction/`). It opens no
-other store of the site, asks nothing from the internet and downloads no extension; a guard test keeps it that way. It is off
+replay lies in `research/direction/` or `research/backtests/`). It opens no other store of the site, asks nothing from the internet and downloads no extension; a guard test keeps it that way. It is off
 until the owner turns `mysite_research_worker` on in `system_toggles.json`; while it is off it waits and takes no job.
 
 Its jobs: `lake_probe` counts what the lake holds. `canary_selftest` proves on a small lake of its own that a question about
 the past gets the same answer after new data came in. `diagnostic_transform` calculates one of the five diagnostics of the
 catalog: numbers come in as a file, the answer goes out as a file, and it reads nothing else. `direction_replay` repeats the owner's direction rules every
-four hours since 2021 and counts how the market states occurred; the rules travel in the job.
+four hours since 2021 and counts how the market states occurred; the rules travel in the job. `backtest_run` replays a described
+strategy with costs, funding and margin; on real prices it is refused until Step 6 counts every look.
 """
 from __future__ import annotations
 
@@ -182,12 +183,26 @@ def direction_replay(job: queue.Job) -> dict[str, Any]:
         raise JobError("no_hourly_prices") from e
 
 
+def backtest_run(job: queue.Job) -> dict[str, Any]:
+    """Its files stand in `research/backtests/<job>/`; the short answer is what `result.json` says there."""
+    from api.analytics.backtest import engine, run, spec
+
+    folder = cache.data_root() / "research" / "backtests" / job.job_id
+    shutil.rmtree(folder, ignore_errors=True)            # what an earlier attempt of this job left behind
+    try:
+        return run.run(spec.parse(json.dumps(job.params)), folder)
+    except (spec.SpecError, engine.DataGap) as e:
+        log.warning("replay %s refused: %s", job.job_id, e)
+        raise JobError(e.code) from e
+
+
 class JobError(RuntimeError):
     """The job failed; the text is the error code."""
 
 
 HANDLERS: dict[str, Callable[[queue.Job], Any]] = {"lake_probe": lake_probe, "canary_selftest": canary_selftest,
-                                                  queue.DIAGNOSTIC: diagnostic_transform, queue.REPLAY: direction_replay}
+                                                  queue.DIAGNOSTIC: diagnostic_transform, queue.REPLAY: direction_replay,
+                                                  queue.BACKTEST: backtest_run}
 
 
 # --- the loop ---------------------------------------------------------------------------------------------------------
@@ -269,6 +284,7 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("run", help="take jobs until stopped")
     add = commands.add_parser("enqueue", help="add one job")
     add.add_argument("kind", choices=[k for k in queue.KINDS if k not in (queue.DIAGNOSTIC, queue.REPLAY)])
+    add.add_argument("--spec", type=Path, help="the description of a replay, as JSON; only for backtest_run")
     commands.add_parser("status", help="heartbeat and number of jobs per state")
     commands.add_parser("selftest", help="what canary_selftest runs; needs an empty data root")
     args = parser.parse_args(argv)
@@ -280,7 +296,18 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             pass
     elif args.command == "enqueue":
-        print(queue.enqueue(args.kind))
+        if (args.kind == queue.BACKTEST) != (args.spec is not None):
+            parser.error("--spec belongs to backtest_run")
+        if args.spec is None:
+            print(queue.enqueue(args.kind))
+        else:
+            from api.analytics.backtest import spec
+
+            try:
+                asked = spec.parse(args.spec.read_bytes())
+            except spec.SpecError as e:
+                parser.error(str(e))
+            print(queue.enqueue(args.kind, asked.model_dump(mode="json"), ingest_cutoff=asked.ingest_cutoff))
     elif args.command == "status":
         print(json.dumps({"switched_on": switched_on(), "heartbeat": queue.last_beat(WORKER_NAME), "jobs": queue.counts()}))
     else:

@@ -230,6 +230,27 @@ Close with a table: question, answer, source with date, confirmed or UNVERIFIED.
 - Read S5's top table, TS section 4 and the points above again before each PR; the code moves.
 - Findings while building go under a heading of their own here, as in Step 2.
 
+## Findings while building
+
+**Outside facts (31-12-26).** Gemini's report was read in full and tested on our own archive; Antigravity approved the four changes (`step5-gemini-change-note-review_31-12-26.md`):
+
+| # | Part | Change |
+|---|---|---|
+| V1 | 6, 7 | P14 and TS 4: a coin that leaves is settled at the oracle price that Hyperliquid keeps showing for it, when that is within 10 % of the last bar we have (`settlement-frozen-oracle`), else at the last closed bar (`settlement-proxy`). It may be read at the bar of the removal and never before. The result at the worst price of the last day always stands beside it |
+| V2 | 3 | After a liquidation what is left is lost (default, careful), or `after_liquidation = by_the_exchange`: it stays with the trader when at least two thirds of the maintenance margin is left after the costs of closing. Above 100,000 dollars the exchange closes in steps: counted, not modelled |
+| V3 | 3, 7 | A replay on Binance prices pays Binance's fees: 0.050 % and 0.020 %, for all years |
+| V4 | 7 | Contracts without a market behind them always have a highest leverage of 3, so step A of the trading system keeps them out. Only the momentum factor needs `hyperps.json` with dates from announcements |
+
+**Part 3 (31-12-26)**
+
+- **The fast path** does not skip decisions: with one decision a day there is always something new. It reads the store once (`history`) and asks `closed_bars` again only for a period whose bars changed. Every number still comes from the function of the site. A reading takes about 7 ms on the PC in place of 500.
+- `price_sources` got two doors, both off for the site: bars that are ready, and only the sources that are asked. The tokens of the sources, by which a page sees a change, are not made for a replay.
+- A price entry stands at the moment its price was known, so no entry depends on a later bar.
+- An order has to be filled before the next decision: waiting hours and parts together at most 24. Longer orders would be cancelled every day and never trade.
+- `degraded_policy = trade` is gone: a lane without a reading gives nothing to trade on.
+- At the end the position is sold, with costs.
+- A yardstick can meet a hole where the strategy had no position. It then says so (`not_possible`), and the result of the strategy stays.
+
 ## Validate Contract (D-53)
 
 Written by the checker (Antigravity, 30-12-26), who did not write this plan. Copied by the builder from `step-5-plan-check-r2_30-12-26.md`.
