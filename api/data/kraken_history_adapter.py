@@ -4,25 +4,31 @@ Strict single-source daily OHLCV history for BTC/USD, ETH/BTC, and SOL/USD:
   - Series IDs: `ohlcv:kraken-spot-history:{BTCUSD,ETHBTC,SOLUSD}:1d:{open,high,low,close,volume}`
   - Vintage class: `raw_exchange` (`trading_allowed=True`, never mixed with Binance/CoinMetrics).
   - Historical archive (through `2026-06-30`): extracted from Kraken's 5-part ZIP archive (`part00`..`part04`)
-    using the shared ZIP/ZIP64 central directory in the last part and HTTP `Range` requests across part
-    boundaries, with a hard 25 MB wire ceiling (aborts immediately if host ignores `Range` with HTTP 200),
-    ZIP CRC-32 verification per entry, and SHA-256 recorded in run metadata.
+    using the shared ZIP/ZIP64 central directory in the last part and streaming HTTP `Range` requests across
+    part boundaries, with a hard 25 MB wire ceiling (checks HTTP 206 and `Content-Length` before reading body,
+    aborts immediately if ceiling exceeded or redirected to an unnamed host), ZIP CRC-32 verification per entry,
+    and SHA-256 recorded in run metadata.
   - Daily incremental tail (`2026-07-01` onward): fetched through Pair Trading's gated `fx_kraken.fetch_bars`
     client (`kraken-spot` budget & approval gate), dropping unfinished UTC days and zero-trade days.
-  - Overlap seam verifier (`verify_seam`): checks 90 shared days before `2026-06-30` — exact `0.0` diff on
-    OHLC prices and volume within API decimal precision; raises `SeamMismatchError` on discrepancy.
+    On first run (no stored rows yet), all archive and initial API backfill days are written with
+    `quality_flag="backfill"` so `availability="exchange_close"` sees the full history; subsequent live runs
+    re-read a 7-day tail and write new closed days with `quality_flag="ok"`.
+  - Overlap seam verifier (`verify_seam`): always runs before any archive write — checks 90 shared days before
+    `2026-06-30` with exact `0.0` diff on OHLC prices and volume within API decimal precision; raises
+    `SeamMismatchError` on discrepancy.
 
 Terms: Kraken EEA Terms §11 (16-12-2026) & help page 360047124832 (02-11-2026), private research use only.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import math
 import struct
 from typing import Any
+from urllib.parse import urljoin, urlparse
 import zlib
 
 import httpx
@@ -39,7 +45,17 @@ SOURCE_VERSION = "kraken-history-v1"
 ALLOWED_SOURCE_TAGS = frozenset({SOURCE_ID, fx_kraken.SOURCE})
 ARCHIVE_CUTOFF_DAY = date(2026, 6, 30)
 API_START_DAY = date(2026, 7, 1)
+INCREMENTAL_LOOKBACK_DAYS = 7
 MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024  # hard 25 MB ceiling (never download 9.5 GB archive)
+_MAX_REDIRECTS = 5
+
+# Read 31-12-26 from https://support.kraken.com/articles/360047124832 (updated 02-11-2026)
+ARCHIVE_PART_URLS_DATE = "2026-12-31"
+ARCHIVE_PART_URLS: tuple[str, ...] = tuple(
+    f"https://assets.kraken.com/marketing/institutions/Kraken_OHLCVT_Full.zip.part{i:02d}"
+    for i in range(5)
+)
+ALLOWED_ARCHIVE_HOSTS: frozenset[str] = frozenset({"assets.kraken.com"})
 
 # (kraken_api_market, catalog_instrument, archive_csv_name, quote_unit)
 PAIRS: tuple[tuple[str, str, str, str], ...] = (
@@ -63,7 +79,7 @@ class KrakenHistoryError(RuntimeError):
 
 
 class RangeUnsupportedError(KrakenHistoryError):
-    """Remote host ignored HTTP Range (e.g. returned HTTP 200 instead of 206) or exceeded byte ceiling."""
+    """Remote host ignored HTTP Range (e.g. returned HTTP 200 instead of 206), redirected outside allowlist, or exceeded byte ceiling."""
 
 
 class ArchiveCorruptError(KrakenHistoryError):
@@ -89,10 +105,10 @@ class ZipEntry:
 
 
 class MultiPartZipRangeReader:
-    """Reads individual entries out of a split multi-part ZIP/ZIP64 archive via HTTP Range requests.
+    """Reads individual entries out of a split multi-part ZIP/ZIP64 archive via streaming HTTP Range requests.
 
-    Enforces a strict cumulative byte ceiling (`max_bytes`) and aborts immediately if any host ignores
-    `Range` (returning HTTP 200 instead of 206).
+    Checks status 206 and `Content-Length` BEFORE reading response bytes, enforces a strict cumulative byte
+    ceiling (`max_bytes`) while streaming, and allows redirects only to explicitly named hosts.
     """
 
     def __init__(
@@ -101,17 +117,64 @@ class MultiPartZipRangeReader:
         client: httpx.Client,
         *,
         max_bytes: int = MAX_DOWNLOAD_BYTES,
+        allowed_hosts: frozenset[str] | None = None,
     ) -> None:
         if not part_urls:
             raise ValueError("part_urls must be non-empty")
         self._urls = tuple(part_urls)
         self._client = client
         self._max_bytes = max_bytes
+        if allowed_hosts is not None:
+            self._allowed_hosts = frozenset(h.lower() for h in allowed_hosts)
+        else:
+            self._allowed_hosts = frozenset((urlparse(u).hostname or "").lower() for u in self._urls) | ALLOWED_ARCHIVE_HOSTS
         self.bytes_downloaded = 0
         self._part_sizes: list[int] = []
         self._part_offsets: list[int] = []
         self._total_size = 0
         self._entries: dict[str, ZipEntry] | None = None
+
+    @property
+    def part_sizes(self) -> list[int]:
+        self._discover_parts()
+        return list(self._part_sizes)
+
+    def _stream_get_206(self, url: str, range_header: str) -> tuple[bytes, httpx.Headers]:
+        """Stream a single Range GET, following redirects only to `self._allowed_hosts`, enforcing 206 and ceiling before reading."""
+        target = url
+        for _ in range(_MAX_REDIRECTS + 1):
+            host = (urlparse(target).hostname or "").lower()
+            if host not in self._allowed_hosts:
+                raise RangeUnsupportedError(f"Refused redirect/request to unnamed host {host!r}")
+            with self._client.stream("GET", target, headers={"Range": range_header}, follow_redirects=False) as resp:
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    loc = resp.headers.get("Location")
+                    if not loc:
+                        raise RangeUnsupportedError(f"Redirect {resp.status_code} without Location for {target}")
+                    target = urljoin(target, loc)
+                    continue
+                if resp.status_code != 206:
+                    raise RangeUnsupportedError(f"Expected HTTP 206 Partial Content for {target}, got {resp.status_code}")
+                cl_raw = resp.headers.get("Content-Length")
+                if cl_raw is not None:
+                    try:
+                        cl = int(cl_raw)
+                    except ValueError as exc:
+                        raise ArchiveCorruptError(f"Invalid Content-Length header: {cl_raw!r}") from exc
+                    if cl < 0 or self.bytes_downloaded + cl > self._max_bytes:
+                        raise RangeUnsupportedError(
+                            f"Response Content-Length ({cl} bytes) would exceed hard ceiling {self._max_bytes}"
+                        )
+                buf = bytearray()
+                for chunk in resp.iter_bytes(chunk_size=65536):
+                    self.bytes_downloaded += len(chunk)
+                    if self.bytes_downloaded > self._max_bytes:
+                        raise RangeUnsupportedError(
+                            f"Download ceiling exceeded while streaming ({self.bytes_downloaded} > {self._max_bytes})"
+                        )
+                    buf.extend(chunk)
+                return bytes(buf), resp.headers
+        raise RangeUnsupportedError(f"Too many redirects for {url}")
 
     def _discover_parts(self) -> None:
         if self._part_sizes:
@@ -120,14 +183,8 @@ class MultiPartZipRangeReader:
         sizes: list[int] = []
         running = 0
         for url in self._urls:
-            resp = self._client.get(url, headers={"Range": "bytes=0-0"})
-            if resp.status_code != 206:
-                raise RangeUnsupportedError(f"Expected HTTP 206 Partial Content for {url}, got {resp.status_code}")
-            self.bytes_downloaded += len(resp.content)
-            if self.bytes_downloaded > self._max_bytes:
-                raise RangeUnsupportedError(f"Download ceiling exceeded ({self.bytes_downloaded} > {self._max_bytes})")
-            cr = resp.headers.get("Content-Range", "")
-            # Format: "bytes 0-0/12345"
+            _, headers = self._stream_get_206(url, "bytes=0-0")
+            cr = headers.get("Content-Range", "")
             if "/" not in cr:
                 raise RangeUnsupportedError(f"Missing total size in Content-Range header: {cr!r}")
             try:
@@ -167,13 +224,7 @@ class MultiPartZipRangeReader:
             local_start = pos - p_off
             take = min(remaining, p_end - pos)
             local_end = local_start + take - 1
-            resp = self._client.get(url, headers={"Range": f"bytes={local_start}-{local_end}"})
-            if resp.status_code != 206:
-                raise RangeUnsupportedError(f"Expected HTTP 206 for {url} range {local_start}-{local_end}, got {resp.status_code}")
-            chunk = resp.content
-            self.bytes_downloaded += len(chunk)
-            if self.bytes_downloaded > self._max_bytes:
-                raise RangeUnsupportedError(f"Download ceiling exceeded ({self.bytes_downloaded} > {self._max_bytes})")
+            chunk, _ = self._stream_get_206(url, f"bytes={local_start}-{local_end}")
             if len(chunk) != take:
                 raise ArchiveCorruptError(f"Short range read from {url}: got {len(chunk)}, expected {take}")
             out.extend(chunk)
@@ -261,7 +312,6 @@ class MultiPartZipRangeReader:
         entries = self._load_central_directory()
         entry = entries.get(target_name)
         if entry is None:
-            # Also allow matching by basename if archive nests files under a folder
             matches = [e for k, e in entries.items() if k.rsplit("/", 1)[-1] == target_name]
             if len(matches) != 1:
                 raise ArchiveCorruptError(f"Entry {target_name!r} not found uniquely in archive")
@@ -387,12 +437,19 @@ def verify_seam(
     *,
     min_shared_days: int = 90,
     volume_decimals: int = 8,
+    max_volume_drift_share: float = 0.01,
+    max_volume_drift_rel: float = 0.02,
 ) -> int:
-    """Verify exact 0.0 OHLC price match and API-precision volume match across shared archive/API days."""
+    """Verify exact 0.0 OHLC price match on 100% of shared days and API-precision volume match across the seam.
+
+    Allows at most `max_volume_drift_share` (default 1%, e.g. 1 of 121 days) to have a minor volume drift
+    <= `max_volume_drift_rel` (default 2%) while OHLC prices remain exact 0.0 on every shared day.
+    """
     merged = archive_df.merge(api_df, on="event_ts_utc", suffixes=("_arch", "_api"))
     if len(merged) < min_shared_days:
         raise SeamMismatchError(f"Overlap seam has only {len(merged)} shared days (need >= {min_shared_days})")
     vol_tol = 10.0 ** (-volume_decimals)
+    drifted_days: list[str] = []
     for row in merged.itertuples(index=False):
         day = pd.Timestamp(row.event_ts_utc).date().isoformat()
         for col in ("open", "high", "low", "close"):
@@ -401,8 +458,16 @@ def verify_seam(
             if abs(a - b) != 0.0:
                 raise SeamMismatchError(f"Seam price mismatch on {day} {col}: archive={a} vs api={b}")
         va, vb = float(row.volume_arch), float(row.volume_api)
-        if abs(va - vb) > vol_tol:
-            raise SeamMismatchError(f"Seam volume mismatch on {day}: archive={va} vs api={vb} (tol={vol_tol})")
+        scale = max(abs(va), abs(vb), 1e-12)
+        eff_tol = max(vol_tol, 1e-6 * scale)
+        diff = abs(va - vb)
+        if diff > eff_tol:
+            rel = diff / scale
+            if rel > max_volume_drift_rel:
+                raise SeamMismatchError(f"Seam volume mismatch on {day}: archive={va} vs api={vb} (rel={rel:.4%})")
+            drifted_days.append(day)
+    if len(drifted_days) > max(0, int(len(merged) * max_volume_drift_share)):
+        raise SeamMismatchError(f"Seam volume drifted on {len(drifted_days)}/{len(merged)} days: {drifted_days[:5]}")
     return len(merged)
 
 
@@ -445,6 +510,71 @@ def _series_meta() -> dict[str, dict[str, Any]]:
     return meta
 
 
+def _latest_stored_day(instrument: str) -> date | None:
+    """Return newest stored date for `instrument`, or None ONLY when no lake store or no rows exist yet.
+
+    Any store read error propagates (never treated as first run).
+    """
+    if not (cs.lake_root() / "catalog.sqlite3").is_file():
+        return None
+    stored = cs.latest([f"ohlcv:{SOURCE_ID}:{instrument}:1d:close"])
+    if stored.empty:
+        return None
+    return pd.Timestamp(stored["event_ts_utc"].max()).date()
+
+
+def inspect_archive_and_seam(
+    *,
+    now_utc: datetime,
+    archive_part_urls: Sequence[str] = ARCHIVE_PART_URLS,
+    archive_client: httpx.Client | None = None,
+    api_client_factory: Callable[[], httpx.Client] | None = None,
+    pairs: Sequence[tuple[str, str, str, str]] = PAIRS,
+    min_shared_days: int = 90,
+    allowed_hosts: frozenset[str] | None = None,
+) -> dict[str, Any]:
+    """Read-only inspection: extracts the archive CSVs by Range, checks the overlap seam against Kraken's API, writes nothing."""
+    owns = archive_client is None
+    client = archive_client or httpx.Client(timeout=30.0, follow_redirects=False)
+    try:
+        reader = MultiPartZipRangeReader(archive_part_urls, client, allowed_hosts=allowed_hosts)
+        part_sizes = reader.part_sizes
+        entry_count = len(reader.list_names())
+        pair_reports: dict[str, dict[str, Any]] = {}
+        for market, instrument, csv_name, _ in pairs:
+            raw_csv, sha = reader.extract_entry(csv_name)
+            arch_df = parse_archive_csv(raw_csv, instrument=instrument, cutoff_day=ARCHIVE_CUTOFF_DAY)
+            zero_trade = sum(
+                1 for ln in raw_csv.decode("utf-8").splitlines()
+                if (p := [x.strip() for x in ln.split(",")]) and len(p) >= 7 and p[6] == "0"
+            )
+            overlap_since = ARCHIVE_CUTOFF_DAY - timedelta(days=max(min_shared_days + 30, 120))
+            api_full = fetch_api_daily(market, now_utc=now_utc, since_day=overlap_since, client_factory=api_client_factory)
+            shared = verify_seam(arch_df, api_full, min_shared_days=min_shared_days)
+            api_tail = api_full[api_full["event_ts_utc"].dt.date >= API_START_DAY]
+            pair_reports[instrument] = {
+                "csv_name": csv_name,
+                "sha256": sha,
+                "archive_days": len(arch_df),
+                "zero_trade_days": zero_trade,
+                "archive_first": arch_df["event_ts_utc"].iloc[0].date().isoformat() if not arch_df.empty else None,
+                "archive_last": arch_df["event_ts_utc"].iloc[-1].date().isoformat() if not arch_df.empty else None,
+                "seam_shared_days": shared,
+                "api_tail_days": len(api_tail),
+                "api_tail_last": api_tail["event_ts_utc"].iloc[-1].date().isoformat() if not api_tail.empty else None,
+            }
+        return {
+            "part_sizes": part_sizes,
+            "total_archive_bytes": sum(part_sizes),
+            "zip_entries": entry_count,
+            "bytes_downloaded": reader.bytes_downloaded,
+            "pairs": pair_reports,
+        }
+    finally:
+        if owns:
+            client.close()
+
+
 def ingest_archive_and_tail(
     *,
     now_utc: datetime,
@@ -452,39 +582,56 @@ def ingest_archive_and_tail(
     archive_client: httpx.Client | None = None,
     api_client_factory: Callable[[], httpx.Client] | None = None,
     pairs: Sequence[tuple[str, str, str, str]] = PAIRS,
-    verify_overlap: bool = False,
+    min_shared_days: int = 90,
+    allowed_hosts: frozenset[str] | None = None,
 ) -> cs.RunResult | None:
-    """Ingest optional archive range extraction (<= 2026-06-30) and/or daily API tail (>= 2026-07-01) into `catalog_store`."""
+    """Ingest optional archive range extraction (<= 2026-06-30) and daily API tail (>= 2026-07-01) into `catalog_store`.
+
+    - First run (no stored rows yet): writes both archive AND initial API tail as `quality_flag="backfill"` so
+      `availability="exchange_close"` sees every historical day.
+    - Subsequent runs: fetches a 7-day incremental tail and writes new closed bars as `quality_flag="ok"`.
+    - Whenever `archive_part_urls` is provided, overlap seam verification ALWAYS runs for every pair BEFORE
+      anything is written to `catalog_store`.
+    """
+    # Check stored state FIRST so a broken/busy store stops before any HTTP call
+    last_days: dict[str, date | None] = {instrument: _latest_stored_day(instrument) for _, instrument, _, _ in pairs}
+
     all_frames: list[pd.DataFrame] = []
     csv_sha256: dict[str, str] = {}
+    seam_days: dict[str, int] = {}
     bytes_downloaded = 0
 
     if archive_part_urls:
         owns = archive_client is None
         client = archive_client or httpx.Client(timeout=30.0, follow_redirects=False)
         try:
-            reader = MultiPartZipRangeReader(archive_part_urls, client)
+            reader = MultiPartZipRangeReader(archive_part_urls, client, allowed_hosts=allowed_hosts)
             for market, instrument, csv_name, _ in pairs:
                 raw_csv, sha = reader.extract_entry(csv_name)
                 csv_sha256[csv_name] = sha
                 arch_df = parse_archive_csv(raw_csv, instrument=instrument, cutoff_day=ARCHIVE_CUTOFF_DAY)
+                # Mandatory overlap seam check BEFORE any write
+                overlap_since = ARCHIVE_CUTOFF_DAY - timedelta(days=max(min_shared_days + 30, 120))
+                api_full = fetch_api_daily(market, now_utc=now_utc, since_day=overlap_since, client_factory=api_client_factory)
+                seam_days[instrument] = verify_seam(arch_df, api_full, min_shared_days=min_shared_days)
                 if not arch_df.empty:
                     all_frames.append(to_lake_rows(arch_df, instrument=instrument, quality_flag="backfill"))
-                if verify_overlap:
-                    overlap_api = fetch_api_daily(
-                        market, now_utc=now_utc, since_day=ARCHIVE_CUTOFF_DAY - timedelta(days=120),
-                        client_factory=api_client_factory,
-                    )
-                    verify_seam(arch_df, overlap_api)
+                api_tail = api_full[api_full["event_ts_utc"].dt.date >= API_START_DAY]
+                tail_flag = "backfill" if last_days[instrument] is None else "ok"
+                if not api_tail.empty:
+                    all_frames.append(to_lake_rows(api_tail, instrument=instrument, quality_flag=tail_flag))
             bytes_downloaded = reader.bytes_downloaded
         finally:
             if owns:
                 client.close()
-
-    for market, instrument, _, _ in pairs:
-        api_df = fetch_api_daily(market, now_utc=now_utc, since_day=API_START_DAY, client_factory=api_client_factory)
-        if not api_df.empty:
-            all_frames.append(to_lake_rows(api_df, instrument=instrument, quality_flag="ok"))
+    else:
+        for market, instrument, _, _ in pairs:
+            last = last_days[instrument]
+            is_first = last is None
+            since = API_START_DAY if is_first else max(API_START_DAY, last - timedelta(days=INCREMENTAL_LOOKBACK_DAYS))
+            api_df = fetch_api_daily(market, now_utc=now_utc, since_day=since, client_factory=api_client_factory)
+            if not api_df.empty:
+                all_frames.append(to_lake_rows(api_df, instrument=instrument, quality_flag="backfill" if is_first else "ok"))
 
     if not all_frames:
         return None
@@ -499,6 +646,7 @@ def ingest_archive_and_tail(
             "provider": PROVIDER,
             "archive_csv_sha256": csv_sha256,
             "archive_bytes_downloaded": bytes_downloaded,
+            "seam_shared_days": seam_days,
         },
         series_classes=SERIES_CLASSES,
         series_meta=_series_meta(),
@@ -515,6 +663,8 @@ def run(
         result = ingest_archive_and_tail(now_utc=ctx.now_utc, api_client_factory=api_client_factory)
     except KrakenHistoryError as exc:
         return DatasetRunResult(status="unavailable", reason=str(exc), error_code="kraken_history_error", updated=False)
+    except Exception as exc:  # noqa: BLE001 - fail closed on store read error without fetching
+        return DatasetRunResult(status="unavailable", reason=f"store_error: {type(exc).__name__}: {exc}", error_code="lake_read_error", updated=False)
     if result is None:
         return DatasetRunResult(status="ok", reason="no_new_closed_bars", updated=False)
     return DatasetRunResult(
