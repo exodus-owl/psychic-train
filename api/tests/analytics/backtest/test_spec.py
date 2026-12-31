@@ -109,7 +109,8 @@ def test_the_name_follows_the_content():
 
 
 def test_the_api_can_import_it_without_the_calculation():
-    """The site may offer and check a description; numpy, pandas and the store stay with the worker."""
-    seen = subprocess.run([sys.executable, "-c", "import sys, api.analytics.backtest.spec; print(sorted({'numpy', 'pandas', 'duckdb', 'httpx'} & set(sys.modules)))"],
+    """The site may offer and check a description; pandas and the store stay with the worker. NumPy comes with the settings of the strategies,
+    which stand beside their rules (plan P8); the API has it loaded anyway."""
+    seen = subprocess.run([sys.executable, "-c", "import sys, api.analytics.backtest.spec; print(sorted({'pandas', 'duckdb', 'httpx'} & set(sys.modules)))"],
                           capture_output=True, text=True, check=True)
     assert seen.stdout.strip() == "[]"

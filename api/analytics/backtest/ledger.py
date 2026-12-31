@@ -46,6 +46,7 @@ class Account:
         self.positions: dict[str, Position] = {}
         self.entries: list[Entry] = []
         self.counts: Counter[str] = Counter()
+        self.opened: dict[str, int] = {}                             # when the position of now, or the last one, was opened
         self._booked = 0
 
     # --- what happens ---------------------------------------------------------------------------------------------------
@@ -65,6 +66,8 @@ class Account:
             return 0.0
         self._pay(t_ms, leg, held, change, price, fee, slip)
         if opening:
+            if not held.size:
+                self.opened[leg] = t_ms
             size = held.size + change
             held.entry = (abs(held.size) * held.entry + abs(change) * price) / abs(size)
             held.margin += abs(change) * price / leverage

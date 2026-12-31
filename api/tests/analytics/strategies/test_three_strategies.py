@@ -149,7 +149,7 @@ def test_the_week_after():
 
 # ---------------------------------------------------------------- spot_season
 
-SEASON = SpotSeason(weights={"BTC": 0.6, "ETH": 0.4}, keep=0.5, up=frozenset({"up"}), down=frozenset({"down"}), max_age_hours=8)
+SEASON = SpotSeason(weights={"BTC": 0.6, "ETH": 0.4}, keep=0.5, up=("up",), down=("down",), max_age_hours=8)
 PRICE = {"BTC": 100.0, "ETH": 10.0}
 
 
@@ -179,6 +179,6 @@ def test_the_kept_part_is_never_sold():
 
 def test_settings_that_make_no_sense_are_refused():
     for make in (lambda: replace(RULE, history_days=3), lambda: replace(RULE, size=0.6), lambda: replace(RULE, risk=0.0), lambda: replace(WEEK, weekday=7),
-                 lambda: replace(SEASON, weights={"BTC": 0.6}), lambda: replace(SEASON, down=frozenset({"up"})), lambda: replace(SEASON, keep=1.1)):
+                 lambda: replace(SEASON, weights={"BTC": 0.6}), lambda: replace(SEASON, down=("up",)), lambda: replace(SEASON, keep=1.1)):
         with pytest.raises(SettingError):
             make()

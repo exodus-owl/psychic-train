@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from api.analytics.backtest import basket, clock, compass, costs, data, direction_single, engine, margin, market, report, spec as specs
+from api.analytics.backtest import basket, book_report, clock, compass, costs, data, direction_single, engine, margin, market, report, spec as specs, strategy_book
 from api.analytics.backtest.ledger import Account
 from api.data import cache
 from api.data.attention.collector_heartbeat import code_version
@@ -68,28 +68,32 @@ def _basket(spec: specs.Basket, readings: Sequence[compass.Reading], times: Sequ
     return _Plan(shares, known, table, lambda exposure: {"always-on": always(1.0), "constant-mix": always(mean)})
 
 
-def run_digest(spec: specs.DirectionSingle | specs.Basket, commit: str | None) -> str:
+def run_digest(spec: specs.AnySpec, commit: str | None) -> str:
     tables = [hashlib.sha256(path.read_bytes()).hexdigest() for path in (margin.PATH, costs.PRIOR_PATH)]
     versions = [np.__version__, pd.__version__, pa.__version__, duckdb.__version__]
     return hashlib.sha256(json.dumps([specs.digest(spec), commit, versions, tables]).encode()).hexdigest()
 
 
-def run(spec: specs.DirectionSingle | specs.Basket, folder: Path, *, walk: type[compass.Compass] = compass.QuickCompass) -> dict[str, Any]:
+def run(spec: specs.AnySpec, folder: Path, *, walk: type[compass.Compass] = compass.QuickCompass) -> dict[str, Any]:
     """Writes `result.json` and the tables into `folder`, which must not exist yet, and gives the result."""
     data.only_made_up_prices()                                       # before anything is read
     if spec.ingest_cutoff > (newest := data.newest_run()):
         raise specs.SpecError("ingest-cutoff-required", f"the newest load is {newest}")
     book = margin.TierBook.load()
     specs.check(spec, lambda name, day: book.at(name, _ms(day))[0][0].leverage)
-    market.names(spec.instruments, spec.venue)
+    if spec.kind != "strategy_book":
+        market.names(spec.instruments, spec.venue)
     start, end = _ms(spec.period.start), _ms(spec.period.end) + market.DAY
     moments = clock.decisions(spec.period, spec.decision_time)
     times = [pd.Timestamp(int(t), unit="ms", tz="UTC") for t in moments]
     readings: list[compass.Reading] = []
     if spec.direction_config is not None:
         how = {"first": times[0], "last": times[-1]} if walk is compass.QuickCompass else {}
+        how |= {"fast": spec.compass.fast} if spec.kind == "strategy_book" and isinstance(spec.compass, specs.StateSignal) else {}
         seen = walk(spec.direction_config, ingest_cutoff=spec.ingest_cutoff, **how)
         readings = [seen.at(t) for t in times]
+    if spec.kind == "strategy_book":
+        return _book(spec, folder, moments, times, readings, seen if spec.direction_config is not None else None, book, start, end)
     plan = _single(spec, readings) if spec.kind == "direction_single" else _basket(spec, readings, times)
     if all(k is None for k in plan.known):
         raise specs.SpecError("no-causal-history", "nothing was known yet at any decision of this period")
@@ -121,15 +125,36 @@ def run(spec: specs.DirectionSingle | specs.Basket, folder: Path, *, walk: type[
         if done is headline:
             tables |= {"ledger": rows, "fills": pd.DataFrame(done.fills, columns=engine.Fill._fields)}
     tables["decisions"] = pd.DataFrame({"t_ms": moments, "known_ms": pd.array(known, "Int64"), **plan.table})
-    commit = code_version()
-    late = Counter(sid for r in readings for sid, source in r.sources.items() if source["status"] != "ok")
-    result = {"label": report.LABEL, "run_digest": run_digest(spec, commit), "spec_sha256": specs.digest(spec), "commit": commit,
-              "ingest_cutoff": spec.ingest_cutoff, "spec": spec.model_dump(mode="json"), "decisions": len(times),
-              "without_a_reading": sum(s is None for s in plan.shares), "source_not_ready": dict(sorted(late.items())),
+    result = {**_head(spec, readings, len(times)), "without_a_reading": sum(s is None for s in plan.shares),
               "marks": sorted({*MARKS, *headline.marks}), "results": found, "yardsticks": beside,
               "clamped_rates": {coin: hours.clamped for coin, hours in world.legs.items()}}
     if spec.kind == "basket":
         result["without_a_beta"] = int(pd.isna(plan.table["beta"]).sum())
+    return _write(folder, tables, result)
+
+
+def _head(spec: specs.AnySpec, readings: Sequence[compass.Reading], decisions: int) -> dict[str, Any]:
+    commit = code_version()
+    late = Counter(sid for r in readings for sid, source in r.sources.items() if source["status"] != "ok")
+    return {"label": report.LABEL, "run_digest": run_digest(spec, commit), "spec_sha256": specs.digest(spec), "commit": commit,
+            "ingest_cutoff": spec.ingest_cutoff, "spec": spec.model_dump(mode="json"), "decisions": decisions, "source_not_ready": dict(sorted(late.items()))}
+
+
+def _book(spec: specs.StrategyBook, folder: Path, moments: np.ndarray, times: Sequence[pd.Timestamp], readings: Sequence[compass.Reading],
+          walked: compass.Compass | None, tiers: margin.TierBook, start: int, end: int) -> dict[str, Any]:
+    """Several strategies on one account: everything that was known first, and only then what happened."""
+    states = strategy_book.states(spec, walked, times, readings)
+    past = strategy_book.seen(spec, times, states, readings, tiers)
+    if all(s.known is None for s in past):
+        raise specs.SpecError("no-causal-history", "nothing was known yet at any decision of this period")
+    player = book_report.Player(spec, book_report.world(spec, start, end), past, moments.tolist(), tiers)
+    parts, tables, marks = book_report.play(player, (end - start) // market.DAY)
+    tables["decisions"] = strategy_book.decisions(past, moments)
+    result = {**_head(spec, readings, len(times)), "without_a_reading": sum(s.compass is None for s in past), "marks": sorted({*MARKS, *marks}), **parts}
+    return _write(folder, tables, result)
+
+
+def _write(folder: Path, tables: Mapping[str, pd.DataFrame], result: dict[str, Any]) -> dict[str, Any]:
     folder.mkdir(parents=True)
     for name, table in tables.items():
         cache._atomic_to_parquet(table, folder / f"{name}.parquet")

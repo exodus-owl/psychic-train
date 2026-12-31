@@ -11,7 +11,7 @@ from api.analytics.strategies.rules import SettingError
 
 NONE = Limits(one_side=None, gross=None, shorts=None, funding=None, shock=None, change_usd=None, change_part=None, order_usd=None)
 SHOCK = Shock(limit=0.15, crash={"BTC": 0.20, "ETH": 0.25}, crash_others=0.50, shorts_that_stay=0.5, rise={"BTC": 0.15, "ETH": 0.20}, rise_others=0.40,
-              one_coin=1.0, not_alone=frozenset({"BTC", "ETH"}))
+              one_coin=1.0, not_alone=("BTC", "ETH"))
 
 
 def ask(limits: Limits, wanted: dict, held: dict | None = None, order=("a", "b"), funding=None, leverage=1.0):
