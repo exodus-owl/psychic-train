@@ -309,16 +309,82 @@ test.describe("SyncedStack E2E (S3-G4, S3-G8, S3-G9)", () => {
     const rendersBefore = Number(await stack.getAttribute("data-render-count"));
     const canvasBox = (await page.getByTestId("quant-stack-canvas").boundingBox())!;
 
+    // Measure pointermove -> readout DOM mutation strictly inside the page (S3-G9, R7)
+    await page.evaluate(() => {
+      const container = document.querySelector('[data-testid="quant-stack-canvas"]');
+      const readout = document.querySelector('[data-testid="quant-readout-strip"]');
+      if (!container || !readout) {
+        throw new Error("Missing quant-stack-canvas or quant-readout-strip");
+      }
+      let moveTs: number | null = null;
+      let resolveNext: ((dt: number) => void) | null = null;
+      const onPointerMove = () => {
+        moveTs = performance.now();
+      };
+      container.addEventListener("pointermove", onPointerMove, { capture: true });
+      const observer = new MutationObserver(() => {
+        if (moveTs !== null && resolveNext !== null) {
+          const dt = performance.now() - moveTs;
+          moveTs = null;
+          const fn = resolveNext;
+          resolveNext = null;
+          fn(dt);
+        }
+      });
+      observer.observe(readout, { characterData: true, subtree: true, childList: true });
+      (window as unknown as Record<string, unknown>).__s3g9Probe = {
+        arm: () =>
+          new Promise<number>((resolve, reject) => {
+            const timer = window.setTimeout(() => {
+              resolveNext = null;
+              reject(new Error("Timed out waiting for quant-readout-strip mutation after pointermove"));
+            }, 5000);
+            resolveNext = (dt: number) => {
+              window.clearTimeout(timer);
+              resolve(dt);
+            };
+          }),
+        stop: () => {
+          observer.disconnect();
+          container.removeEventListener("pointermove", onPointerMove, { capture: true });
+        },
+      };
+    });
+
     const latencies: number[] = [];
-    for (let i = 0; i < 20; i += 1) {
-      const t0 = Date.now();
-      await page.mouse.move(canvasBox.x + canvasBox.width * (0.2 + i * 0.03), canvasBox.y + 60);
-      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
-      latencies.push(Date.now() - t0);
+    const totalMoves = 60;
+    try {
+      for (let i = 0; i < totalMoves; i += 1) {
+        const dtPromise = page.evaluate(() => {
+          const probe = (window as unknown as { __s3g9Probe: { arm: () => Promise<number> } }).__s3g9Probe;
+          return probe.arm();
+        });
+        await page.mouse.move(
+          canvasBox.x + canvasBox.width * (0.12 + (i / (totalMoves - 1)) * 0.76),
+          canvasBox.y + 60,
+        );
+        latencies.push(await dtPromise);
+      }
+    } finally {
+      await page.evaluate(() => {
+        const probe = (window as unknown as { __s3g9Probe?: { stop: () => void } }).__s3g9Probe;
+        probe?.stop();
+      });
     }
+
     latencies.sort((a, b) => a - b);
-    const p95 = latencies[Math.floor(latencies.length * 0.95)];
-    // Target <= 16ms locally; 160ms CI guard catches any 10x regression on shared runners (R2-3)
+    const p50 = latencies[29];
+    const p95 = latencies[56]; // 57th of 60 sorted (95th percentile)
+    const maxLat = latencies[latencies.length - 1];
+    console.log(
+      `S3-G9 metrics: firstDrawMs=${firstDrawMs} p50=${p50.toFixed(2)}ms p95=${p95.toFixed(2)}ms max=${maxLat.toFixed(2)}ms (n=${latencies.length})`,
+    );
+    test.info().annotations.push(
+      { type: "s3-g9-first-draw-ms", description: String(firstDrawMs) },
+      { type: "s3-g9-pointer-p50-ms", description: p50.toFixed(2) },
+      { type: "s3-g9-pointer-p95-ms", description: p95.toFixed(2) },
+    );
+    // In-page pointermove -> readout ceiling (tightened to <= 3x CI p95, never above 160 ms)
     expect(p95).toBeLessThanOrEqual(160);
 
     const rendersAfter = Number(await stack.getAttribute("data-render-count"));
