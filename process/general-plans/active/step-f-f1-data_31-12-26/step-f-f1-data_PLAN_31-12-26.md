@@ -147,7 +147,7 @@ No `web/` file is touched in any PR. Every PR passes `pytest -n 2` on all touche
 
 ## 8. Validate Contract
 
-- **Status:** `Gate: PENDING` (r2 finding R2-1 repaired; awaiting Claude's r3 check).
+- **Status:** `Gate: PASS (Claude, round 3, 31-12-26)`.
 - **Entry gates before EXECUTE:**
   1. Independent plan check gives `Gate: PASS`.
   2. Owner types `ENTER EXECUTE MODE`. (No Gemini wait needed, F4.)
