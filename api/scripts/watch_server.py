@@ -14,7 +14,7 @@ from typing import Any, Callable
 
 import httpx
 
-from api.data import cache
+from api.data import backup_age, cache
 from api.data.supervisor_store import SupervisorStore, default_store_path
 from api.data.telegram_notifier import TelegramNotifier
 from api.scripts import probe_api_health
@@ -43,6 +43,10 @@ def watch(address: str, *, transport: httpx.BaseTransport | None = None, notifie
         return 0
     store = SupervisorStore(cache.data_root() / "state" / "watch" / "watch.sqlite3")
     notifier = notifier or TelegramNotifier(store, hysteresis_threshold=probe_api_health.HEARTBEAT_LOOKS)
+    try:
+        backup_age.look()
+    except OSError as e:                                           # the look at the site goes on
+        print(f"the note about the backup could not be written: {type(e).__name__}", file=sys.stderr)
     result = look(address, store, notifier, transport)
     print(f"looked: {result['reason'] or 'ok'}{', ' + result['api_wait'] if result['api_wait'] else ''}")
     down = list(result["down_targets"])

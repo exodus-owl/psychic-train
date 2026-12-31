@@ -167,3 +167,9 @@ Gate: PASS (`server-s3-s5-plan-check-r2_29-12-26.md`)
 - `make` does not look into the folders that stay behind any more: two of them belong to other users.
 - A database is read the ordinary way, with its locks. Only when that fails and there is no `-wal` (WAL mode, nobody has it open, and a user who may only read cannot make SQLite's helper files) it is read as `immutable`, and then only counts when nobody touched it in the meantime (agy, round 1).
 - To try on the real server: whether Tailscale's own SSH starts the login program of `mysite-fetch` as OpenSSH does.
+
+**PR 4 (31-12-26): P16 and P17**
+
+- The daily message is sent by the API, which may not see the backups. So the watcher writes what it sees in `state/watch/backup.json`, and that folder now has the group `mysite`. The line stands high in the message, because a long message is cut off at its end. The PC has no such line.
+- The drill is a program of its own (`backup_drill.py`): `data_set.py` may only use the standard library.
+- **Found on the way:** the confirmations of the Perps page stand in the checkout (`api/data/local/perp`), outside the data folder. On the server the API may not write there, and no backup would have them. The unit of the API now names `/var/lib/my_site/perp/confirmations.jsonl`. On the PC that file does not exist today, so nothing has to be moved; before the move that is looked at once more.

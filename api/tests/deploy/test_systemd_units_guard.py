@@ -115,6 +115,8 @@ def faults(name: str, text: str) -> list[str]:
         bad.append("no DuckDB extensions")                       # the home folder is hidden, where DuckDB looks by itself
     if stem == "mysite-api" and env.get("SCREENER_CORS_ORIGINS") != "http://100.x.y.z:3000":
         bad.append("the pages' address is not the placeholder")
+    if stem == "mysite-api" and env.get("SCREENER_PERP_LOG_PATH") != f"{DATA}/perp/confirmations.jsonl":
+        bad.append("the Perps confirmations are not with the data")   # else in the checkout: not writable, and in no backup
     if any(part in key.upper() for key in env for part in ("TOKEN", "KEY", "SECRET", "PASSWORD", "CHAT_ID")):
         bad.append("a key in the file")
     if any(not f.startswith("-/etc/my_site/") for f in unit.get("EnvironmentFile", [])):
@@ -174,6 +176,7 @@ def test_every_program_is_there():
     ("mysite-api.service", "Environment=SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb\n", "", "no DuckDB extensions"),
     ("mysite-api.service", "ORIGINS=http://100.x.y.z:3000", "ORIGINS=http://100.101.102.103:3000", "the pages' address is not the placeholder"),
     ("mysite-api.service", "ORIGINS=http://100.x.y.z:3000", "ORIGINS=*", "the pages' address is not the placeholder"),
+    ("mysite-api.service", "Environment=SCREENER_PERP_LOG_PATH=/var/lib/my_site/perp/confirmations.jsonl\n", "", "the Perps confirmations are not with the data"),
     ("mysite-api.service", "InaccessiblePaths=-/var/lib/my_site_exec ", "InaccessiblePaths=", "sees the order program or the backups"),
     ("mysite-web.service", "ReadWritePaths=-/opt/my_site/web/.next/cache", "ReadWritePaths=/var/lib/my_site", "wrong write paths"),
     ("mysite-web.service", "InaccessiblePaths=/var/lib/my_site ", "InaccessiblePaths=", "the pages see the data"),
