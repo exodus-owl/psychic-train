@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import json
 import math
+from pathlib import Path
 import time
 
 import httpx
@@ -154,6 +155,11 @@ def _record(symbol: str) -> dict | None:
 def history(symbol: str) -> list[tuple[date, float]]:
     """The days of a coin that comes via CoinGecko. A file that does not open raises, it is never "no history"."""
     return [(date.fromisoformat(d), float(v)) for d, v in (_record(symbol) or {"days": []})["days"]]
+
+
+def files(symbol: str) -> list[Path]:
+    """The encrypted file of a coin that comes via CoinGecko, if there is one: another file is another history."""
+    return coingecko_store.key_files(CG_SOURCE, symbol)
 
 
 def _store(market: FuturesListing, day: date, seen: Seen, now: datetime) -> bool:

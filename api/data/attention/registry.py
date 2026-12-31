@@ -33,6 +33,8 @@ class StoreSpec:
     kind: str = "registry"
 
 
+ENCRYPTED = "perp_oi_cg"                                             # its days come from `perp_oi_small.history`
+
 STORE_SPECS: tuple[StoreSpec, ...] = (
     StoreSpec("wikipedia", kind="registry"),
     StoreSpec("coingecko", kind="registry"),
@@ -54,7 +56,7 @@ STORE_SPECS: tuple[StoreSpec, ...] = (
     StoreSpec("perp_oi_hyperliquid", probe_exempt=True, evidence_required=True, kind="rolling"),
     StoreSpec("perp_oi_cex", probe_exempt=True, evidence_required=True, kind="market"),
     StoreSpec("perp_oi_builder", probe_exempt=True, evidence_required=True, kind="rolling"),
-    StoreSpec("perp_oi_cg", probe_exempt=True, kind="market"),       # encrypted, its days come from `perp_oi_small.history`
+    StoreSpec(ENCRYPTED, probe_exempt=True, kind="market"),
     StoreSpec("funding_binance", probe_exempt=True, evidence_required=True, kind="rolling"),
     StoreSpec("funding_hyperliquid", probe_exempt=True, evidence_required=True, kind="rolling"),
     StoreSpec("hl_volume_ctx", probe_exempt=True, evidence_required=True, kind="rolling"),
@@ -207,6 +209,14 @@ def strict_points(source: str, symbol: str, pts: list[tuple[date, float]]) -> tu
     return out, None
 
 
+def read_points(source: str, symbol: str) -> list[tuple[date, float]]:
+    """Every stored day, also of the store that is encrypted. A file that does not open raises."""
+    if source == ENCRYPTED:
+        from api.data.attention import perp_oi_small
+        return perp_oi_small.history(symbol)
+    return store.read_points(source, symbol)
+
+
 def read_series(source: str, symbol: str, today: date | None = None,
                 probe_path: Path | None = None, *, known_at_time: bool = False,
                 min_days: int | None = None) -> SourceSeries:
@@ -215,11 +225,7 @@ def read_series(source: str, symbol: str, today: date | None = None,
     if not is_probe_exempt(source) and source not in load_probe_records(probe_path):
         return SourceSeries(source, symbol, [], "not-probed", "no probe record")
     try:
-        if source == "perp_oi_cg":
-            from api.data.attention import perp_oi_small
-            pts = perp_oi_small.history(symbol)
-        else:
-            pts = store.read_points(source, symbol)
+        pts = read_points(source, symbol)
     except (store.StoreReadError, OSError) as exc:
         return SourceSeries(source, symbol, [], "unavailable", str(exc))
     if today is not None:

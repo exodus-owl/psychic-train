@@ -34,7 +34,7 @@ from api.analytics.attention.discovery import (_coin, _percentile, eligibility, 
                                                series_names, weights_for_day)
 from api.analytics.attention.universe import load_universe_rows
 from api.analytics.chart_health import chart_health_for_status
-from api.data.attention import reddit_core, registry, store, web_evidence
+from api.data.attention import perp_oi_small, reddit_core, registry, store, web_evidence
 from api.data.attention.types import SourceSeries
 from api.models.discovery import (DiscoveryCategoryDay, DiscoveryCategoryHistory, DiscoveryCoinHistory,
                                   DiscoveryHistoryDay, DiscoverySource)
@@ -76,10 +76,10 @@ class _Stored:
             self.points, err = registry.strict_points(source, symbol, raw_pts)
             self.no_evidence = err is not None
         else:
-            if probed or source in LIVE_STORES:
+            if probed or source in LIVE_STORES or source == registry.ENCRYPTED:
                 try:
-                    self.points = sorted(store.read_points(source, symbol))
-                except store.StoreReadError:
+                    self.points = sorted(registry.read_points(source, symbol))
+                except (store.StoreReadError, OSError):
                     self.points = []
             if source in LIVE_STORES:
                 self.points = registry._known_at_time(source, symbol, self.points)
@@ -214,7 +214,8 @@ def _signature(cfg: dict, symbols: list[str], probe_path: Path | None, window: i
         for src in sorted(s for s in series_names(cfg) if s in LIVE_STORES or registry.is_evidence_required(s))
         for sym in symbols
     )
-    return (json.dumps(cfg, sort_keys=True), tuple(sorted(probed)), tuple(files), pulls, snaps, evidence)
+    encrypted = _file_ids(p for sym in symbols for p in perp_oi_small.files(sym))
+    return (json.dumps(cfg, sort_keys=True), tuple(sorted(probed)), tuple(files), pulls, snaps, evidence, encrypted)
 
 
 def _cached(key: tuple, compute):

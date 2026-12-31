@@ -7,9 +7,9 @@ import json
 import httpx
 import pytest
 
-from api.analytics.attention import discovery, readiness
+from api.analytics.attention import discovery, discovery_history, readiness
 from api.data import cache
-from api.data.attention import coin_sources, defillama, dex_contracts, dex_pools, gh_parse, github_dev, perp_oi_small, registry, scoring_settings
+from api.data.attention import coin_sources, defillama, dex_contracts, dex_pools, gh_parse, github_dev, perp_oi_small, registry, scoring_settings, web_evidence
 from api.data.pair_trading import coingecko_store
 from api.models.discovery import DiscoverySource
 from api.tests.pair_trading import cg_fakes
@@ -150,6 +150,48 @@ def test_an_encrypted_history_counts_after_its_thirty_days_and_a_locked_one_neve
     monkeypatch.setattr(coingecko_store, "DEFAULT_CODEC", cg_fakes.RaisingCodec())
     assert registry.read_series("perp_oi_cg", "WBT", TODAY, min_days=30).state == "unavailable"
     assert registry.read_series("perp_oi_cg", "LEO", TODAY, min_days=30).state == "unavailable"
+
+
+def _days_of(symbol: str, usd: float, monkeypatch) -> None:
+    monkeypatch.setattr(coingecko_store, "DEFAULT_CODEC", cg_fakes.FakeCodec())
+    market = next(m for m in perp_oi_small.MARKETS if m.symbol == symbol)
+    for back in range(40, 0, -1):
+        now = datetime(TODAY.year, TODAY.month, TODAY.day, 7, tzinfo=timezone.utc) - timedelta(days=back - 1)
+        assert perp_oi_small._store(market, now.date() - timedelta(days=1), perp_oi_small.Seen(usd + back, 50.0), now)
+
+
+def test_the_chart_of_a_coin_reads_the_encrypted_days_and_sees_a_new_one(isolated_cache, tmp_path, monkeypatch):
+    cfg = discovery.load_config(discovery.V4_CONFIG_PATH)
+    end = TODAY - timedelta(days=1)
+
+    def sees() -> tuple:
+        return discovery_history._signature(cfg, ["WBT"], tmp_path / "none.json", 7, end)
+
+    before = sees()
+    _days_of("WBT", 7654321.0, monkeypatch)
+    assert sees() != before
+    line = discovery_history._load(cfg, ["WBT"], tmp_path / "none.json")["perp_oi_cg", "WBT"]
+    assert line.count(end) == 40 and line.at(end).points[-1] == (end, 7654322.0)
+    monkeypatch.setattr(coingecko_store, "DEFAULT_CODEC", cg_fakes.RaisingCodec())
+    assert discovery_history._load(cfg, ["WBT"], tmp_path / "none.json")["perp_oi_cg", "WBT"].count(end) == 0
+
+
+def test_open_interest_is_no_voice_so_the_frozen_record_never_holds_it(isolated_cache, tmp_path, monkeypatch):
+    """The record of `mindshare_snapshots` keeps the numbers of its sources in the clear. Open interest is not one of them."""
+    from api.analytics.attention import mindshare_snapshots, mindshare_v2, narratives
+    from api.data.attention import universe_store
+    _days_of("WBT", 7654321.0, monkeypatch)
+    web_evidence.commit_points("telegram_channels", "WBT", [(TODAY - timedelta(days=1), 9.0, False, "tg", {"voice_sketch": ["0" * 16]})], method="tg-preview",
+                               now=datetime(2027, 1, 5, 1, tzinfo=timezone.utc))
+    universe_store.write_snapshot(TODAY.isoformat(), [{"id": "whitebit", "symbol": "WBT", "name": "WhiteBIT", "rank": 1, "volume_24h": 1e9, "market_cap": 1e10}])
+    path = tmp_path / "narratives.json"
+    path.write_text(json.dumps({"as_of": "2027-01-04", "status": "reviewed", "narratives": [{"id": "ex", "name": "ex", "coins": [{"symbol": "WBT", "primary": True}]}]}))
+    monkeypatch.setattr(narratives, "NARRATIVES_PATH", path)
+    assert mindshare_snapshots.take_snapshot(TODAY)["status"] == "written"
+    assert "perp_oi" not in mindshare_v2.mindshare_sources(discovery.load_config(discovery.V4_CONFIG_PATH))
+    record = json.loads(mindshare_snapshots.snapshot_path(TODAY - timedelta(days=1)).read_text(encoding="utf-8"))
+    assert record["sources"]["telegram_channels"]["stored"] == {"WBT": 9.0}
+    assert not [p for p in cache.cache_root().rglob("*") if p.is_file() and p.suffix != ".bin" and b"76543" in p.read_bytes()]
 
 
 def test_the_price_to_check_with_is_kept_nowhere(isolated_cache, monkeypatch):
