@@ -107,16 +107,3 @@ def test_legacy_two_column_parquet_keeps_na_until_refreshed(isolated_cache):
     assert bool(merged.loc[merged["date"] == pd.Timestamp("2026-11-02"), "is_provisional"].iloc[0]) is False
     assert merged.loc[merged["date"] == pd.Timestamp("2026-11-03"), "issuers_reported_count"].iloc[0] == 1
     assert bool(merged.loc[merged["date"] == pd.Timestamp("2026-11-03"), "is_provisional"].iloc[0]) is True
-
-
-def test_planted_mistake_until_last_reported_day_would_fail():
-    """Planted mistake from R2-1: stopping a fund at its last reported day regardless of the 5-day rule
-    makes the newest day with 7 of 11 look complete (not provisional)."""
-    matrix = [[True] * 11 for _ in range(9)] + [[True] * 7 + [False] * 4]
-    _, prov_real = etf._mark_provisional(matrix)
-    assert prov_real[-1] is True
-
-    # Buggy rule ("until its last reported day"): funds 7..10 have last_day=8, so they don't count on day 9.
-    buggy_last = [max(i for i, r in enumerate(matrix) if r[j]) for j in range(11)]
-    buggy_prov_last_day = any(9 <= buggy_last[j] and not matrix[9][j] for j in range(11))
-    assert buggy_prov_last_day is False

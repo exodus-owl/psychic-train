@@ -393,25 +393,55 @@ def test_the_index_is_built_once_a_minute(ask, monkeypatch):
 
 def test_trading_allowed_mark_and_direction_token_invariance(ask):
     from api.analytics import direction_listed, direction_sources
-    from api.analytics.trading_policy import trading_allowed
+    from api.analytics.direction_state import fast as direction_fast
+    from api.analytics.trading_policy import POLICY, rule_for, trading_allowed
     from api.routers import direction as direction_router
 
+    # Every rule in POLICY has a non-empty reason and terms reference
+    assert all(r.prefix and r.reason and r.terms_ref for r in POLICY)
+
     got = by_id(ask(limit=500))
-    # Raw exchange & FRED -> trading_allowed=True
+    # Every series in the test catalog MUST match an explicit POLICY rule (no silent fallback)
+    for sid, meta in got.items():
+        rule = rule_for(sid)
+        assert rule is not None, f"unclassified catalog series: {sid}"
+        assert meta["trading_allowed"] is rule.allowed, sid
+
+    # Key explicit checks (F1, F3)
     assert got["ohlcv:hyperliquid-perp:BTC:1d:close"]["trading_allowed"] is True
     assert got["macro:fred:WALCL:-:value"]["trading_allowed"] is True
     assert got["funding:binance:BTC:-:rate"]["trading_allowed"] is True
-    # Bitview (HTF) & Farside -> trading_allowed=False
+    assert got["onchain:aws-bnb:bnb:1d:transactions"]["trading_allowed"] is True
     assert got["htf:justowling:BTC:1d:mvrv"]["trading_allowed"] is False
     assert got["flows:farside:btc_spot:1d:net_flow_usd_m"]["trading_allowed"] is False
     assert got["regime:justowling:etf_flows:1d:value"]["trading_allowed"] is False
-    # CoinMetrics & unknown identifiers -> trading_allowed=False
+    assert got["onchain:ethbeat:base:1d:transactions"]["trading_allowed"] is False
+    assert got["stablecoins:defillama:all:1d:circulating_usd"]["trading_allowed"] is False
+    assert got["regime:justowling:stablecoin_supply:1d:value"]["trading_allowed"] is False
+    assert trading_allowed("onchain:growthepie:ethereum:1d:active_addresses") is False
+    assert trading_allowed("onchain_cmp:justowling:ethereum:1d:active_addresses_rolling_z_180_ema28") is False
+    assert trading_allowed("onchain:l2beat:arbitrum:1d:transactions") is False
     assert trading_allowed("onchain:coinmetrics:btc:1d:active_addresses") is False
     assert trading_allowed("coinmetrics.btc.active_addresses") is False
     assert trading_allowed("unknown:provider:BTC:1d:close") is False
 
-    # Direction tokens stay byte-identical when trading_allowed is attached at API serialization
+    # All 5 fast-lane sources (F2) MUST be explicitly classified and allowed
+    assert len(direction_fast.SOURCES) == 5
+    for fid in direction_fast.SOURCES:
+        rule = rule_for(fid)
+        assert rule is not None and rule.allowed is True and trading_allowed(fid) is True, fid
+
+    # Every source of the full direction catalogue (prices, liqtide, HTF evidence, listed) MUST be explicitly classified
     today = pd.Timestamp("2026-12-02", tz="UTC")
+    full_dir_cat = direction_sources.build_catalogue(today)
+    for s in full_dir_cat:
+        rule = rule_for(s["id"])
+        assert rule is not None, f"unclassified direction catalogue source: {s['id']}"
+        assert trading_allowed(s["id"]) is rule.allowed
+    assert trading_allowed("justowling_htf_bottom_evidence") is False
+    assert trading_allowed("liqtide.1m.net_liquidity") is False
+
+    # Direction tokens stay byte-identical when trading_allowed is attached at API serialization
     days = pd.DataFrame({
         "timestamp": pd.date_range("2026-05-01", periods=215, freq="D", tz="UTC"),
         "open": 100.0, "high": 105.0, "low": 95.0, "close": 102.0, "volume": 10.0, "source": "test",
@@ -426,8 +456,10 @@ def test_trading_allowed_mark_and_direction_token_invariance(ask):
     before_tokens = {s["id"]: s["token"] for s in raw_snap["catalogue"]}
     wrapped = direction_router._attach_trading_allowed(raw_snap)
     assert {s["id"]: s["token"] for s in wrapped["catalogue"]} == before_tokens
-    assert all(isinstance(s["trading_allowed"], bool) for s in wrapped["catalogue"])
-    assert all(s["trading_allowed"] is True for s in wrapped["catalogue"])
+    for s in wrapped["catalogue"]:
+        rule = rule_for(s["id"])
+        assert rule is not None, f"unclassified direction source: {s['id']}"
+        assert s["trading_allowed"] is rule.allowed
     assert wrapped["inputs"][0]["source"]["token"] == before_tokens[prices[0]["id"]]
     assert wrapped["inputs"][0]["source"]["trading_allowed"] is True
     # Original dicts untouched
