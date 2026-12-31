@@ -17,17 +17,22 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import Any, BinaryIO
+import time
+from typing import Any, BinaryIO, Callable, TypeVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from api.scripts import data_set as ds  # noqa: E402
 
+ALIVE = ("-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4")   # a dead connection is noticed in a minute
 SERVER = ("/usr/bin/python3", "/opt/my_site/api/scripts/data_send.py")
 STORE = Path.home() / "mysite-sets"
 SHA = re.compile(r"[0-9a-f]{64}")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,60}")
 SPARE = 2 << 30                                                      # stays free on the server, whatever comes
 BLOCK = 1 << 20
+TRIES, PAUSE_S = 15, 20                                             # a router that renews its address breaks a connection for a moment
+BROKEN = ("the connection ", "ssh: ", "Connection ", "kex_", "client_loop", "Timeout, server")
+T = TypeVar("T")
 
 
 # --- on the server ----------------------------------------------------------------------------------------------------------
@@ -98,6 +103,19 @@ def sha_text(text: str) -> str:
     if not SHA.fullmatch(text):
         raise ds.Stop("not a SHA-256")
     return text
+
+
+def keep_going(work: Callable[[], T], *, say=print, sleep: Callable[[float], None] = time.sleep) -> T:
+    """The same again after a broken connection: it goes on where it was. Every other fault stops at once."""
+    for left in range(TRIES - 1, -1, -1):
+        try:
+            return work()
+        except ds.Stop as e:
+            if not left or not any(x.startswith(BROKEN) for x in e.faults):
+                raise
+            say(f"  the connection broke; on again in {PAUSE_S} seconds")
+            sleep(PAUSE_S)
+    raise AssertionError
 
 
 # --- on the PC --------------------------------------------------------------------------------------------------------------
@@ -178,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.does == "send":
             if args.host.startswith("-"):
                 raise ds.Stop("this is not the name of a server")
-            send(args.folder, ["ssh", args.host, *SERVER])
+            keep_going(lambda: send(args.folder, ["ssh", *ALIVE, args.host, *SERVER]))
             print(f"\nNOW, on the server:  sudo python3 /opt/my_site/api/scripts/data_set.py put ~/mysite-sets/{args.folder.absolute().name}")
         elif args.does == "have":
             print(json.dumps(have(args.store, sys.stdin.buffer)))
