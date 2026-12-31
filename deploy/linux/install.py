@@ -165,6 +165,16 @@ def key_files(first_time: bool) -> Iterator[Step]:
             yield f"{path}, still empty", lambda path=path, name=name: write(path, layout.key_file_text(name), 0o600)
         elif rights(path) != ("root", "root", 0o600):
             yield f"{path}: only root may read it", lambda path=path: set_rights(path, ("root", "root", 0o600))
+    values = {name: next((line.strip().partition("=")[2] for line in (text_of(layout.KEYS / name) or "").splitlines()
+                          if line.strip().startswith(f"{layout.STORE_KEY}=")), "") for name in layout.STORE_KEY_FILES}
+    if len(found := {v for v in values.values() if v}) == 1:
+        for name in [n for n, v in values.items() if not v]:
+            path = layout.KEYS / name
+
+            def copy(path=path, key=next(iter(found))) -> None:
+                kept = [x for x in (text_of(path) or "").splitlines() if x.strip().lstrip("#").split("=")[0].strip() != layout.STORE_KEY]
+                write(path, "\n".join([*kept, f"{layout.STORE_KEY}={key}"]) + "\n", 0o600)
+            yield f"{path}: the key of the encrypted files, the same as in the others", copy
 
 
 def make_store_key() -> None:

@@ -162,7 +162,7 @@ def test_the_commands_need_nothing_that_must_be_installed_first():
         assert names <= set(sys.stdlib_module_names) | {"layout", "install"}, path.name
 
 
-def test_the_store_key_is_made_once_and_for_both_programs(tmp_path, monkeypatch, capsys):
+def test_the_store_key_is_made_once_and_for_every_program(tmp_path, monkeypatch, capsys):
     from api.data.pair_trading import coingecko_store
     assert layout.STORE_KEY == coingecko_store.KEY_NAME and all(layout.STORE_KEY in layout.KEY_FILES[n] for n in layout.STORE_KEY_FILES)
     monkeypatch.setattr(layout, "KEYS", tmp_path)
@@ -187,6 +187,24 @@ def test_the_store_key_is_made_once_and_for_both_programs(tmp_path, monkeypatch,
     (tmp_path / "api.env").write_text(f"{layout.STORE_KEY}=other\n")
     fault = [f for f in preflight.keys() if layout.STORE_KEY in f]
     assert len(fault) == 1 and key not in fault[0] and "other" not in fault[0]
+    assert not [text for text, _ in install.key_files(False) if "the same as in the others" in text]             # two keys: a person must choose
+
+
+def test_a_program_that_came_later_gets_the_store_key_that_is_there(tmp_path, monkeypatch):
+    monkeypatch.setattr(layout, "KEYS", tmp_path)
+    monkeypatch.setattr(install, "rights", lambda path: ("root", "root", 0o600))
+    monkeypatch.setattr(install, "write", lambda path, text, mode=0: path.write_text(text))
+    for name in layout.KEY_FILES:
+        (tmp_path / name).write_text(layout.key_file_text(name) + ("NARRATIVE_NEYNAR_KEY=mine\n" if name == "attention.env" else ""))
+    assert list(install.key_files(False)) == []                      # no key anywhere: this never makes one
+    for name in ("api.env", "pair-trading.env"):
+        (tmp_path / name).write_text(f"{layout.STORE_KEY}=the-one-key=\n")
+    steps = list(install.key_files(False))
+    assert len(steps) == 1 and "attention.env" in steps[0][0] and "the-one-key" not in steps[0][0]
+    steps[0][1]()
+    text = (tmp_path / "attention.env").read_text()
+    assert preflight.value_of(text, layout.STORE_KEY) == "the-one-key=" and text.count(layout.STORE_KEY) == 1 and "NARRATIVE_NEYNAR_KEY=mine\n" in text
+    assert list(install.key_files(False)) == []
 
 
 @pytest.fixture

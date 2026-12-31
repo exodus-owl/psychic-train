@@ -1070,7 +1070,13 @@ def _run_perp_oi(symbols, client, today, sleep) -> str:
                 cex_client.close()
     except Exception as exc:  # noqa: BLE001 - one fixed token, no detail
         cex = f"unavailable {type(exc).__name__}"
-    return f"{line} | cex {cex}"
+    # The one market of PEARL, BGB, GT and WBT (owner 31-12-26); never breaks the line either.
+    try:
+        from api.data.attention import perp_oi_small
+        small = perp_oi_small.run(symbols, client, today, sleep, universe_counts=_universe_counts())
+    except Exception as exc:  # noqa: BLE001 - one fixed token, no detail
+        small = f"unavailable {type(exc).__name__}"
+    return f"{line} | cex {cex} | small {small}"
 
 
 def _run_dex_activity(symbols, client, today, sleep) -> str:
