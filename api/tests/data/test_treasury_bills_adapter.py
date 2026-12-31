@@ -120,7 +120,7 @@ def test_immutable_snapshot_backfill_then_live_as_of_and_catalog_rolling_sums(tm
     monkeypatch.setattr(cs, "_now", lambda: pd.Timestamp(t_backfill))
 
     def backfill_handler(req: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"data": page1_records, "meta": {"total-pages": 1}})
+        return httpx.Response(200, json={"data": page1_records, "meta": {"total-pages": 1, "total-count": len(page1_records)}})
 
     spec = REGISTRY.get(tba.DATASET_ID)
     assert spec.enabled is False  # ships OFF by default
@@ -150,7 +150,7 @@ def test_immutable_snapshot_backfill_then_live_as_of_and_catalog_rolling_sums(tm
     monkeypatch.setattr(cs, "_now", lambda: pd.Timestamp(t_early))
 
     def live_handler(req: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"data": live_records, "meta": {"total-pages": 1}})
+        return httpx.Response(200, json={"data": live_records, "meta": {"total-pages": 1, "total-count": len(live_records)}})
 
     res_early = tba.run(
         JobContext(tba.DATASET_ID, spec, None, t_early),
@@ -192,15 +192,63 @@ def test_immutable_snapshot_backfill_then_live_as_of_and_catalog_rolling_sums(tm
     assert sum_13w[-1] == pytest.approx(vals[-65:].sum())
 
 
-def test_pagination_and_http_error_handling():
+    # 5. Later correction to an already-stored day keeps the new value beside the old one with its own arrival time
+    corrected_records = _dts_day(live_day, "2050", "100", "1500")  # net = +650 (was +600)
+    t_corr = t_live + timedelta(days=1)
+    monkeypatch.setattr(cs, "_now", lambda: pd.Timestamp(t_corr))
+    res_corr = tba.run(
+        JobContext(tba.DATASET_ID, spec, None, t_corr),
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, json={
+            "data": corrected_records, "meta": {"total-pages": 1, "total-count": len(corrected_records)},
+        })),
+        sleep=lambda _: None,
+    )
+    assert res_corr.status == "ok" and res_corr.updated is True
+    # Point-in-time before correction still sees +600; after correction (and latest) sees +650
+    before_corr = cs.as_of([tba.SERIES_ID], t_live + timedelta(minutes=1))
+    after_corr = cs.as_of([tba.SERIES_ID], t_corr + timedelta(minutes=1))
+    assert before_corr.iloc[-1]["value"] == pytest.approx(600.0)
+    assert after_corr.iloc[-1]["value"] == pytest.approx(650.0)
+    assert cs.latest([tba.SERIES_ID]).iloc[-1]["value"] == pytest.approx(650.0)
+
+
+def test_store_read_error_stops_without_fetching_or_writing(tmp_path, monkeypatch):
+    monkeypatch.setenv("SCREENER_DATA_ROOT", str(tmp_path))
+    # Create a catalog file so _latest_stored_day attempts cs.latest()
+    cat = cs.lake_root() / "catalog.sqlite3"
+    cat.parent.mkdir(parents=True, exist_ok=True)
+    cat.write_bytes(b"")
+
+    monkeypatch.setattr(cs, "latest", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("store busy")))
+    http_called: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        http_called.append(str(req.url))
+        return httpx.Response(200, json={"data": [], "meta": {"total-pages": 0, "total-count": 0}})
+
+    spec = REGISTRY.get(tba.DATASET_ID)
+    res = tba.run(
+        JobContext(tba.DATASET_ID, spec, None, datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)),
+        transport=httpx.MockTransport(handler),
+        sleep=lambda _: None,
+    )
+    assert res.status == "unavailable"
+    assert res.updated is False
+    assert http_called == []
+
+
+def test_pagination_truncation_missing_meta_and_http_errors():
     seen_pages: list[str] = []
+    p1 = _dts_day("2026-12-22", "100", "20", "50")
+    p2 = _dts_day("2026-12-23", "200", "0", "150")
+    total = len(p1) + len(p2)
 
     def paged_handler(req: httpx.Request) -> httpx.Response:
         page = req.url.params.get("page[number]", "1")
         seen_pages.append(page)
         if page == "1":
-            return httpx.Response(200, json={"data": _dts_day("2026-12-22", "100", "20", "50"), "meta": {"total-pages": 2}})
-        return httpx.Response(200, json={"data": _dts_day("2026-12-23", "200", "0", "150"), "meta": {"total-pages": 2}})
+            return httpx.Response(200, json={"data": p1, "meta": {"total-pages": 2, "total-count": total}})
+        return httpx.Response(200, json={"data": p2, "meta": {"total-pages": 2, "total-count": total}})
 
     with tba.FiscalDataClient(transport=httpx.MockTransport(paged_handler), sleep=lambda _: None) as client:
         rows, sha = client.fetch_pages(tba.DTS_ENDPOINT, filter_expr="security_type:eq:Bills")
@@ -208,6 +256,22 @@ def test_pagination_and_http_error_handling():
     assert len(sha) == 64
     df = tba.parse_net_issuance(rows)
     assert df["net_issuance_usd_m"].tolist() == [70.0, 50.0]
+
+    # Cut-off answer (one record fewer than meta.total-count) is refused
+    with tba.FiscalDataClient(
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, json={"data": p1, "meta": {"total-pages": 1, "total-count": len(p1) + 1}})),
+        sleep=lambda _: None,
+    ) as client:
+        with pytest.raises(tba.PullError, match="record count mismatch"):
+            client.fetch_pages(tba.DTS_ENDPOINT, filter_expr="x")
+
+    # Missing meta object is refused
+    with tba.FiscalDataClient(
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, json={"data": p1})),
+        sleep=lambda _: None,
+    ) as client:
+        with pytest.raises(tba.PullError, match="missing 'meta'"):
+            client.fetch_pages(tba.DTS_ENDPOINT, filter_expr="x")
 
     with tba.FiscalDataClient(transport=httpx.MockTransport(lambda req: httpx.Response(429)), sleep=lambda _: None) as client:
         with pytest.raises(tba.RateLimited):

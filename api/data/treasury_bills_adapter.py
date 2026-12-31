@@ -52,7 +52,7 @@ class RateLimited(PullError):
 
 
 def publication_ts_utc(record_date: date | str) -> datetime:
-    """16:00 America/New_York on the next US business day (Mon-Fri), converted to UTC (DST-aware)."""
+    """16:00 America/New_York on the next weekday (Mon-Fri, DST-aware; does not model US federal holidays)."""
     day = date.fromisoformat(record_date) if isinstance(record_date, str) else record_date
     next_day = day + timedelta(days=1)
     while next_day.weekday() >= 5:  # Saturday (5) or Sunday (6) -> Monday
@@ -149,6 +149,7 @@ class FiscalDataClient:
         hasher = hashlib.sha256()
         page = 1
         total_pages = 1
+        expected_count: int | None = None
         while page <= total_pages:
             if page > MAX_PAGES:
                 raise PullError(f"Fiscal Data pagination exceeded {MAX_PAGES} pages")
@@ -174,13 +175,22 @@ class FiscalDataClient:
                 raise PullError("Fiscal Data returned invalid JSON") from exc
             if not isinstance(body, dict) or not isinstance(body.get("data"), list):
                 raise PullError("Fiscal Data JSON missing 'data' list")
+            meta = body.get("meta")
+            if not isinstance(meta, dict):
+                raise PullError("Fiscal Data JSON missing 'meta' object")
+            tp = meta.get("total-pages")
+            tc = meta.get("total-count")
+            if type(tp) is not int or tp < 0 or type(tc) is not int or tc < 0:
+                raise PullError(f"Fiscal Data invalid meta totals: total-pages={tp!r}, total-count={tc!r}")
+            if expected_count is None:
+                expected_count = tc
+                total_pages = tp
+            elif tc != expected_count or tp != total_pages:
+                raise PullError(f"Fiscal Data totals changed mid-pagination: expected ({total_pages}, {expected_count}), got ({tp}, {tc})")
             all_rows.extend(body["data"])
-            meta = body.get("meta") if isinstance(body.get("meta"), dict) else {}
-            tp = meta.get("total-pages", 1)
-            if not isinstance(tp, int) or tp < 0:
-                raise PullError(f"Fiscal Data invalid meta.total-pages: {tp!r}")
-            total_pages = tp
             page += 1
+        if expected_count is not None and len(all_rows) != expected_count:
+            raise PullError(f"Fiscal Data record count mismatch: got {len(all_rows)}, expected {expected_count}")
         return all_rows, hasher.hexdigest()
 
 
@@ -202,10 +212,14 @@ def to_rows(daily: pd.DataFrame, *, now_utc: datetime, is_backfill: bool) -> pd.
 
 
 def _latest_stored_day() -> date | None:
-    try:
-        stored = cs.latest([SERIES_ID])
-    except Exception:
+    """Return newest stored event date, or None only when no lake store or no series rows exist yet.
+
+    Any other read error (busy lock, corrupt catalog, I/O error) propagates so the run fails cleanly as
+    `unavailable` instead of re-fetching full history as `backfill`.
+    """
+    if not (cs.lake_root() / "catalog.sqlite3").is_file():
         return None
+    stored = cs.latest([SERIES_ID])
     if stored.empty:
         return None
     return pd.Timestamp(stored["event_ts_utc"].max()).date()
@@ -216,9 +230,10 @@ def pull(
     *,
     now_utc: datetime,
     start: str | None = None,
+    _last_day: date | None | object = ...,
 ) -> tuple[pd.DataFrame, dict[str, Any]] | None:
     """Fetch new or backfill US Treasury Bills net issuance rows. Returns `(rows, meta)` or `None` if nothing new."""
-    last_day = _latest_stored_day()
+    last_day = _latest_stored_day() if _last_day is ... else _last_day
     is_backfill = last_day is None
     if is_backfill:
         since = start or FIRST_DAY
@@ -248,9 +263,14 @@ def run(
     sleep: Callable[[float], None] = time.sleep,
 ) -> DatasetRunResult:
     """Supervisor entry point (called via `lake_ingest.guarded`)."""
+    try:
+        last_day = _latest_stored_day()
+    except Exception as exc:  # noqa: BLE001 - never silently fall back to full backfill on a store read error
+        return DatasetRunResult(status="unavailable", reason=f"lake_read_error: {type(exc).__name__}: {exc}", error_code="lake_read_error", updated=False)
+
     with FiscalDataClient(transport=transport, sleep=sleep) as client:
         try:
-            got = pull(client, now_utc=ctx.now_utc)
+            got = pull(client, now_utc=ctx.now_utc, _last_day=last_day)
         except RateLimited as exc:
             return DatasetRunResult(status="unavailable", reason=str(exc), error_code="fiscaldata_rate_limited", updated=False)
         except (PullError, httpx.HTTPError) as exc:
