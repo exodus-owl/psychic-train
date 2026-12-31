@@ -17,8 +17,8 @@ import pandas as pd
 
 from api.analytics.onchain import comparison
 from api.analytics.regime import components
-from api.data import (cache, catalog_store, ccxt_adapter, chain_growth_config, defillama_adapter, etf_flows_adapter,
-                      fred_adapter, htf_store, lake_ingest, liqtide_adapter, onchain_sources)
+from api.data import (bitview_adapter, cache, catalog_store, ccxt_adapter, chain_growth_config, defillama_adapter,
+                      etf_flows_adapter, fred_adapter, htf_store, lake_ingest, liqtide_adapter, onchain_sources)
 from api.data.pair_trading import bar_store, identity, sources as pt_sources
 from api.data.perp import paths as perp_paths
 
@@ -97,6 +97,12 @@ def describe(parts: dict[str, str]) -> tuple[str, str, str]:
     if family == "htf":
         if field.endswith("_rank"):
             return f"Bitcoin {_words(field[:-5])}, place among its last four years", "from -1 to 1", "linear"
+        if field == "mvrv_z":
+            return "Bitcoin MVRV Z-score (causal expanding, 365-day warm-up)", "standard deviations", "zscore"
+        if field == "sth_realized_price":
+            return "Bitcoin short-term holder realized price (Bitview, revises history)", "USD", "log"
+        if field == "sth_sopr_24h":
+            return "Bitcoin short-term holder SOPR 24h (Bitview, revises history)", "ratio", "linear"
         return f"Bitcoin {_words(field)}", "number", "linear"
     if family == "narrative":
         unit = {"volume_share": "fraction", "new_listing_count": "listings"}.get(field, "as published")
@@ -197,16 +203,36 @@ def regime() -> list[Found]:
 
 def bitcoin_context() -> list[Found]:
     current = htf_store.read_generation()
-    if current is None:
+    sidecar_path = bitview_adapter.sth_sidecar_path()
+    sidecar_stamp = (sidecar_path.stat().st_mtime_ns, sidecar_path.stat().st_size) if sidecar_path.is_file() else None
+    if current is None and sidecar_stamp is None:
         return []
 
     def build() -> list[Found]:
-        dataset = htf_store.load_dataset(generation=current)
-        found = [Found(f"htf:justowling:BTC:1d:{key.lower()}", "htf_evidence", *_span(pd.to_datetime(sorted(
-            d for d, v in s.values.items() if v is not None))), unit=s.unit) for key, s in sorted(dataset.series.items())]
-        return found + [Found(f"htf:justowling:BTC:1d:{key}_rank", "htf_evidence", source_kind="page_analytics") for key in RANKED]
+        found: list[Found] = []
+        if current is not None:
+            dataset = htf_store.load_dataset(generation=current)
+            found += [Found(f"htf:justowling:BTC:1d:{key.lower()}", "htf_evidence", *_span(pd.to_datetime(sorted(
+                d for d, v in s.values.items() if v is not None))), unit=s.unit) for key, s in sorted(dataset.series.items())]
+            found += [Found(f"htf:justowling:BTC:1d:{key}_rank", "htf_evidence", source_kind="page_analytics") for key in RANKED]
+            if "mvrv" in dataset.series and "realized_cap" in dataset.series:
+                common = sorted(d for d, v in dataset.series["mvrv"].values.items()
+                                if v is not None and dataset.series["realized_cap"].values.get(d) is not None)
+                if len(common) >= 365:
+                    found.append(Found("htf:justowling:BTC:1d:mvrv_z", "htf_evidence",
+                                       *_span(pd.to_datetime(common[364:])), source_kind="page_analytics",
+                                       unit="standard deviations"))
+        sidecar = bitview_adapter.read_sth_sidecar()
+        for metric, entry in sorted((sidecar.get("series") or {}).items()):
+            if not isinstance(entry, dict) or entry.get("status") == "retired":
+                continue
+            vals = entry.get("values") or {}
+            days = sorted(d for d, v in vals.items() if v is not None)
+            if days:
+                found.append(Found(f"htf:bitview:BTC:1d:{metric}", "htf_evidence", *_span(pd.to_datetime(days))))
+        return found
 
-    return unless_changed("bitcoin_context", (str(htf_store.private_root()), current["generation"]), build)
+    return unless_changed("bitcoin_context", (str(htf_store.private_root()), current["generation"] if current else None, sidecar_stamp), build)
 
 
 def onchain() -> list[Found]:

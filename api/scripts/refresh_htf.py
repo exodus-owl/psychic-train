@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import inspect
 import json
+import logging
 import os
 from pathlib import Path
 import sqlite3
@@ -27,6 +28,7 @@ from api.data.direction_store import canonical, digest
 from api.data.htf_transport import SourceError, iso_day
 from api.models.htf import HtfDataset, HtfSeries
 
+logger = logging.getLogger(__name__)
 HTF_PROVIDER_STEPS: tuple[str, ...] = ("coinmetrics", "bitview", "ofr", "etf")
 _PROVIDER_CHECKPOINT_FILE = "provider_checkpoint.json"
 
@@ -426,6 +428,17 @@ def refresh(
     _clear_provider_state(root)
     if active_store is not None:
         active_store.complete_checkpoint('htf_evidence')
+    if not offline and not resume:
+        opt_client = httpx.Client(timeout=30, follow_redirects=False) if owns_client else client
+        try:
+            if hasattr(opt_client, 'get'):
+                boundary_end = (datetime.fromisoformat(end).date() + timedelta(days=1)).isoformat()
+                bitview_adapter.fetch_optional(opt_client, ORIGIN.date().isoformat(), boundary_end, root=root)
+        except Exception as exc:
+            logger.warning('Optional Bitview STH refresh failed: %s', type(exc).__name__)
+        finally:
+            if owns_client:
+                opt_client.close()
     return {'generation': generation, 'data_day': last, 'status': evidence['status'],
             'score': evidence['score'], 'profile': evidence['profile'], 'history_rows': len(history),
             'basis': 'first_seen current; explicitly modeled/revised historical replay'}
