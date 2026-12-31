@@ -73,10 +73,16 @@ def day_is_written(store_name: str, day: date) -> bool:
 
 
 def trailing_median(store_name: str, symbol: str, day: date, *, window_days: int = 28) -> voice_day.Median:
-    """Compute the trailing 28-day median strictly before `day`; never turns unreadable into 0."""
+    """Compute the trailing 28-day median strictly before `day`; never turns unreadable into 0. Days from before a store kept zeros are
+    left out: of a coin that was named on two days in a month they hold only those two."""
+    from api.data.attention import registry
+
     try:
         points = store.read_points(store_name, symbol)
-    except store.StoreReadError:
+        if store_name in registry.READ_METHODS:
+            rows = web_evidence.read_rows(store_name, symbol)
+            points = [(d, v) for d, v in points if d in rows and registry.readable(store_name, rows[d])]
+    except (store.StoreReadError, OSError, ValueError, KeyError, TypeError):
         return voice_day.Median(None, "unreadable")
 
     start = day - timedelta(days=window_days)
