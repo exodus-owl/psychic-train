@@ -112,7 +112,7 @@ class _Days:
         gone = rows["effective_ts"].where(rows["quality_flag"] == "absent").groupby(rows["event_ts_utc"]).bfill()[rows["quality_flag"] != "absent"]
         came = rows["effective_ts"].loc[gone.index]
         self._seen = np.sort(came[gone.isna()].to_numpy("datetime64[ns]").astype("int64"))
-        self._withdrawn = came[gone.notna()], gone.dropna()
+        self._withdrawn = [s.to_numpy("datetime64[ns]").astype("int64") for s in (came[gone.notna()], gone.dropna())]
         first = ~rows["event_ts_utc"].duplicated()
         arrived = rows[first].set_index("event_ts_utc")["effective_ts"]
         self._complete = arrived.groupby(arrived.index.normalize()).max()                    # when the last hour of a day came in
@@ -126,10 +126,11 @@ class _Days:
 
     def known(self, t: pd.Timestamp) -> pd.Timestamp | None:
         n = np.searchsorted(self._seen, t.value, "right")
+        newest = int(self._seen[n - 1]) if n else 0
         came, gone = self._withdrawn
-        still = came[(came <= t) & (gone > t)]
-        seen = [pd.Timestamp(self._seen[n - 1], tz="UTC")] if n else []
-        return max([*seen, *still], default=None)
+        if len(came):
+            newest = max(newest, int(np.max(came, where=(came <= t.value) & (gone > t.value), initial=0)))
+        return pd.Timestamp(newest, tz="UTC") if newest else None
 
     def at(self, t: pd.Timestamp) -> _Cut:
         n = int(np.searchsorted(self._from, t.value, "right"))
@@ -153,7 +154,30 @@ class _Table:
         self.day = days["timestamp"].to_numpy("datetime64[ns]").astype("int64")
         self.start = np.flatnonzero(np.r_[True, np.diff(self.day) != DAY.value]) if len(days) else np.empty(0, "int64")
         self.runs: dict[int, pd.DataFrame] = {}
-        self.closed: dict[tuple[str, int], pd.DataFrame] = {}
+        self._periods: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+        self._bars: dict[tuple[str, int], pd.DataFrame] = {}
+
+    def closed(self, period: str, n: int) -> pd.DataFrame:
+        """`closed_bars` of the first `n` days, for a period longer than a day. Later days change no closed period, so each stretch of
+        whole periods without a hole is asked once."""
+        if period not in self._periods:
+            every = self.days["timestamp"].dt.tz_localize(None).dt.to_period(direction_listed.PERIODS[period][0])
+            number, first, count = np.unique(every.astype("int64"), return_index=True, return_counts=True)
+            length = pd.PeriodIndex(every.iloc[first]).asfreq("D", "end").asi8 - pd.PeriodIndex(every.iloc[first]).asfreq("D", "start").asi8 + 1
+            whole = count == length
+            number, first, count = number[whole], first[whole], count[whole]
+            new = np.r_[True, np.diff(number) != 1] if len(number) else np.empty(0, bool)
+            self._periods[period] = first, first + count, np.maximum.accumulate(np.where(new, np.arange(len(number)), 0))
+        first, end, stretch = self._periods[period]
+        k = int(np.searchsorted(end, n, "right"))
+        if not k:
+            return direction_sources.closed_bars(self.days.iloc[:0], period, None)
+        at = int(stretch[k - 1])
+        if (period, at) not in self._bars:
+            last = int(end[np.flatnonzero(stretch == at)[-1]])
+            days = self.days.iloc[int(first[at]):last]
+            self._bars[period, at] = direction_sources.closed_bars(days, period, days["timestamp"].iloc[-1] + DAY)
+        return self._bars[period, at].iloc[:k - at]
 
 
 class _Cut:
@@ -172,10 +196,7 @@ class _Cut:
                 table.runs[run] = direction_sources.closed_bars(table.days.iloc[begin:end], period, self.today)
             return table.runs[run].iloc[:self.n - begin]
         begins = self.today.tz_localize(None).to_period(freq).start_time.tz_localize("UTC").value
-        n = min(self.n, int(np.searchsorted(table.day, begins)))     # the running period never counts
-        if (period, n) not in table.closed:
-            table.closed[period, n] = direction_sources.closed_bars(table.days.iloc[:n], period, self.today)
-        return table.closed[period, n]
+        return table.closed(period, min(self.n, int(np.searchsorted(table.day, begins))))      # the running period never counts
 
 
 def price_catalogue(t: pd.Timestamp, read: Read) -> list[dict[str, Any]]:

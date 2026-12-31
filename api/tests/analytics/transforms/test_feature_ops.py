@@ -14,7 +14,7 @@ from api.analytics import htf_evidence
 from api.analytics.pair_trading import co_movement
 from api.analytics.transforms import base
 from api.analytics.transforms.base import Frame, TransformError, to_grid
-from api.analytics.transforms.causal import kalman, robust_z
+from api.analytics.transforms.causal import kalman, pairs, robust_z
 from api.analytics.transforms.pipeline import Step, check_chain, run_chain
 from api.data import catalog_store
 
@@ -168,6 +168,52 @@ def test_correlation_equals_the_pair_page_to_the_last_bit():
                 assert a == pytest.approx(b, abs=1e-12)
             seen += 1
     assert seen > 600
+
+
+def test_beta_equals_pair_trading_to_the_last_bit():
+    n, w = 400, 60
+    x = walk(n, 5)
+    y = x ** 0.7 * walk(n, 6, 0.006)
+    y[np.random.default_rng(7).integers(0, n, 40)] = NAN
+    y[200:290] = 100.0                                                                      # a coin that does not move has no beta
+    got = run(line(y), "rolling_beta", x=line(x), w=w).fields["beta"]
+    ry, rx = base.log_returns(y), base.log_returns(x)
+    seen = 0
+    for i in range(n):
+        at = slice(max(0, i + 1 - w), i + 1)
+        pair = ~(np.isnan(ry[at]) | np.isnan(rx[at]))
+        want = co_movement.co_movement_stats(ry[at][pair], rx[at][pair], 1).beta if co_movement.coverage_ok(int(pair.sum()), w) else None
+        if np.isnan(y[i]) or want is None:
+            assert np.isnan(got[i])
+        else:
+            assert got[i] == want
+            seen += 1
+    assert seen > 150 and np.isnan(got[285])
+    few = np.where(np.arange(60) < 13, NAN, rx[60:120])
+    assert np.isnan(pairs.beta_of(few, rx[60:120], 60))
+    assert np.isfinite(pairs.beta_of(np.r_[few[1:], 0.01], rx[60:120], 60))
+
+
+def test_zscore_equals_a_plain_calculation():
+    x = walk(200, 9)
+    x[[20, 21, 90]] = NAN
+    s = pd.Series(x)
+    want = ((s - s.rolling(20, min_periods=16).mean()) / s.rolling(20, min_periods=16).std()).to_numpy()
+    np.testing.assert_allclose(run(line(x), "rolling_zscore", w=20).fields["z"], want, atol=1e-9)
+    assert np.isnan(run(line([5.0] * 30), "rolling_zscore", w=20).fields["z"]).all()
+
+
+def test_spread_is_of_the_logarithms_unless_asked():
+    y, x = line([100.0, 110.0, NAN, -1.0]), line([50.0, 40.0, 30.0, 20.0])
+    np.testing.assert_allclose(run(y, "spread", x=x, hedge_ratio=0.5).fields["spread"], [math.log(100) - 0.5 * math.log(50), math.log(110) - 0.5 * math.log(40), NAN, NAN])
+    np.testing.assert_allclose(run(y, "spread", x=x, hedge_ratio=0.5, log=False).fields["spread"], [75, 90, NAN, -11])
+
+
+def test_a_band_holds_between_its_two_limits():
+    got = run(line([0.5, 1.9, 2.0, 1.0, NAN, 0.6, 0.5, 1.0, -2.5, -0.6, 3.0, -0.1]), "threshold_band", entry=2.0, exit=0.5).fields["position"]
+    np.testing.assert_array_equal(got, [0, 0, -1, -1, NAN, -1, 0, 0, 1, 1, -1, 0])
+    with pytest.raises(TransformError):
+        run(line([1.0]), "threshold_band", entry=1.0, exit=1.0)
 
 
 def test_correlation_limits():

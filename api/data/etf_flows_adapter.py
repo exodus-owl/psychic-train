@@ -47,7 +47,8 @@ from api.data.reliability import audit
 FARSIDE_URL = "https://farside.co.uk/bitcoin-etf-flow-all-data/"
 SOURCE = "Farside Investors (farside.co.uk) — personal use only"
 REDISTRIBUTABLE = False
-COLUMNS = ["date", "net_flow_usd_m"]
+COLUMNS = ["date", "net_flow_usd_m", "issuers_reported_count", "is_provisional"]
+PROVISIONAL_WINDOW_DAYS = 5
 MAX_RETRIES = 3
 BACKOFF_BASE_SECONDS = 2.0
 TIMEOUT_SECONDS = 30.0
@@ -103,25 +104,53 @@ def _utc_today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
+def _empty_frame() -> pd.DataFrame:
+    return pd.DataFrame({
+        "date": pd.Series(dtype="datetime64[ns]"),
+        "net_flow_usd_m": pd.Series(dtype="float64"),
+        "issuers_reported_count": pd.Series(dtype="Int64"),
+        "is_provisional": pd.Series(dtype="boolean"),
+    })
+
+
+def _ensure_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalize schema; legacy 2-column rows keep pd.NA (never 'complete') until refreshed."""
+    out = df.copy()
+    if "issuers_reported_count" not in out.columns:
+        out["issuers_reported_count"] = pd.Series(pd.NA, index=out.index, dtype="Int64")
+    else:
+        out["issuers_reported_count"] = out["issuers_reported_count"].astype("Int64")
+    if "is_provisional" not in out.columns:
+        out["is_provisional"] = pd.Series(pd.NA, index=out.index, dtype="boolean")
+    else:
+        out["is_provisional"] = out["is_provisional"].astype("boolean")
+    return out[COLUMNS]
+
+
 def read_cached() -> pd.DataFrame:
     path = cache_path()
     if not path.exists():
-        return pd.DataFrame(columns=COLUMNS)
+        return _empty_frame()
     try:
         df = cache._connect().sql(
-            f"SELECT date, net_flow_usd_m FROM read_parquet('{path.as_posix()}') ORDER BY date"
+            f"SELECT * FROM read_parquet('{path.as_posix()}') ORDER BY date"
         ).df()
     except Exception:
-        return pd.DataFrame(columns=COLUMNS)
+        return _empty_frame()
     df["date"] = pd.to_datetime(df["date"]).dt.normalize()
-    return df
+    return _ensure_columns(df)
 
 
 def merge_into_cache(fetched: pd.DataFrame) -> pd.DataFrame:
     """Overwrite-merge: union with the cached rows, newest fetch wins per date."""
-    merged = pd.concat([read_cached(), fetched[COLUMNS]], ignore_index=True)
-    merged["date"] = pd.to_datetime(merged["date"]).dt.normalize()
-    merged = merged.drop_duplicates(subset="date", keep="last").sort_values("date").reset_index(drop=True)
+    parts = [p for p in (read_cached(), _ensure_columns(fetched)) if not p.empty]
+    if not parts:
+        merged = _empty_frame()
+    else:
+        merged = pd.concat(parts, ignore_index=True)
+        merged["date"] = pd.to_datetime(merged["date"]).dt.normalize()
+        merged = merged.drop_duplicates(subset="date", keep="last").sort_values("date").reset_index(drop=True)
+        merged = _ensure_columns(merged)
     path = cache_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     cache._atomic_to_parquet(merged, path)
@@ -218,8 +247,44 @@ def parse_date(text: str) -> pd.Timestamp | None:
         return None
 
 
+def _mark_provisional(reported_matrix: list[list[bool]]) -> tuple[list[int], list[bool]]:
+    """Compute `(issuers_reported_count, is_provisional)` per chronologically ordered table day.
+
+    A fund counts from its first reported day. It stops counting only after it has had no figure on
+    `PROVISIONAL_WINDOW_DAYS` (5) table days in a row; it then stopped after its last reported day.
+    A day is provisional when a fund that counts has no figure on it and the day is one of the
+    `PROVISIONAL_WINDOW_DAYS` (5) newest table days.
+    """
+    n_days = len(reported_matrix)
+    n_funds = max((len(r) for r in reported_matrix), default=0)
+    active_spans: list[tuple[int, int, int]] = []
+    for j in range(n_funds):
+        days_present = [i for i, r in enumerate(reported_matrix) if j < len(r) and r[j]]
+        if not days_present:
+            continue
+        first_day, last_day = days_present[0], days_present[-1]
+        stopped = (n_days - 1 - last_day) >= PROVISIONAL_WINDOW_DAYS
+        end_day = last_day if stopped else (n_days - 1)
+        active_spans.append((j, first_day, end_day))
+
+    counts: list[int] = []
+    provs: list[bool] = []
+    window_start = max(0, n_days - PROVISIONAL_WINDOW_DAYS)
+    for i, row_flags in enumerate(reported_matrix):
+        counts.append(sum(1 for flag in row_flags if flag))
+        if i < window_start:
+            provs.append(False)
+        else:
+            missing_active = any(
+                first_day <= i <= end_day and not (j < len(row_flags) and row_flags[j])
+                for j, first_day, end_day in active_spans
+            )
+            provs.append(missing_active)
+    return counts, provs
+
+
 def parse_flows_html(html: str) -> pd.DataFrame:
-    """Parse the `Total` column of Farside's etf table into `date, net_flow_usd_m`."""
+    """Parse Farside's etf table into `date, net_flow_usd_m, issuers_reported_count, is_provisional`."""
     parser = _EtfTableParser()
     try:
         parser.feed(html or "")
@@ -227,7 +292,7 @@ def parse_flows_html(html: str) -> pd.DataFrame:
     except Exception:
         pass
     total_idx: int | None = None
-    records: dict[pd.Timestamp, float] = {}
+    records: dict[pd.Timestamp, tuple[float, list[bool]]] = {}
     for row in parser.rows:
         if total_idx is None:
             if "Total" in row and row and row[0].strip().lower() == "date":
@@ -242,13 +307,22 @@ def parse_flows_html(html: str) -> pd.DataFrame:
         if total is None:
             continue  # `-`: no figure, never zero
         fund_cells = row[1:total_idx]
-        if fund_cells and all(parse_value(c) is None for c in fund_cells):
-            continue  # not reported yet (Total shows 0.0 before the close)
-        records[date] = total
+        fund_flags = [parse_value(c) is not None for c in fund_cells]
+        if fund_cells and not any(fund_flags):
+            continue  # not reported yet / US holiday (Total shows 0.0 before the close)
+        records[date] = (total, fund_flags)
     if not records:
-        return pd.DataFrame(columns=COLUMNS)
-    df = pd.DataFrame({"date": list(records.keys()), "net_flow_usd_m": list(records.values())})
-    return df.sort_values("date").reset_index(drop=True)
+        return _empty_frame()
+    ordered_dates = sorted(records)
+    totals = [records[d][0] for d in ordered_dates]
+    reported_matrix = [records[d][1] for d in ordered_dates]
+    counts, provs = _mark_provisional(reported_matrix)
+    return pd.DataFrame({
+        "date": ordered_dates,
+        "net_flow_usd_m": totals,
+        "issuers_reported_count": pd.array(counts, dtype="Int64"),
+        "is_provisional": pd.array(provs, dtype="boolean"),
+    })
 
 
 # ---------------------------------------------------------------- fetching

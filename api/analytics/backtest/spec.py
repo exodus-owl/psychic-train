@@ -74,9 +74,25 @@ class LaneSignal(StrictModel):
     lane: AnyLane
 
 
+class SignalStep(StrictModel):
+    """One calculation of Step 2. `inputs`: the stored series for every role but the first."""
+    op: Literal["log_return", "rolling_zscore", "rolling_beta", "spread", "threshold_band"]
+    params: dict[str, bool | int | float]
+    inputs: dict[str, Name] = Field(default_factory=dict)
+
+
 class TargetSeries(StrictModel):
-    """A position between -1 and 1 per moment, from a stored series."""
+    """A position between -1 and 1 per moment: a stored series as it is, or after `steps`. `max_age_hours`: how long after the moment
+    it is about the newest value still counts."""
     series: Name
+    steps: list[SignalStep] = Field(default_factory=list, max_length=8)
+    max_age_hours: int = Field(ge=1, le=24 * 31)
+
+
+class Hedge(StrictModel):
+    """The coin that takes away the common movement, by the beta of daily returns over the last `window_days`."""
+    instrument: Name
+    window_days: int = Field(ge=20, le=365)
 
 
 class _Backtest(StrictModel):
@@ -110,12 +126,15 @@ class DirectionSingle(_Backtest):
 
 
 class Basket(_Backtest):
-    """Up to twenty coins with fixed weights, and optionally one more that takes away their common movement."""
+    """Up to twenty coins with fixed weights, and optionally one more that takes away their common movement. One signal moves them
+    together: at -1 every side is turned around (`short`), or nothing is held (`flat`). One liquidated coin closes all."""
     kind: Literal["basket"]
     legs: list[Leg] = Field(min_length=2, max_length=20)
-    hedge: Name | None
+    hedge: Hedge | None
     signal: LaneSignal | TargetSeries
     direction_config: DirectionConfig | None
+    short_policy: Literal["flat", "short"]
+    degraded_policy: Literal["flat", "hold"] = "flat"              # when the signal has no value; without a beta always flat
 
     @model_validator(mode="after")
     def whole(self):
@@ -130,7 +149,7 @@ class Basket(_Backtest):
 
     @property
     def instruments(self) -> tuple[str, ...]:
-        return (*(leg.instrument for leg in self.legs), *((self.hedge,) if self.hedge else ()))
+        return (*(leg.instrument for leg in self.legs), *((self.hedge.instrument,) if self.hedge else ()))
 
 
 BacktestSpec = Annotated[DirectionSingle | Basket, Field(discriminator="kind")]

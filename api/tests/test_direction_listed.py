@@ -183,7 +183,9 @@ def test_a_missing_or_broken_file_never_breaks_the_page(world, content):  # noqa
         store.folder().mkdir(parents=True)
         (store.folder() / 'sources.json').write_text(content)
     answer = client.get('/api/direction')
-    assert answer.status_code == 200 and answer.json()['catalogue'][:27] == without
+    first = answer.json()['catalogue'][:27]
+    assert answer.status_code == 200 and all(isinstance(s.get('trading_allowed'), bool) for s in first)
+    assert [{k: v for k, v in s.items() if k != 'trading_allowed'} for s in first] == without
     assert {s['status'] for s in answer.json()['catalogue'][27:]} == {'unavailable'}
 
 
