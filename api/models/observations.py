@@ -37,14 +37,14 @@ def _validate_iso_date_or_utc(value: str, field_name: str) -> str:
     try:
         if len(text) == 10:
             datetime.strptime(text, "%Y-%m-%d")
-        else:
-            dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
-            if dt.tzinfo is None:
-                raise ValueError(f"{field_name} must include UTC timezone")
-            dt.astimezone(timezone.utc)
+            return text
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            raise ValueError(f"{field_name} must include UTC timezone")
+        utc = dt.astimezone(timezone.utc)
+        return utc.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
     except ValueError as exc:
         raise ValueError(f"{field_name} is not a valid ISO-8601 date or UTC timestamp") from exc
-    return text
 
 
 class _StrictModel(BaseModel):
@@ -114,8 +114,11 @@ class _DrawingFields(_StrictModel):
     @field_validator("instrument")
     @classmethod
     def _v_instrument(cls, value: str) -> str:
+        _reject_control_chars(value, "instrument")
+        if "\n" in value:
+            raise ValueError("instrument must not contain newlines")
         norm = value.strip().upper()
-        if not INSTRUMENT_RE.match(norm):
+        if not INSTRUMENT_RE.fullmatch(norm):
             raise ValueError("instrument must match ^[A-Z0-9._/-]{1,32}$")
         return norm
 
@@ -166,7 +169,7 @@ class DrawingRecord(_DrawingFields):
     @field_validator("study")
     @classmethod
     def _v_study(cls, value: str) -> str:
-        if not SLUG_RE.match(value):
+        if not SLUG_RE.fullmatch(value):
             raise ValueError("study must match ^[a-z0-9][a-z0-9_-]{0,63}$")
         return value
 
@@ -221,7 +224,7 @@ class _ObservationFields(_StrictModel):
     def _v_study(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        if not SLUG_RE.match(value):
+        if not SLUG_RE.fullmatch(value):
             raise ValueError("study must match ^[a-z0-9][a-z0-9_-]{0,63}$")
         return value
 
@@ -252,6 +255,7 @@ class ObservationRecord(_StrictModel):
     sha256: str
     deleted: bool = False
     observation_created_utc: str
+    version_utc: str
     chart_max_date_seen: str
     human_prior_cutoff: str
     pillar: ObservationPillar

@@ -3,8 +3,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
+import os
+from pathlib import Path
 import random
 import struct
+import subprocess
+import sys
 import time
 
 import pandas as pd
@@ -121,55 +125,64 @@ def test_strict_models_reject_server_only_fields():
         ]).model_dump())
 
 
-def test_running_bar_at_save_source_matched_and_freshness_gated(isolated_root):
+def test_running_bar_at_save_source_matched_and_freshness_gated(isolated_root, monkeypatch):
+    # Write a real cache OHLCV parquet + meta sidecar via cache.write_ohlcv and read via _default_bar_reader (R1-1, R1-2)
+    monkeypatch.setattr(cache, "CACHE_ROOT", isolated_root / "cache")
     idx = pd.date_range("2026-12-10", periods=22, freq="D", tz="UTC")
     closes = [90000.0 + i * 200.0 + ((-1) ** i) * 50.0 for i in range(21)] + [94200.0]
     df = pd.DataFrame(
-        {"open": 90000.0, "high": 96500.0, "low": 89000.0, "close": closes, "volume": 1000.0},
-        index=idx,
+        {
+            "timestamp": idx,
+            "open": 90000.0,
+            "high": 96500.0,
+            "low": 89000.0,
+            "close": closes,
+            "volume": 1000.0,
+            "source": "hyperliquid",
+        }
     )
-    # 1. Matching source (binance-spot) + fresh (10 min old) -> populated
+    cache.write_ohlcv("BTC", "1d", df, fetched_at=pd.Timestamp(T0 - timedelta(minutes=10)))
+
+    # 1. Matching source (hyperliquid -> hyperliquid-perp) + fresh (10 min old) via real _default_bar_reader -> populated
     rec, _ = store.create_drawing(
         "bar-test",
-        _drawing_body(0, source_id="binance-spot"),
+        _drawing_body(0, source_id="hyperliquid-perp"),
         now_fn=lambda: T0,
-        bar_reader=lambda inst, tf: (df, T0 - timedelta(minutes=10)),
     )
     assert rec.running_bar_at_save is not None
     assert rec.running_bar_at_save.value == 94200.0
     assert rec.running_bar_at_save.high == 96500.0
     assert rec.running_bar_at_save.low == 89000.0
-    assert rec.running_bar_at_save.source_id == "binance-spot"
+    assert rec.running_bar_at_save.source_id == "hyperliquid-perp"
 
-    # 2. Non-matching source (kraken-spot) -> None (never mixes Binance bar onto Kraken drawing)
+    # 2. Same file, drawing on binance-spot -> None (never mixes hyperliquid bar onto binance-spot drawing)
     rec_k, _ = store.create_drawing(
         "bar-test",
-        _drawing_body(1, source_id="kraken-spot"),
+        _drawing_body(1, source_id="binance-spot"),
         now_fn=lambda: T0,
-        bar_reader=lambda inst, tf: (df, T0 - timedelta(minutes=5)),
     )
     assert rec_k.running_bar_at_save is None
 
     # 3. Stale cache (> 30 min old) -> None
     rec_s, _ = store.create_drawing(
         "bar-test",
-        _drawing_body(2, source_id="binance-spot"),
+        _drawing_body(2, source_id="hyperliquid-perp"),
         now_fn=lambda: T0,
         bar_reader=lambda inst, tf: (df, T0 - timedelta(minutes=31)),
     )
     assert rec_s.running_bar_at_save is None
 
-    # 4. RSI14 target -> value populated, high/low None
+    # 4. RSI14 target via real _default_bar_reader -> value populated, high/low None
     rec_r, _ = store.create_drawing(
         "bar-test",
-        _drawing_body(3, source_id="binance-spot", target="rsi14", scale="linear",
+        _drawing_body(3, source_id="hyperliquid-perp", target="rsi14", scale="linear",
                       points=[DrawingPoint(t_utc="2026-12-20", v=55.0), DrawingPoint(t_utc="2026-12-31", v=62.0)]),
         now_fn=lambda: T0,
-        bar_reader=lambda inst, tf: (df, T0 - timedelta(minutes=5)),
     )
     assert rec_r.running_bar_at_save is not None
     assert rec_r.running_bar_at_save.high is None
     assert rec_r.running_bar_at_save.low is None
+    assert rec_r.running_bar_at_save.source_id == "hyperliquid-perp"
 
 
 def test_broken_chain_allows_read_and_refuses_write_503(isolated_root):
@@ -377,6 +390,7 @@ def test_observation_update_preserves_cutoff_floor(isolated_root):
     )
     assert obs.chart_max_date_seen == "2026-12-31"
     assert obs.contains_private is False
+    assert obs.version_utc == obs.observation_created_utc
 
     upd, st2 = store.update_observation(
         obs.observation_id,
@@ -386,4 +400,101 @@ def test_observation_update_preserves_cutoff_floor(isolated_root):
     assert upd.rev == 2
     assert upd.prev_sha256 == obs.sha256
     assert upd.human_prior_cutoff == "2027-01-05"
+    assert upd.observation_created_utc == obs.observation_created_utc
+    assert upd.version_utc != obs.version_utc
     assert st2.integrity_ok is True
+
+
+def test_non_utc_offset_converts_to_utc_date_and_rejects_trailing_newline(isolated_root):
+    # R1-3: 2027-02-01T23:30:00-05:00 is 2027-02-02T04:30:00Z in UTC -> cutoff must be 2027-02-02, never 2027-02-01
+    obs, _ = store.create_observation(
+        ObservationCreate(
+            revision=0,
+            pillar="btc_war_room",
+            kind="note",
+            chart_max_date_seen="2027-02-01T23:30:00-05:00",
+            text="tz check",
+        ),
+        now_fn=lambda: T0,
+    )
+    assert obs.chart_max_date_seen == "2027-02-02"
+    assert obs.human_prior_cutoff == "2027-02-02"
+
+    # Drawing t_utc and chart_max_date_seen also normalized to UTC
+    rec, _ = store.create_drawing(
+        "tz-study",
+        _drawing_body(
+            0,
+            chart_max_date_seen="2027-02-01T23:30:00-05:00",
+            points=[
+                DrawingPoint(t_utc="2027-02-01T23:30:00-05:00", v=60000.0),
+                DrawingPoint(t_utc="2027-02-02T00:00:00Z", v=65000.0),
+            ],
+        ),
+        now_fn=lambda: T0,
+    )
+    assert rec.chart_max_date_seen.startswith("2027-02-02T04:30:00")
+    assert rec.points[0].t_utc.startswith("2027-02-02T04:30:00")
+
+    # Low: trailing newline in slug or instrument rejected by fullmatch
+    with pytest.raises(store.ObservationsError):
+        store.get_study("abc\n")
+    with pytest.raises(Exception):
+        DrawingCreate(**_drawing_body(0).model_dump() | {"instrument": "BTC\n"})
+
+
+def test_cannot_change_kind_away_from_picture_while_file_attached(isolated_root):
+    # R1-5
+    obs, st = store.create_observation(
+        ObservationCreate(revision=0, pillar="btc_war_room", kind="picture", text="pic"),
+        now_fn=lambda: T0,
+    )
+    _, st2 = store.attach_picture(obs.observation_id, st.revision, _make_png(64, 64))
+    with pytest.raises(store.ObservationsError) as exc:
+        store.update_observation(
+            obs.observation_id,
+            ObservationUpdate(revision=st2.revision, pillar="btc_war_room", kind="note", text="now a note"),
+            now_fn=lambda: T0,
+        )
+    assert exc.value.status_code == 422
+
+
+def test_subprocess_kill_mid_write_leaves_intact_chain(isolated_root):
+    # R1-4: real process killed mid-loop leaves zero half-written JSONL lines and valid SHA-256 chain
+    writer_code = (
+        "from api.data import observations_store as s\n"
+        "from api.models.observations import DrawingCreate, DrawingPoint\n"
+        "rev = 0\n"
+        "for i in range(400):\n"
+        "    b = DrawingCreate(revision=rev, chart_max_date_seen='2026-12-31', instrument='BTC', source_id='kraken-spot',\n"
+        "        timeframe='1d', target='price', scale='log', kind='line',\n"
+        "        points=[DrawingPoint(t_utc='2026-10-01', v=60000.0), DrawingPoint(t_utc='2026-12-31', v=90000.0)],\n"
+        "        text=f'w-{i}')\n"
+        "    _, st = s.create_drawing('kill-study', b)\n"
+        "    rev = st.revision\n"
+        "    if i == 3:\n"
+        "        print('READY', flush=True)\n"
+    )
+    repo_root = Path(__file__).resolve().parents[3]
+    env = {**os.environ, "SCREENER_DATA_ROOT": str(isolated_root), "PYTHONPATH": str(repo_root)}
+    proc = subprocess.Popen(
+        [sys.executable, "-c", writer_code],
+        cwd=str(repo_root),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    try:
+        line = proc.stdout.readline() if proc.stdout else ""
+        assert "READY" in line
+        time.sleep(0.15)
+        proc.kill()
+    finally:
+        proc.wait(timeout=10)
+
+    reloaded = store.get_study("kill-study", include_history=True)
+    assert reloaded.integrity_ok is True
+    assert reloaded.integrity_errors == []
+    assert reloaded.revision >= 4
+    assert len(reloaded.drawings) == reloaded.revision

@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import json
+import logging
 from pathlib import Path
 import struct
 import threading
@@ -55,8 +56,21 @@ RUNNING_BAR_MAX_AGE_SECONDS = 1800               # 30 minutes
 NEAR_LIMIT_RATIO = 0.80
 
 _LOCK = threading.Lock()
+logger = logging.getLogger(__name__)
 
 BarReader = Callable[[str, str], tuple[pd.DataFrame | None, datetime | None]]
+
+# Explicit map from per-row `source` values in cache OHLCV parquet files to canonical drawing `source_id`s (P4, 31-12-26).
+CACHE_SOURCE_TO_ID: dict[str, str] = {
+    "binance": "binance-spot",
+    "hyperliquid": "hyperliquid-perp",
+    "bybit": "bybit-spot",
+    "okx": "okx-spot",
+    "kraken": "kraken-spot",
+    "coinbase": "coinbase-spot",
+    "gate": "gate-spot",
+    "mexc": "mexc-spot",
+}
 
 _MIME_TO_EXT: dict[PictureMime, str] = {
     "image/png": "png",
@@ -96,7 +110,7 @@ def _canonical_digest(payload: dict[str, Any]) -> str:
 
 
 def _validate_slug(study: str) -> str:
-    if not isinstance(study, str) or not SLUG_RE.match(study):
+    if not isinstance(study, str) or not SLUG_RE.fullmatch(study):
         raise ObservationsError("validation-error", "study must match ^[a-z0-9][a-z0-9_-]{0,63}$", 422)
     return study
 
@@ -172,9 +186,7 @@ def compute_running_bar_at_save(
     created_utc: datetime,
     bar_reader: BarReader | None = None,
 ) -> RunningBarSnapshot | None:
-    """Compute server-side running bar snapshot iff source matches `binance-spot` and cache is <= 30 min old (P4)."""
-    if source_id != "binance-spot":
-        return None
+    """Compute server-side running bar snapshot iff last row's mapped `source` matches `source_id` and cache is <= 30 min old (P4)."""
     reader = bar_reader or _default_bar_reader
     try:
         df, fetched_at = reader(instrument, timeframe)
@@ -186,14 +198,24 @@ def compute_running_bar_at_save(
     if age < 0 or age > RUNNING_BAR_MAX_AGE_SECONDS:
         return None
 
+    if "source" not in df.columns or "timestamp" not in df.columns:
+        return None
+    raw_source = df["source"].iloc[-1]
+    if not isinstance(raw_source, str):
+        return None
+    mapped_source = CACHE_SOURCE_TO_ID.get(raw_source.strip().lower())
+    if mapped_source is None or mapped_source != source_id:
+        return None
+
     step_s = 86_400 if timeframe == "1d" else 7 * 86_400
-    last_idx = df.index[-1]
-    if not isinstance(last_idx, pd.Timestamp):
-        try:
-            last_idx = pd.Timestamp(last_idx)
-        except Exception:
-            return None
-    bar_dt = last_idx.tz_localize("UTC").to_pydatetime() if last_idx.tzinfo is None else last_idx.tz_convert("UTC").to_pydatetime()
+    raw_ts = df["timestamp"].iloc[-1]
+    try:
+        ts = pd.Timestamp(raw_ts)
+    except Exception:
+        return None
+    if pd.isna(ts):
+        return None
+    bar_dt = ts.tz_localize("UTC").to_pydatetime() if ts.tzinfo is None else ts.tz_convert("UTC").to_pydatetime()
     offset = (created_utc - bar_dt).total_seconds()
     if offset < 0 or offset >= step_s:
         return None
@@ -210,7 +232,7 @@ def compute_running_bar_at_save(
         return RunningBarSnapshot(
             bar_start_utc=_iso_ms(bar_dt),
             fetched_at_utc=_iso_ms(fetched_at),
-            source_id=source_id,
+            source_id=mapped_source,
             value=close_v,
             high=high_v,
             low=low_v,
@@ -227,7 +249,7 @@ def compute_running_bar_at_save(
         return RunningBarSnapshot(
             bar_start_utc=_iso_ms(bar_dt),
             fetched_at_utc=_iso_ms(fetched_at),
-            source_id=source_id,
+            source_id=mapped_source,
             value=last_rsi,
             high=None,
             low=None,
@@ -450,7 +472,7 @@ def list_studies() -> list[StudySummary]:
         out: list[StudySummary] = []
         for path in sorted(d.glob("*.jsonl")):
             study = path.stem
-            if not SLUG_RE.match(study):
+            if not SLUG_RE.fullmatch(study):
                 continue
             _, latest, revision, file_bytes, errors, _ = _read_jsonl_chain(path, DrawingRecord, "drawing_id")
             active = [r for r in latest.values() if not r.deleted]
@@ -721,6 +743,7 @@ def create_observation(
             "prev_sha256": None,
             "deleted": False,
             "observation_created_utc": created_iso,
+            "version_utc": created_iso,
             "chart_max_date_seen": max_seen,
             "human_prior_cutoff": cutoff,
             "pillar": body.pillar,
@@ -765,6 +788,8 @@ def update_observation(
         prev = latest.get(observation_id)
         if prev is None or prev.deleted:
             raise ObservationsError("not-found", "Observation not found.", 404)
+        if prev.picture_file is not None and body.kind != "picture":
+            raise ObservationsError("validation-error", "Cannot change observation kind while a picture is attached.", 422)
 
         created = now_fn().astimezone(timezone.utc)
         created_iso = _iso_ms(created)
@@ -776,6 +801,7 @@ def update_observation(
         payload.update({
             "rev": prev.rev + 1,
             "prev_sha256": prev.sha256,
+            "version_utc": created_iso,
             "chart_max_date_seen": max_seen,
             "human_prior_cutoff": cutoff,
             "pillar": body.pillar,
@@ -802,6 +828,7 @@ def attach_picture(
     revision_expected: int,
     data: bytes,
     *,
+    now_fn: Callable[[], datetime] = _now_utc,
     max_pictures_total_bytes: int = MAX_PICTURES_TOTAL_BYTES,
 ) -> tuple[ObservationRecord, ObservationsResponse]:
     """Validate raw image bytes, write picture file FIRST, then append updated JSONL line SECOND (P7)."""
@@ -833,6 +860,7 @@ def attach_picture(
         payload.update({
             "rev": prev.rev + 1,
             "prev_sha256": prev.sha256,
+            "version_utc": _iso_ms(now_fn().astimezone(timezone.utc)),
             "picture_file": filename,
             "picture_mime": mime,
             "picture_width": width,
@@ -866,6 +894,8 @@ def attach_picture(
 def delete_observation(
     observation_id: str,
     revision_expected: int,
+    *,
+    now_fn: Callable[[], datetime] = _now_utc,
 ) -> tuple[ObservationRecord, ObservationsResponse]:
     """Append `deleted=True` version and unlink any attached private picture bytes once committed (r1 F5)."""
     with _LOCK:
@@ -885,6 +915,7 @@ def delete_observation(
         payload.update({
             "rev": prev.rev + 1,
             "prev_sha256": prev.sha256,
+            "version_utc": _iso_ms(now_fn().astimezone(timezone.utc)),
             "deleted": True,
             "picture_file": None,
         })
@@ -902,8 +933,8 @@ def delete_observation(
             _assert_not_symlink(pic_path)
             try:
                 pic_path.unlink(missing_ok=True)
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.warning("Could not unlink deleted observation picture %s: %s", pic_path.name, exc)
 
         latest[observation_id] = record
         updated = _build_observations_response(latest, revision + 1, file_bytes + len(line), [])
