@@ -39,7 +39,7 @@ REFRESH = (
     Step("exchange_volume", "exchange_volume"),
     Step("hyperliquid_volume", "hyperliquid_volume"),
     Step("trends", "trends"),
-    Step("onboarding", "classify,resolve_wiki,resolve_trends"),
+    Step("onboarding", "classify,resolve_wiki,resolve_trends,company_pages"),
     Step("venue_lists", "venue_lists"),
     Step("enrichment", "enrichment", key=COINGECKO),
     Step("pit", "pit"),

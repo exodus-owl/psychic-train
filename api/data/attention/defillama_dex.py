@@ -1,6 +1,6 @@
 """DefiLlama daily DEX volume context collector for `dex_volume_ctx` (P1c, C-7, C-8).
 
-Reuses each coin's saved DefiLlama choice (`defillama.saved_choice`). Stores closed
+Reads the coin's own chain (`CHAINS`), else its saved DefiLlama choice (`defillama.saved_choice`). Stores closed
 UTC days only via `web_evidence.commit_points(..., positive=True)` with
 `method="defillama-dex-volume"`. Stored as context only, never weighted.
 """
@@ -40,6 +40,17 @@ class DexVolumeResult:
     errors: int = 0
     stopped: str = "none"
     samples: tuple[tuple[str, str], ...] = ()
+
+
+# The coins whose own chain is measured: shown in the place of trades of the coin itself, and never counted (plan of 31-12-26, C1).
+CHAINS = {"OKB": "X Layer", "CC": "Canton", "XRP": "XRPL", "XLM": "Stellar", "APT": "Aptos", "ADA": "Cardano", "ALGO": "Algorand", "XDC": "XDC",
+          "BGB": "Morph", "SOL": "Solana", "ETH": "Ethereum", "BNB": "BSC", "TRX": "Tron", "AVAX": "Avalanche", "POL": "Polygon", "SUI": "Sui",
+          "NEAR": "Near", "CRO": "Cronos", "HBAR": "Hedera"}
+
+
+def _choice(symbol: str) -> dict | None:
+    """The chain above, else what DefiLlama's fees are read from."""
+    return {"kind": "chain", "name": CHAINS[symbol]} if symbol in CHAINS else defillama.saved_choice(symbol)
 
 
 def _dex_path(kind: str, name: str) -> str:
@@ -112,7 +123,7 @@ def collect_for_symbols(
             stopped = hreason or "halted"
             break
 
-        choice = defillama.saved_choice(sym)
+        choice = _choice(sym)
         if not choice or not choice.get("kind") or not choice.get("name"):
             skipped += 1
             continue

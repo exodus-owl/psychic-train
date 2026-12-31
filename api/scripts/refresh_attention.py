@@ -7,6 +7,7 @@ Exit codes: 0 at least one source stored data or answered ok, 2 no source ok,
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import random
 import re
@@ -226,6 +227,17 @@ def _run_wikipedia(symbols, client, today, sleep):
     articles = _wiki_articles()
     return _collect(symbols, lambda s: wikipedia.fetch_series(
         s, articles.get(s), client=client, today=today, sleep=sleep))
+
+
+def _run_company_pages(symbols, client, today, sleep) -> str:
+    """The company articles, in a store of their own. A coin with an article of its own does not need one."""
+    articles = _wiki_articles()
+    due = [s for s in symbols if s in wikipedia.COMPANY_PAGES and not articles.get(s)]
+    got = _collect(due, lambda s: wikipedia.fetch_series(s, wikipedia.COMPANY_PAGES[s], client=client, today=today, sleep=sleep))
+    stored = [s for s in got if s.points]
+    for series in stored:
+        store.write_series(dataclasses.replace(series, source=wikipedia.COMPANY_STORE), today=today)
+    return f"{len(stored)}/{len(due)} stored"
 
 
 def _run_coingecko(symbols, client, today, sleep):
@@ -1214,14 +1226,14 @@ RUNNERS = {"universe": _run_universe, "wikipedia": _run_wikipedia, "coingecko": 
            "telegram_channels": _run_telegram_channels, "news_gov": _run_news_gov,
            "github_dev": _run_github_dev, "youtube_channels": _run_youtube_channels,
            "farcaster": _run_farcaster, "tiktok_rotated": _run_tiktok_rotated,
-           "reddit_monid": _run_reddit_monid}
+           "reddit_monid": _run_reddit_monid, "company_pages": _run_company_pages}
 # T223/Slice B: onboarding steps print one fixed-token line each and never decide the exit code.
 ONBOARDING_STEPS = ("ledger", "classify", "resolve_wiki", "resolve_trends", "venue_lists", "enrichment", "pit",
                     "close_archive", "perp_oi", "dex_activity", "telegram_channels", "news_gov",
-                    "github_dev", "youtube_channels", "farcaster", "reddit_monid", "tiktok_rotated")
+                    "github_dev", "youtube_channels", "farcaster", "reddit_monid", "tiktok_rotated", "company_pages")
 NO_COINGECKO_STEPS = ("ledger", "venue_lists", "pit", "close_archive", "perp_oi", "dex_activity",
                       "telegram_channels", "news_gov",
-                      "github_dev", "youtube_channels", "farcaster", "reddit_monid", "tiktok_rotated")
+                      "github_dev", "youtube_channels", "farcaster", "reddit_monid", "tiktok_rotated", "company_pages")
 
 
 def _snapshot_signals(run, symbols, client, today, sleep) -> None:

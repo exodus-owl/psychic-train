@@ -723,15 +723,17 @@ class ReadinessCoverageCell(BaseModel):
     """One coin x source cell of the coverage table (coverage filler part 3).
 
     ok: passes the history gate; filling: has data, counts from `counts_from`; waiting: nothing stored yet;
-    no-market: no perp on the Binance or Hyperliquid list and no OI stored; ended: source retired; behind: enough
+    does-not-exist: nothing to measure, `reason` says why and `checked` when that was looked up; ended: source retired; behind: enough
     history, but the page cannot use it today (newest day too old, recent days missing, or a zero base); measured: shown, but it
-    does not count in the score, `reason` says why (few-voices, few-trades, too-small)."""
+    does not count in the score, `reason` says why (few-voices, few-trades, too-small; chain-traffic and company-page
+    stand for something near the coin, not the coin itself)."""
     source: str
-    state: Literal["ok", "measured", "behind", "filling", "waiting", "no-market", "ended"]
+    state: Literal["ok", "measured", "behind", "filling", "waiting", "does-not-exist", "ended"]
     days: int = 0
     counts_from: str | None = None
     last_day: str | None = None
     reason: str | None = None
+    checked: str | None = None
 
 
 class ReadinessCoverageRow(BaseModel):

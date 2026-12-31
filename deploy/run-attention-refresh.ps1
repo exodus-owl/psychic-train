@@ -55,7 +55,7 @@ $steps = @(
     @{ Name = 'exchange_volume';    Fatal = $false; Gate = '';       Args = @('run', '--project', 'api', '--frozen', 'python', $script, '--sources', 'exchange_volume') },
     @{ Name = 'hyperliquid_volume'; Fatal = $false; Gate = '';       Args = @('run', '--project', 'api', '--frozen', 'python', $script, '--sources', 'hyperliquid_volume') },
     @{ Name = 'trends';             Fatal = $false; Gate = '';       Args = @('run', '--project', 'api', '--frozen', '--with', 'pytrends==4.9.2', 'python', $script, '--sources', 'trends') },
-    @{ Name = 'onboarding';         Fatal = $false; Gate = '';       Args = @('run', '--project', 'api', '--frozen', '--with', 'pytrends==4.9.2', 'python', $script, '--sources', 'classify,resolve_wiki,resolve_trends') },
+    @{ Name = 'onboarding';         Fatal = $false; Gate = '';       Args = @('run', '--project', 'api', '--frozen', '--with', 'pytrends==4.9.2', 'python', $script, '--sources', 'classify,resolve_wiki,resolve_trends,company_pages') },
     @{ Name = 'venue_lists';        Fatal = $false; Gate = '';       Args = @('run', '--project', 'api', '--frozen', 'python', $script, '--sources', 'venue_lists') },
     @{ Name = 'enrichment';         Fatal = $false; Gate = '';       Args = @('run', '--project', 'api', '--frozen', 'python', $script, '--sources', 'enrichment') },
     @{ Name = 'pit';                Fatal = $false; Gate = '';       Args = @('run', '--project', 'api', '--frozen', 'python', $script, '--sources', 'pit') },

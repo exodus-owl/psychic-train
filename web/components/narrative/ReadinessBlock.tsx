@@ -29,7 +29,7 @@ const CELL_MARK: Record<ReadinessCoverageCell["state"], string> = {
   behind: "!",
   filling: "",
   waiting: "\u00b7",
-  "no-market": "n/a",
+  "does-not-exist": "n/a",
   ended: "\u2014",
 };
 
@@ -41,6 +41,19 @@ const REASON: Record<string, string> = {
   "few-voices": "too few different voices this week",
   "few-trades": "too few trades that day",
   "too-small": "less than 100 dollars of fees a day",
+  "chain-traffic": "this is all DEX traffic of its chain, not of the coin",
+  "company-page": "this is the article of the company, not of the coin",
+};
+
+const NOTHING: Record<string, string> = {
+  "no-market": "no perp market",
+  "only-a-few-accounts": "only borrowed positions of a few accounts",
+  "no-pool": "no DEX pool of the coin",
+  "too-thin": "too little of it to say anything",
+  "not-the-coin-itself": "what trades is a copy, or another thing with the coin in it",
+  "no-public-code": "no public code",
+  "no-article": "no article on Wikipedia",
+  "too-few-readers": "an article with fewer than 20 readers a day",
 };
 
 function cellTitle(c: ReadinessCoverageCell): string {
@@ -55,8 +68,8 @@ function cellTitle(c: ReadinessCoverageCell): string {
       return `${c.source}: filling, ${c.days} days stored${c.counts_from ? `, can count from ${c.counts_from}` : ""}`;
     case "waiting":
       return `${c.source}: nothing stored yet`;
-    case "no-market":
-      return `${c.source}: cannot exist, no perp market`;
+    case "does-not-exist":
+      return `${c.source}: does not exist: ${NOTHING[c.reason ?? ""] ?? "nothing to measure"}${c.checked ? ` (looked up ${c.checked})` : ""}`;
     default:
       return `${c.source}: source ended`;
   }
@@ -67,14 +80,14 @@ function CoverageTable({ data }: { data: DiscoveryReadinessResponse }) {
   const cols = data.coverage_sources ?? [];
   const rows = data.coverage ?? [];
   if (rows.length === 0 || cols.length === 0) return null;
-  const full = rows.filter((r) => r.cells.every((c) => c.state === "ok" || c.state === "no-market" || c.state === "ended")).length;
+  const full = rows.filter((r) => r.cells.every((c) => c.state === "ok" || c.state === "does-not-exist" || c.state === "ended")).length;
   return (
     <div data-testid="coverage-table-block">
       <h3 className="discovery-unranked__title">
         {`Data coverage: ${full} of ${rows.length} coins have every source that can exist`}
       </h3>
       <p className="basket-note">
-        {"\u2713 scoring; \u25cb measured, not counted; ! has history but not used today (newest day too old or days missing); Nd filling (days stored so far); \u00b7 nothing stored yet; n/a cannot exist (no perp market); \u2014 source ended"}
+        {"\u2713 scoring; \u25cb measured, not counted; ! has history but not used today (newest day too old or days missing); Nd filling (days stored so far); \u00b7 nothing stored yet; n/a does not exist (point at it for the reason); \u2014 source ended"}
       </p>
       <div className="table-scroll" role="region" aria-label="Data coverage per coin and source" tabIndex={0}>
         <table className="discovery-coins" data-testid="coverage-table">

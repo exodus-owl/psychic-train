@@ -24,7 +24,7 @@ P1A_NEW_STORES = frozenset({
     "long_short_ratio_binance",
 })
 P1B_NEW_STORES = frozenset({"telegram_channels", "news_gov"})
-P1C_NEW_STORES = frozenset({"dex_volume_ctx"})
+P1C_NEW_STORES = frozenset({"dex_volume_ctx", "wikipedia_company"})   # shown, never counted
 OI_SMALL_STORES = frozenset({"perp_oi_builder", "perp_oi_cg"})   # PEARL, BGB, GT and WBT (owner 31-12-26)
 OI_CEX_STORES = frozenset({"perp_oi_cex"})   # Bybit / OKX open interest (owner approval 21-12-26)
 P2_NEW_STORES = frozenset({"github_dev_ev", "youtube_channels", "farcaster", "tiktok_rotated"})

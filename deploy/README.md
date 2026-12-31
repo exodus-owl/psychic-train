@@ -1233,8 +1233,8 @@ snapshot jobs (narrative, pairs/OHLCV, FRED liquidity, chain growth, LiqTide) ru
 the attention store is refreshed by this task:
 
 - `deploy\run-attention-refresh.ps1` runs `api/scripts/refresh_attention.py` in order: default, `categories` (both
-  fatal), `xsearch`, `exchange_volume`, `hyperliquid_volume`, `trends`, `classify,resolve_wiki,resolve_trends` (the
-  last two with `--with pytrends==4.9.2`), `reddit` (all non-fatal). Then `api/scripts/attention_extra.py` verifies the
+  fatal), `xsearch`, `exchange_volume`, `hyperliquid_volume`, `trends`, `classify,resolve_wiki,resolve_trends,company_pages` (this
+  one and `trends` with `--with pytrends==4.9.2`), `reddit` (all non-fatal). Then `api/scripts/attention_extra.py` verifies the
   step logs (fatal: a code error, a missing result line or a stale Wikipedia/CoinGecko store makes the task exit
   non-zero) and `record_probe` records only the sources it passed, into `<DataRoot>\attention\probe_records.json`
   (seeded from the tracked `api\data\attention\probe_records.json`, which is never written on the PC). Step logs are in

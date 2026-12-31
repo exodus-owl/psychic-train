@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parents[3]
 DEPLOY = REPO / "deploy"
 # Pin move (P5 step 9): P5 adds `calibration` last after `shadow_signals`.
 SOURCE_SETS = {"default", "categories", "xsearch", "exchange_volume", "hyperliquid_volume", "trends",
-               "classify,resolve_wiki,resolve_trends", "venue_lists", "enrichment", "pit", "close_archive",
+               "classify,resolve_wiki,resolve_trends,company_pages", "venue_lists", "enrichment", "pit", "close_archive",
                "perp_oi", "dex_activity", "reddit", "shadow_signals", "calibration"}
 
 

@@ -229,11 +229,12 @@ export interface ReadinessCoinTypeRow {
 
 export interface ReadinessCoverageCell {
   source: string;
-  state: "ok" | "measured" | "behind" | "filling" | "waiting" | "no-market" | "ended";
+  state: "ok" | "measured" | "behind" | "filling" | "waiting" | "does-not-exist" | "ended";
   days: number;
   counts_from?: string | null;
   last_day?: string | null;
   reason?: string | null;
+  checked?: string | null;
 }
 
 export interface ReadinessCoverageRow {

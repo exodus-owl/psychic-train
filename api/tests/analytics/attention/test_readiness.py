@@ -85,7 +85,7 @@ def test_readiness_route_through_fastapi_app_with_chart_health(isolated_cache, m
 
 
 def test_coverage_cell_states(monkeypatch):
-    """Coverage table (filler part 3): ok beats filling beats waiting; no-market only for perp OI with no perp."""
+    """Coverage table (filler part 3): ok beats filling beats waiting; does-not-exist for perp OI with no perp."""
     from api.data.attention import perp_symbols, registry
     from api.data.attention.types import SourceSeries
 
@@ -111,7 +111,7 @@ def test_coverage_cell_states(monkeypatch):
     c = readiness._coverage_cell("x", "AAA", ("b_few",), today, None, 30)
     assert (c.state, c.counts_from) == ("filling", "2026-12-28")
     assert readiness._coverage_cell("x", "AAA", ("none",), today, None, 30).state == "waiting"
-    assert readiness._coverage_cell("perp_oi", "NOPERP", ("none",), today, None, 30).state == "no-market"
+    assert readiness._coverage_cell("perp_oi", "NOPERP", ("none",), today, None, 30).state == "does-not-exist"
     assert readiness._coverage_cell("github_dev", "NOPERP", ("none",), today, None, 30).state == "waiting"
 
 

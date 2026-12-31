@@ -66,6 +66,7 @@ STORE_SPECS: tuple[StoreSpec, ...] = (
     StoreSpec("telegram_channels", probe_exempt=True, evidence_required=True, kind="voices"),
     StoreSpec("news_gov", probe_exempt=True, evidence_required=True, kind="voices"),
     StoreSpec("dex_volume_ctx", probe_exempt=True, evidence_required=True, kind="context"),
+    StoreSpec("wikipedia_company", probe_exempt=True, kind="context"),
     StoreSpec("github_dev_ev", probe_exempt=True, evidence_required=True, kind="dev"),
     StoreSpec("youtube_channels", probe_exempt=True, evidence_required=True, kind="voices"),
     StoreSpec("farcaster", probe_exempt=True, evidence_required=True, kind="voices"),

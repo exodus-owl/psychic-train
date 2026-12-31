@@ -77,7 +77,7 @@ describe("ReadinessBlock", () => {
           symbol: "AAA",
           covered_weight: 0,
           cells: [
-            { source: "perp_oi", state: "no-market", days: 0 },
+            { source: "perp_oi", state: "does-not-exist", days: 0, reason: "no-market", checked: "2026-12-31" },
             { source: "github_dev", state: "filling", days: 9, counts_from: "2026-12-30" },
           ],
         },
@@ -95,6 +95,7 @@ describe("ReadinessBlock", () => {
     expect(await screen.findByTestId("coverage-table")).toBeInTheDocument();
     expect(screen.getByTestId("coverage-table-block")).toHaveTextContent("1 of 2 coins have every source");
     expect(screen.getByTestId("coverage-cell-AAA-perp_oi")).toHaveTextContent("n/a");
+    expect(screen.getByTestId("coverage-cell-AAA-perp_oi")).toHaveAttribute("title", "perp_oi: does not exist: no perp market (looked up 2026-12-31)");
     const filling = screen.getByTestId("coverage-cell-AAA-github_dev");
     expect(filling).toHaveTextContent("9d");
     expect(filling).toHaveAttribute("title", expect.stringContaining("can count from 2026-12-30"));

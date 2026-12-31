@@ -97,6 +97,14 @@ Every coin's score of the last 30 days, before and after, on a copy of the real 
 
 D, A, B, C. Each after the check and the merge of the one before; D and A touch no common file.
 
+## Changed while building PR C
+
+- **C1:** one measure for all 19 coins: the DEX volume of the chain at DefiLlama. No wrapped coins at DexScreener: that would be a second number for the same thing. `defillama_dex.CHAINS` decides the chain, also for a coin whose fees come from elsewhere (TRX). 17 of the 19 have it stored since December; TRX and APT begin with this.
+- **C2:** eight articles of companies, in a store of their own (`wikipedia_company`), by the step `company_pages` that runs with `resolve_wiki`. The minimum of 20 readers is not used here: the cell counts for nothing, so it shows StarkWare (19) as well.
+- **C4:** `cannot_exist.json`, 69 cells, each with a reason and the day it was looked up. After 90 days a finding is over and the cell is empty until somebody looks again. The list is only read for a cell without any stored day, so a source that begins is seen at once. `no-market` is now one reason of `does-not-exist`.
+- **C5, looked up on 31-12-26:** DexScreener knows no pool of BGB on Morph and none of OKB on X Layer. Both stay under C1.
+- **Found on the way, not in this PR because it changes scores:** two coins have an article of their own now, with enough readers: `Canton Network` (CC, 21 a day) and `NEAR (blockchain platform)` (NEAR, 21 a day). They belong in `wiki_articles.json`, with the Trends terms of B5.
+
 ## Validate Contract
 
 Round 1 (agy, 31-12-26, `d7c06d61`): CONDITIONAL, four findings, all right, all worked in.
