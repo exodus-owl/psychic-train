@@ -1,0 +1,32 @@
+[Unit]
+Description=my_site backup: a complete copy of the data that proves itself
+
+[Service]
+Type=oneshot
+User=mysite-backup
+UMask=0027
+Slice=prod-core.slice
+Nice=10
+WorkingDirectory=/opt/my_site
+Environment=SCREENER_DATA_ROOT=/var/lib/my_site
+Environment=SCREENER_CACHE_ROOT=/var/lib/my_site/cache
+Environment=SCREENER_DUCKDB_EXTENSIONS=/opt/mysite-duckdb
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/my_site/api/.venv/bin/python api/scripts/backup.py
+TimeoutStartSec=3h
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+SocketBindDeny=any
+InaccessiblePaths=-/var/lib/my_site_exec -/var/lib/my_site_exec_paper
+ReadOnlyPaths=/var/lib/my_site
+ReadWritePaths=/var/lib/my_site_backup

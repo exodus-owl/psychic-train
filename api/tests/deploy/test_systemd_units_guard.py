@@ -20,9 +20,9 @@ OTHERS = tuple(f"{DATA}_{name}" for name in ("exec", "exec_paper", "backup"))
 BASE = {"NoNewPrivileges": "yes", "ProtectSystem": "strict", "ProtectHome": "yes", "PrivateTmp": "yes", "PrivateDevices": "yes",
         "ProtectKernelTunables": "yes", "ProtectControlGroups": "yes", "LockPersonality": "yes", "RestrictRealtime": "yes"}
 LISTENS = {"mysite-api", "mysite-web"}
-WORKER, SYNC, WATCH = "mysite-research-worker", "mysite-sync-main", "mysite-watch"
+WORKER, SYNC, WATCH, BACKUP = "mysite-research-worker", "mysite-sync-main", "mysite-watch", "mysite-backup"
 # Everybody else is `mysite` with 0027
-WHO = {WORKER: ("mysite-research", "0007"), SYNC: ("mysite-deploy", "0022"), WATCH: ("mysite-watch", "0027")}
+WHO = {WORKER: ("mysite-research", "0007"), SYNC: ("mysite-deploy", "0022"), WATCH: ("mysite-watch", "0027"), BACKUP: ("mysite-backup", "0027")}
 MONOTONIC = {f"{SYNC}.timer": {"OnBootSec": ["5min"], "OnUnitInactiveSec": ["15min"]}, f"{WATCH}.timer": {"OnBootSec": ["3min"], "OnUnitActiveSec": ["2min"]}}
 # What each program may write, read from the code (plan S1, F8). A program that is not here is not allowed.
 WRITES = {
@@ -35,6 +35,7 @@ WRITES = {
     WORKER: {f"{DATA}/lake/tmp/research-worker", f"{DATA}/state/research", f"{DATA}/research"},
     SYNC: {f"{DATA}/state/sync", "/opt/my_site", "/opt/mysite-python", "/opt/mysite-duckdb"},
     WATCH: {f"{DATA}/state/watch"},
+    BACKUP: {f"{DATA}_backup"},
 }
 SLICES = {
     "prod-core.slice": {"CPUWeight": ["500"], "IOWeight": ["500"], "MemoryLow": ["2G"]},
@@ -122,8 +123,12 @@ def faults(name: str, text: str) -> list[str]:
     writes, hidden = set(paths(unit, "ReadWritePaths", "BindPaths")), paths(unit, "InaccessiblePaths")
     if writes != WRITES[stem]:
         bad.append("wrong write paths")
-    if not set(OTHERS) <= set(hidden):
+    if not set(OTHERS) - ({f"{DATA}_backup"} if stem in (WATCH, BACKUP) else set()) <= set(hidden):
         bad.append("sees the order program or the backups")
+    if stem == BACKUP and (unit.get("IPAddressDeny") != ["any"] or unit.get("RestrictAddressFamilies") != ["AF_UNIX"]):
+        bad.append("the backup has a network")
+    if stem == BACKUP and unit.get("ReadOnlyPaths") != [DATA]:
+        bad.append("the backup may write in the data")
     seen = paths(unit, "ReadWritePaths", "ReadOnlyPaths", "BindPaths", "BindReadOnlyPaths")
     if stem == SYNC and (unit.get("TemporaryFileSystem") != [f"{DATA}:ro"] or paths(unit, "BindPaths") != [f"{DATA}/state/sync"]):
         bad.append("the updates see the data")
@@ -154,7 +159,7 @@ def test_every_file_keeps_the_rules(name):
 
 
 def test_every_program_is_there():
-    assert set(FILES) == {f"{stem}.service" for stem in WRITES} | set(SLICES) | {"mysite-pair-archive.timer", *MONOTONIC}
+    assert set(FILES) == {f"{stem}.service" for stem in WRITES} | set(SLICES) | {"mysite-pair-archive.timer", "mysite-backup.timer", *MONOTONIC}
 
 
 @pytest.mark.parametrize("name, old, new, said", [
@@ -192,6 +197,11 @@ def test_every_program_is_there():
     ("mysite-watch.service", "ReadWritePaths=/var/lib/my_site/state/watch", "ReadWritePaths=/var/lib/my_site/state", "wrong write paths"),
     ("mysite-watch.service", "MYSITE_TS_IP=100.x.y.z", "MYSITE_TS_IP=100.101.102.103", "address is not the placeholder"),
     ("mysite-research-worker.service", "BindReadOnlyPaths=", "BindReadOnlyPaths=/var/lib/my_site/state/direction_computed ", "the worker sees too much"),
+    ("mysite-watch.service", "InaccessiblePaths=-/var/lib/my_site_exec ", "InaccessiblePaths=", "sees the order program or the backups"),
+    ("mysite-backup.service", "User=mysite-backup", "User=mysite", "wrong user"),
+    ("mysite-backup.service", "IPAddressDeny=any\n", "", "the backup has a network"),
+    ("mysite-backup.service", "ReadOnlyPaths=/var/lib/my_site\n", "", "the backup may write in the data"),
+    ("mysite-backup.service", "ReadWritePaths=/var/lib/my_site_backup", "ReadWritePaths=/var/lib/my_site_backup /var/lib/my_site", "wrong write paths"),
     ("prod-core.slice", "MemoryLow=2G\n", "", "wrong limits"),
     ("research-batch.slice", "MemoryMax=3G\n", "", "wrong limits"),
     ("research-batch.slice", "CPUQuota=400%", "CPUQuota=600%", "wrong limits"),

@@ -303,3 +303,41 @@ def test_o_the_data_is_put_with_the_right_owners(tmp_path):
     assert sh("/usr/bin/python3", SET, "put", str(two), "--trial-again").returncode == 0
     assert (DATA / "lake/data/main/x.parquet").read_text() == "second" and not (DATA / "cache/left_by_the_trial.txt").exists()
     trial.unlink()
+
+
+BACKUP = Path("/var/lib/my_site_backup")
+
+
+def door(words: str, asked: bytes = b"") -> subprocess.CompletedProcess[bytes]:
+    """As `ssh mysite-fetch@server <words>` does it: the login program with -c."""
+    program = sh("getent", "passwd", "mysite-fetch").stdout.strip().rsplit(":", 1)[1]
+    return subprocess.run(["runuser", "-u", "mysite-fetch", "--", program, "-c", words], input=asked, capture_output=True, timeout=180)
+
+
+def test_p_the_backup_and_the_door_with_the_real_users(tmp_path):
+    started = sh("systemctl", "start", "mysite-backup.service")
+    log = sh("journalctl", "-u", "mysite-backup.service", "-n", "40", "-o", "cat", "--no-pager").stdout
+    assert started.returncode == 0 and ": good, " in log, (started, log)
+    made = json.loads((BACKUP / "made.json").read_text())
+    one = BACKUP / "sets" / made["set"]
+    assert sh("/usr/bin/python3", SET, "check", str(one)).returncode == 0
+    # The backup reads all data and writes none of it; the watcher reads how old it is
+    assert as_user("mysite-backup", "touch", str(DATA / "cache/x")).returncode != 0
+    assert as_user("mysite-watch", "cat", str(BACKUP / "made.json")).returncode == 0
+    assert as_user("mysite-watch", "touch", str(BACKUP / "x")).returncode != 0
+
+    assert json.loads(door("list").stdout) == [[made["set"], made["manifest"]]]
+    assert door(f"manifest {made['set']}").stdout == (one / "manifest.json").read_bytes()
+    got = door(f"get {made['set']}", b'["lake/data/main/x.parquet"]')
+    assert got.returncode == 0 and got.stdout.endswith(b"\nsecondend\n"), got
+    for words, asked in (("", b""), ("sh", b""), ("list; id", b""), ("manifest ../../my_site", b""), (f"get {made['set']}", b'["../../../../etc/passwd"]'),
+                         (f"get {made['set']}", b'["/etc/passwd"]'), (f"get {made['set']}", b'["manifest.json"]'), (f"fetched {made['set']} {'0' * 64}", b""),
+                         ("fetched 20200101-0000 x", b"")):
+        no = door(words, asked)
+        assert no.returncode == 1 and no.stdout == b"" and no.stderr.startswith(b"STOP: "), (words, no)
+    assert not (BACKUP / "ack/fetched.json").exists()
+    assert door(f"fetched {made['set']} {made['manifest']}").stdout == b"noted\n"
+    assert as_user("mysite-watch", "cat", str(BACKUP / "ack/fetched.json")).stdout.startswith('{"set": "' + made["set"])
+    for command in (f"rm {one}/manifest.json", f"touch {one}/x", f"sh -c 'echo 1 >> {one}/manifest.json'", f"cat {DATA}/cache/ohlcv/BTC/1d.parquet", "cat /etc/my_site/api.env"):
+        assert as_user("mysite-fetch", "sh", "-c", command).returncode != 0, command
+    assert not look()["checks"]["folders"] and not look()["checks"]["users"]

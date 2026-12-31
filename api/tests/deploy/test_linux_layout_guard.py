@@ -56,7 +56,7 @@ def test_a_folder_comes_after_the_one_it_lies_in():
 
 
 def test_the_data_folder_itself_and_the_keys_belong_to_root():
-    assert layout.FOLDERS[DATA] == ("root", "root", 0o751)
+    assert layout.FOLDERS[DATA] == ("root", "mysite", 0o751)
     for path, (owner, group, mode) in (layout.FOLDERS | layout.SHARED_FILES).items():
         assert not mode & 0o002, f"everybody may write {path}"
         assert {owner, group} <= {"root", *layout.USERS}, path
@@ -74,6 +74,12 @@ def test_every_user_and_every_key_file_is_known():
     named = {Path(f.lstrip("-")).name for unit in UNITS.values() for f in unit.get("EnvironmentFile", [])}
     assert named <= {*layout.KEY_FILES, layout.TRIAL.name}
     assert "TELEGRAM_BOT_TOKEN" not in layout.KEY_FILES["web.env"] and layout.KEY_FILES["research-worker.env"] == []
+
+
+def test_only_one_user_has_something_to_log_in_with():
+    assert layout.LOGIN == {"mysite-fetch": "/opt/my_site/deploy/linux/backup_door.py"} and layout.USERS["mysite-fetch"] == ("mysite-backup",)
+    assert (LINUX / "backup_door.py").read_bytes().startswith(b"#!/usr/bin/python3 -I\n")
+    assert {p for p, (owner, _, _) in layout.FOLDERS.items() if owner == "mysite-fetch"} == {f"{layout.BACKUP}/ack"}
 
 
 def test_who_may_control_what():

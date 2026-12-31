@@ -11,6 +11,7 @@ from pathlib import Path
 
 CHECKOUT = Path("/opt/my_site")
 DATA = "/var/lib/my_site"
+BACKUP = "/var/lib/my_site_backup"
 KEYS = Path("/etc/my_site")
 UNITS = Path("/etc/systemd/system")
 POLKIT = Path("/etc/polkit-1/rules.d/50-mysite.rules")
@@ -23,9 +24,13 @@ SITE_PORT, API_PORT = 3000, 8000
 USERS: dict[str, tuple[str, ...]] = {
     "mysite-research": (),
     "mysite": ("mysite-research",),
-    "mysite-watch": ("mysite",),               # reads through the group, writes only its own folder
+    "mysite-watch": ("mysite", "mysite-backup"),   # reads through the groups, writes only its own folder
     "mysite-deploy": (),
+    "mysite-backup": ("mysite", "mysite-research"),   # reads all data, writes only the backups
+    "mysite-fetch": ("mysite-backup",),        # the PC, when it fetches a backup
 }
+# Everybody else has no login program. This one is a door that knows four words
+LOGIN = {"mysite-fetch": f"{CHECKOUT.as_posix()}/deploy/linux/backup_door.py"}
 
 _PROD, _SHARED, _DEPLOY = ("mysite", "mysite", 0o2750), ("mysite", "mysite-research", 0o2770), ("mysite-deploy", "mysite-deploy", 0o755)
 # folder -> owner, group, mode. In this order: a folder comes after the one it lies in.
@@ -34,7 +39,10 @@ FOLDERS: dict[str, tuple[str, str, int]] = {
     "/opt/my_site": _DEPLOY,
     "/opt/mysite-python": _DEPLOY,
     "/opt/mysite-duckdb": _DEPLOY,
-    DATA: ("root", "root", 0o751),             # nobody can make, rename or remove a folder directly in it
+    DATA: ("root", "mysite", 0o751),           # nobody can make, rename or remove a folder directly in it
+    BACKUP: ("mysite-backup", "mysite-backup", 0o2750),
+    f"{BACKUP}/sets": ("mysite-backup", "mysite-backup", 0o2750),
+    f"{BACKUP}/ack": ("mysite-fetch", "mysite-backup", 0o2750),          # "fetched, checked", said by the PC
     **{f"{DATA}/{name}": _PROD for name in (
         "attention", "backups", "cache", "direction", "htf", "htf-budget", "lists", "llm_onboarding", "logs", "perp",
         "portfolio", "quarantine", "workspaces")},

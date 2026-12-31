@@ -68,11 +68,12 @@ def left_out(path: str) -> bool:
     return under(path, LEFT_OUT) or any(fnmatch(PurePosixPath(path).name, p) for p in LEFT_OUT_NAMES)
 
 
-def files_of(root: Path) -> list[str]:
-    """Every file below `root`, as a path with `/`. A link or a folder that cannot be read stops it."""
+def files_of(root: Path, *, skip=lambda path: False) -> list[str]:
+    """Every file below `root`, as a path with `/`. A link or a folder that cannot be read stops it; `skip` is not even looked into."""
     faults: list[str] = []
     out = []
     for folder, names, files in os.walk(root, onerror=lambda e: faults.append(f"cannot be read: {e.filename}")):
+        names[:], files = ([n for n in some if not skip((Path(folder) / n).relative_to(root).as_posix())] for some in (names, files))
         for name in (*names, *files):
             if (Path(folder) / name).is_symlink():
                 faults.append(f"is a link, not a file: {Path(folder) / name}")
@@ -138,15 +139,39 @@ def copy_database(source: Path, target: Path) -> tuple[dict[str, Any], dict[str,
     """One moment of a database that may be in use."""
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with (contextlib.closing(sqlite3.connect(f"{source.absolute().as_uri()}?mode=ro", uri=True, timeout=60)) as r,
-              contextlib.closing(sqlite3.connect(target)) as w):
-            r.backup(w)
+        _backup(source, target)
     except sqlite3.Error as e:
-        raise Stop(f"database cannot be copied: {source}: {e}") from e
+        if Path(f"{source}-wal").exists():
+            raise Stop(f"database cannot be copied: {source}: {e}") from e
+        _backup_of_a_closed_one(source, target)
     changed = source.stat()
     os.utime(target, ns=(changed.st_atime_ns, changed.st_mtime_ns))
     rows = look_into(target)
     return {"size": target.stat().st_size, "sha256": digest(target), "mtime_ns": changed.st_mtime_ns}, rows
+
+
+def _backup(source: Path, target: Path, how: str = "") -> None:
+    target.unlink(missing_ok=True)
+    with (contextlib.closing(sqlite3.connect(f"{source.absolute().as_uri()}?mode=ro{how}", uri=True, timeout=60)) as r,
+          contextlib.closing(sqlite3.connect(target)) as w):
+        r.backup(w)
+
+
+def _backup_of_a_closed_one(source: Path, target: Path) -> None:
+    """A database in WAL mode that nobody has open: SQLite wants to make helper files, and who may only read the folder cannot.
+    `immutable` reads it without them, but also without any lock. So nobody may have touched it in the meantime."""
+    for _ in range(TRIES):
+        before = source.stat()
+        try:
+            _backup(source, target, "&immutable=1")
+        except sqlite3.Error as e:
+            raise Stop(f"database cannot be copied: {source}: {e}") from e
+        after = source.stat()
+        if (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns) and not Path(f"{source}-wal").exists():
+            return
+        with contextlib.suppress(sqlite3.Error):                     # somebody opened it: then the ordinary way works
+            return _backup(source, target)
+    raise Stop(f"changed {TRIES} times while it was read: {source}")
 
 
 def lake_files(catalog: Path) -> set[str]:
@@ -166,7 +191,9 @@ def lake_files(catalog: Path) -> set[str]:
 
 # --- make -----------------------------------------------------------------------------------------------------------------
 
-def make(source: Path, folder: Path, lists: Mapping[str, Path] | None = None) -> dict[str, Any]:
+def make(source: Path, folder: Path, lists: Mapping[str, Path] | None = None, *, share: Path | None = None) -> dict[str, Any]:
+    """`share`: an earlier set on the same disk. A file that did not change since becomes a link to the one there: no second copy.
+    So nobody may ever write in a set; removing one leaves what another still has."""
     source, folder = source.absolute(), folder.absolute()
     started = dt.datetime.now(dt.timezone.utc)
     if not source.is_dir():
@@ -183,7 +210,8 @@ def make(source: Path, folder: Path, lists: Mapping[str, Path] | None = None) ->
         raise Stop(f"where does it stand? --list {n}=<path>" for n in missing)
     if wrong := [n for n in lists if n not in LISTS]:
         raise Stop(f"not one of the lists: {n}" for n in wrong)
-    wanted = [p for p in files_of(source) if not left_out(p)]
+    wanted = files_of(source, skip=left_out)
+    earlier = manifest_of(share)["files"] if share else {}
     need = sum((source / p).stat().st_size for p in wanted if (source / p).exists())
     folder.mkdir(parents=True, exist_ok=True)
     if (free := shutil.disk_usage(folder).free) < need * 1.05 + (100 << 20):
@@ -198,6 +226,10 @@ def make(source: Path, folder: Path, lists: Mapping[str, Path] | None = None) ->
         try:
             if is_database(source / path):
                 files[path], databases[path] = copy_database(source / path, folder / path)
+            elif (old := earlier.get(path)) and _same(source / path, old):
+                (folder / path).parent.mkdir(parents=True, exist_ok=True)
+                os.link(share / path, folder / path)
+                files[path] = dict(old)
             else:
                 files[path] = copy_file(source / path, folder / path)
         except FileNotFoundError:
@@ -213,7 +245,7 @@ def make(source: Path, folder: Path, lists: Mapping[str, Path] | None = None) ->
 
     if CATALOG in wanted:                                            # first, so that every file it names is there already
         take(CATALOG)
-    wanted = [p for p in files_of(source) if not left_out(p) and p != CATALOG]
+    wanted = [p for p in files_of(source, skip=left_out) if p != CATALOG]
     for path in wanted:
         if not beside_a_database(source, path):
             take(path)
@@ -240,6 +272,11 @@ def write_manifest(folder: Path, manifest: Mapping[str, Any]) -> None:
     part = folder / f"{MANIFEST}.part"
     part.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     os.replace(part, folder / MANIFEST)
+
+
+def _same(path: Path, entry: Mapping[str, Any]) -> bool:
+    now = path.stat()
+    return (now.st_size, now.st_mtime_ns) == (entry["size"], entry["mtime_ns"])
 
 
 def _commit() -> str | None:
@@ -315,7 +352,7 @@ def rights(path: str, *, folder: bool) -> tuple[str, str, int]:
 def put(folder: Path, *, trial_again: bool = False, target: Path = Path(layout.DATA)) -> dict[str, Any]:
     if os.name != "posix" or os.geteuid() != 0:
         raise Stop("this only works on the server, with sudo")
-    if missing := [f for f in layout.FOLDERS if f.startswith(layout.DATA) and not (target / PurePosixPath(f).relative_to(layout.DATA)).is_dir()]:
+    if missing := [f for f in layout.FOLDERS if under(f, [layout.DATA]) and not (target / PurePosixPath(f).relative_to(layout.DATA)).is_dir()]:
         raise Stop(f"install.py did not make {f} yet" for f in missing)
     if busy := [u for u in _programs() if subprocess.run(["systemctl", "is-active", "--quiet", u]).returncode == 0]:
         raise Stop(f"is running, stop it first: {u}" for u in busy)
