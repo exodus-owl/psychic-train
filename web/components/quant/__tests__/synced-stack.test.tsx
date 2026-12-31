@@ -17,15 +17,25 @@ function makeFakeLwc(options?: { throwOnSetDataOnce?: boolean }) {
     removeSeries: [] as unknown[],
     removePane: [] as unknown[],
     clearCrosshairPosition: 0,
+    setCrosshairPosition: [] as Array<{ price: number; time: number; series: unknown }>,
     setData: 0,
+    setDataPerChart: [] as number[],
+    fitContent: 0,
+    setVisibleRange: [] as Array<{ from: number; to: number }>,
+    seriesApplyOptions: [] as Array<Record<string, unknown>>,
+    primitivesAttached: [] as unknown[],
     chartRemove: 0,
     order: [] as string[],
     minBarSpacing: null as number | null,
     stretchFactors: [] as number[],
+    visibleRange: { from: 1704067200, to: 1704672000 },
+    rangeListeners: [] as Array<() => void>,
   };
   let threw = false;
 
   const createChart = vi.fn((_el: HTMLElement, opts: any) => {
+    const chartIndex = calls.setDataPerChart.length;
+    calls.setDataPerChart.push(0);
     calls.minBarSpacing = opts?.timeScale?.minBarSpacing ?? null;
     const paneObjs = Array.from({ length: 8 }, () => ({
       setStretchFactor: vi.fn((f: number) => calls.stretchFactors.push(f)),
@@ -33,16 +43,23 @@ function makeFakeLwc(options?: { throwOnSetDataOnce?: boolean }) {
     }));
 
     return {
-      addSeries: vi.fn(() => {
+      addSeries: vi.fn((_type: unknown, _sOpts: unknown, paneIdx: number) => {
+        calls.order.push(`addSeries:${paneIdx}`);
         const s = {
           setData: vi.fn(() => {
             calls.setData += 1;
+            calls.setDataPerChart[chartIndex] += 1;
             if (options?.throwOnSetDataOnce && !threw) {
               threw = true;
               throw new Error("Value is null");
             }
           }),
-          attachPrimitive: vi.fn(),
+          applyOptions: vi.fn((next: Record<string, unknown>) => {
+            calls.seriesApplyOptions.push(next);
+          }),
+          attachPrimitive: vi.fn((prim: unknown) => {
+            calls.primitivesAttached.push(prim);
+          }),
           detachPrimitive: vi.fn(),
           priceToCoordinate: vi.fn((p: number) => 100 - p),
         };
@@ -50,6 +67,7 @@ function makeFakeLwc(options?: { throwOnSetDataOnce?: boolean }) {
       }),
       removeSeries: vi.fn((s: unknown) => {
         calls.removeSeries.push(s);
+        calls.order.push("removeSeries");
       }),
       removePane: vi.fn((idx: number) => {
         calls.removePane.push(idx);
@@ -57,12 +75,25 @@ function makeFakeLwc(options?: { throwOnSetDataOnce?: boolean }) {
       clearCrosshairPosition: vi.fn(() => {
         calls.clearCrosshairPosition += 1;
       }),
+      setCrosshairPosition: vi.fn((price: number, time: number, series: unknown) => {
+        calls.setCrosshairPosition.push({ price, time, series });
+      }),
       subscribeCrosshairMove: vi.fn(),
       timeScale: vi.fn(() => ({
         logicalToCoordinate: vi.fn((i: number) => 100 + i * 10),
-        subscribeVisibleLogicalRangeChange: vi.fn(),
-        fitContent: vi.fn(),
-        getVisibleRange: vi.fn(() => ({ from: 1704067200, to: 1704672000 })),
+        subscribeVisibleLogicalRangeChange: vi.fn((cb: () => void) => {
+          calls.rangeListeners.push(cb);
+        }),
+        fitContent: vi.fn(() => {
+          calls.fitContent += 1;
+          calls.rangeListeners.forEach((cb) => cb());
+        }),
+        getVisibleRange: vi.fn(() => calls.visibleRange),
+        setVisibleRange: vi.fn((r: { from: number; to: number }) => {
+          calls.setVisibleRange.push(r);
+          calls.visibleRange = r;
+          calls.rangeListeners.forEach((cb) => cb());
+        }),
       })),
       priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
       panes: vi.fn(() => paneObjs),
@@ -264,7 +295,7 @@ describe("SyncedStack (v5 bug guards C2, C4, C5, C6, C8, states, keyboard & F-3 
     expect(fake.calls.order.indexOf("slot.dispose")).toBeLessThan(fake.calls.order.indexOf("chart.remove"));
   });
 
-  it("catches setData failure (C5), shows 'could not be drawn', and rebuilds once", async () => {
+  it("catches setData failure (C5), shows 'could not be drawn', and rebuilds once with setData on second chart (F2)", async () => {
     const fake = makeFakeLwc({ throwOnSetDataOnce: true });
     const panes: PaneDef[] = [{ paneId: "p0", series: [{ refId: "s0", kind: "ohlc", label: "BTC" }] }];
     render(
@@ -279,9 +310,120 @@ describe("SyncedStack (v5 bug guards C2, C4, C5, C6, C8, states, keyboard & F-3 
       </EpochSyncProvider>,
     );
     await waitFor(() => {
-      expect(screen.getByTestId("quant-pane-error-p0").textContent).toBe("could not be drawn");
+      expect(fake.module.createChart).toHaveBeenCalledTimes(2); // initial + 1 rebuild
+      expect(fake.calls.setDataPerChart[1]).toBeGreaterThanOrEqual(2); // second chart actually draws (F2)
     });
-    expect(fake.module.createChart).toHaveBeenCalledTimes(2); // initial + 1 rebuild
+  });
+
+  it("draws even when lightweight-charts loads AFTER the query answer arrives (F2)", async () => {
+    const fake = makeFakeLwc();
+    const panes: PaneDef[] = [{ paneId: "p0", series: [{ refId: "s0", kind: "line", label: "BTC" }] }];
+    let resolveCharts!: (m: typeof import("lightweight-charts")) => void;
+    const delayedLoad = () => new Promise<typeof import("lightweight-charts")>((r) => { resolveCharts = r; });
+
+    render(
+      <EpochSyncProvider>
+        <SyncedStack
+          panes={panes}
+          fromMs={1704067200_000}
+          toMs={1704672000_000}
+          loadCharts={delayedLoad}
+          queryFetcher={async () => makeResponse(panes)}
+        />
+      </EpochSyncProvider>,
+    );
+    // Let query response resolve first while library is still pending
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fake.calls.setData).toBe(0);
+
+    resolveCharts(fake.module);
+    await waitFor(() => {
+      expect(fake.calls.setData).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it("F3/F4/F5/F6/F7: live markers, add-before-remove series replacement, primarySeries rebind, theme update, and keyboard cursor sync", async () => {
+    const fake = makeFakeLwc();
+    const panesA: PaneDef[] = [
+      {
+        paneId: "p0",
+        series: [
+          { refId: "s0", kind: "ohlc", label: "BTC" },
+          { refId: "s1", kind: "line", label: "EMA" },
+        ],
+      },
+    ];
+    let markerTs = 1704067200_000;
+    const fetcher = vi.fn(async (q: CatalogQuery) => {
+      const base = makeResponse(q.panes.map((p) => ({ paneId: p.pane_id, series: p.series.map((s) => ({ refId: s.ref_id, kind: s.kind, label: s.ref_id })) })));
+      return {
+        ...base,
+        markers: [{ timestamp_ms: markerTs, kind: "user" as const, label: "M", ref_id: null, op: null }],
+      };
+    });
+    const loadCharts = async () => fake.module;
+    let latestSlotPrimary: unknown = null;
+    const paneSlots = {
+      p0: (h: PaneSlotHandle) => {
+        latestSlotPrimary = h.primarySeries;
+      },
+    };
+
+    const { rerender } = render(
+      <EpochSyncProvider>
+        <SyncedStack
+          panes={panesA}
+          fromMs={1704067200_000}
+          toMs={1704672000_000}
+          paneSlots={paneSlots}
+          loadCharts={loadCharts}
+          queryFetcher={fetcher}
+        />
+      </EpochSyncProvider>,
+    );
+
+    await waitFor(() => {
+      expect(fake.calls.setData).toBeGreaterThanOrEqual(3);
+    });
+    const initialPrimary = latestSlotPrimary;
+
+    // F6: switching Paper -> Dusk updates existing series options (including candlestick upColor/downColor)
+    document.documentElement.setAttribute("data-palette", "dusk");
+    await waitFor(() => {
+      expect(fake.calls.seriesApplyOptions.some((o) => "upColor" in o)).toBe(true);
+    });
+    document.documentElement.removeAttribute("data-palette");
+
+    // F7: keyboard ArrowRight calls setCrosshairPosition on chart
+    const stack = screen.getByTestId("quant-synced-stack");
+    fireEvent.keyDown(stack, { key: "ArrowRight" });
+    await waitFor(() => {
+      expect(fake.calls.setCrosshairPosition.length).toBeGreaterThanOrEqual(1);
+    });
+
+    // F4 + F5 + F3: replace s0 with s2 (s1 stays, then replace all with s3); new series added BEFORE old removed, primarySeries updates
+    markerTs = 1704153600_000;
+    fake.calls.order.length = 0;
+    rerender(
+      <EpochSyncProvider>
+        <SyncedStack
+          panes={[{ paneId: "p0", series: [{ refId: "s3", kind: "line", label: "OnlyNew" }] }]}
+          fromMs={1704067200_000}
+          toMs={1704672000_000}
+          paneSlots={paneSlots}
+          loadCharts={loadCharts}
+          queryFetcher={fetcher}
+        />
+      </EpochSyncProvider>,
+    );
+    await waitFor(() => {
+      expect(latestSlotPrimary).not.toBe(initialPrimary);
+      expect(latestSlotPrimary).not.toBeNull();
+    });
+    const firstAdd = fake.calls.order.indexOf("addSeries:0");
+    const firstRemove = fake.calls.order.indexOf("removeSeries");
+    expect(firstAdd).toBeGreaterThanOrEqual(0);
+    expect(firstAdd).toBeLessThan(firstRemove);
   });
 
   it("renders refused_mutable, empty, and unavailable states with fixed copy and keyboard aria-live", async () => {

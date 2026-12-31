@@ -117,6 +117,61 @@ export function validateStackLimits(panes: readonly PaneDef[]): string | null {
   return null;
 }
 
+interface ResponseEnvelope {
+  readonly data: CatalogQueryResponse;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly fitMode: "fit" | "preserve";
+}
+
+/** Runs an imperative chart or disposer call, ignoring errors only from a chart already being torn down. */
+function ignoreDisposed(fn: () => void): void {
+  try {
+    fn();
+  } catch {
+    // Chart or disposer already torn down.
+  }
+}
+
+/**
+ * Returns true iff `nextOrder` can be reached from `prevOrder` by removing panes and/or appending
+ * new panes strictly at the end (no reordering and no insertion before/between existing panes, F4).
+ */
+function isPureRemovalOrAppend(prevOrder: readonly string[], nextOrder: readonly string[]): boolean {
+  if (prevOrder.length === 0) return true;
+  const prevIndex = new Map<string, number>();
+  prevOrder.forEach((id, idx) => prevIndex.set(id, idx));
+  let lastIdx = -1;
+  let sawNew = false;
+  for (const id of nextOrder) {
+    const idx = prevIndex.get(id);
+    if (idx === undefined) {
+      sawNew = true;
+    } else {
+      if (sawNew || idx <= lastIdx) return false;
+      lastIdx = idx;
+    }
+  }
+  return true;
+}
+
+function seriesThemeOptions(kind: "line" | "ohlc", area: boolean | undefined, color: string, theme: ChartTheme): Record<string, unknown> {
+  if (kind === "ohlc") {
+    return {
+      upColor: theme.series[2],
+      downColor: theme.series[7],
+      borderUpColor: theme.series[2],
+      borderDownColor: theme.series[7],
+      wickUpColor: theme.series[2],
+      wickDownColor: theme.series[7],
+    };
+  }
+  if (area) {
+    return { lineColor: color, crosshairMarkerBackgroundColor: color };
+  }
+  return { color, crosshairMarkerBackgroundColor: color };
+}
+
 function makeOverlayPrimitive(
   getLonePoints: () => readonly LonePoint[],
   getMarkers: () => readonly CatalogMarker[],
@@ -124,7 +179,7 @@ function makeOverlayPrimitive(
   getTimeToX: () => (ms: number) => number | null,
   getSeries: () => { priceToCoordinate: (p: number) => number | null } | null,
   getTheme: () => ChartTheme,
-  seriesColor: string,
+  getSeriesColor: () => string,
 ) {
   return {
     paneViews() {
@@ -168,7 +223,7 @@ function makeOverlayPrimitive(
                   const s = getSeries();
                   const lone = getLonePoints();
                   if (s && lone.length > 0) {
-                    ctx.fillStyle = seriesColor;
+                    ctx.fillStyle = getSeriesColor();
                     for (const pt of lone) {
                       const x = timeToX(pt.time * 1000);
                       const y = s.priceToCoordinate(pt.value);
@@ -211,7 +266,9 @@ function SyncedStackInner({
   const readout = useReadout();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
-  const themeRef = useRef<ChartTheme>(resolveChartTheme());
+  const [theme, setTheme] = useState<ChartTheme>(() => resolveChartTheme());
+  const themeRef = useRef<ChartTheme>(theme);
+  themeRef.current = theme;
   const coordinatorRef = useRef<QueryCoordinator | null>(null);
   if (coordinatorRef.current === null) {
     const fetchImpl: typeof fetch | undefined = queryFetcher
@@ -224,7 +281,9 @@ function SyncedStackInner({
     coordinatorRef.current = createQueryCoordinator({ fetchImpl });
   }
 
-  const [response, setResponse] = useState<CatalogQueryResponse | null>(null);
+  const [responseState, setResponseState] = useState<ResponseEnvelope | null>(null);
+  const response = responseState?.data ?? null;
+  const [chartReady, setChartReady] = useState(0);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [paneDrawErrors, setPaneDrawErrors] = useState<Readonly<Record<string, string>>>({});
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>("");
@@ -241,6 +300,13 @@ function SyncedStackInner({
   paneSlotsRef.current = paneSlots;
   const loadChartsRef = useRef(loadCharts);
   loadChartsRef.current = loadCharts;
+  const suppressRangeChangeRef = useRef(false);
+  const suppressTokenRef = useRef(0);
+  const hasFittedRef = useRef(false);
+  const lastPaneOrderRef = useRef<string[]>([]);
+  const markersByPaneRef = useRef<Record<string, readonly CatalogMarker[]>>({});
+  const lonePointsByPaneRef = useRef<Record<string, readonly LonePoint[]>>({});
+  const primaryColorByPaneRef = useRef<Record<string, string>>({});
 
   const limitError = useMemo(() => validateStackLimits(panes), [panes]);
   const effectiveHeight = Math.max(
@@ -253,7 +319,7 @@ function SyncedStackInner({
 
   const seriesColorMap = useMemo(() => {
     const colors: Record<string, string> = {};
-    const palette = themeRef.current.series;
+    const palette = theme.series;
     let idx = 0;
     for (const p of panes) {
       for (const s of p.series) {
@@ -262,7 +328,9 @@ function SyncedStackInner({
       }
     }
     return colors;
-  }, [panes]);
+  }, [panes, theme]);
+  const seriesColorMapRef = useRef(seriesColorMap);
+  seriesColorMapRef.current = seriesColorMap;
 
   const readoutSlots = useMemo<ReadoutSlot[]>(() => {
     const slots: ReadoutSlot[] = [{ key: "time", label: null }];
@@ -324,20 +392,46 @@ function SyncedStackInner({
     [readout, toMs],
   );
 
-  // Sync brushMs and cursorMs from bus
+  // Sync brushMs and cursorMs from bus (including keyboard / external stack cursor into chart, F7)
   useEffect(() => {
     if (!bus) return;
-    return bus.subscribe((state) => {
+    return bus.subscribe((state, source) => {
       const nextBrush = getBrush(state);
       brushRef.current = nextBrush;
       setBrushMs(nextBrush);
       writeReadoutAt(state.cursorMs, false);
+
+      const chart = chartRef.current;
+      if (chart && source !== "pointer") {
+        if (state.cursorMs === null) {
+          ignoreDisposed(() => chart.clearCrosshairPosition?.());
+        } else {
+          const firstPane = panesRef.current[0];
+          const primarySeries = firstPane ? runtimesRef.current.get(firstPane.paneId)?.primarySeries : null;
+          if (primarySeries && typeof chart.setCrosshairPosition === "function") {
+            let price = 0;
+            const resp = responseRef.current;
+            const ans = resp?.panes.find((p) => p.pane_id === firstPane.paneId)?.series[0];
+            if (ans && ans.state === "ok" && ans.timestamps_ms.length > 0) {
+              const vals = ans.kind === "ohlc" ? (ans.ohlc?.close ?? []) : (ans.values ?? []);
+              for (let i = ans.timestamps_ms.length - 1; i >= 0; i--) {
+                if (ans.timestamps_ms[i] <= state.cursorMs && typeof vals[i] === "number" && Number.isFinite(vals[i])) {
+                  price = vals[i] as number;
+                  break;
+                }
+              }
+            }
+            const timeSec = Math.floor(state.cursorMs / 1000);
+            ignoreDisposed(() => chart.setCrosshairPosition(price, timeSec, primarySeries));
+          }
+        }
+      }
     });
   }, [bus, writeReadoutAt]);
 
   // Fetch data from /api/catalog/query
   const runQuery = useCallback(
-    async (reqFromMs: number, reqToMs: number) => {
+    async (reqFromMs: number, reqToMs: number, fitMode: "fit" | "preserve" = "fit") => {
       if (limitError || panesRef.current.length === 0) return;
       const width = chartContainerRef.current?.clientWidth || 1200;
       const query = buildCatalogQuery({
@@ -359,7 +453,6 @@ function SyncedStackInner({
       if (!data) return; // aborted or superseded
       setFetchError(null);
       responseRef.current = data;
-      setResponse(data);
 
       let loadedFrom = reqFromMs;
       let loadedTo = reqToMs;
@@ -374,12 +467,13 @@ function SyncedStackInner({
         }
       }
       loadedRef.current = { loadedFromMs: loadedFrom, loadedToMs: loadedTo, hasDecimatedSeries: hasDecimated };
+      setResponseState({ data, fromMs: reqFromMs, toMs: reqToMs, fitMode });
     },
     [asOfMs, limitError, scope],
   );
 
   useEffect(() => {
-    void runQuery(fromMs, toMs);
+    void runQuery(fromMs, toMs, "fit");
   }, [fromMs, toMs, panes, scope, asOfMs, runQuery]);
 
   // Abort pending query on unmount
@@ -409,12 +503,9 @@ function SyncedStackInner({
   const disposeAllPaneSlots = useCallback(() => {
     for (const rt of runtimesRef.current.values()) {
       if (rt.slotDisposer) {
-        try {
-          rt.slotDisposer();
-        } catch {
-          // ignore disposer errors during teardown
-        }
+        const fn = rt.slotDisposer;
         rt.slotDisposer = null;
+        ignoreDisposed(fn);
       }
     }
   }, []);
@@ -463,6 +554,9 @@ function SyncedStackInner({
         },
       });
       chartRef.current = chart;
+      hasFittedRef.current = false;
+      lastPaneOrderRef.current = [];
+      setChartReady((n) => n + 1);
 
       // Crosshair -> rAF-throttled bus update
       let pendingCursor: number | null | undefined = undefined;
@@ -483,22 +577,25 @@ function SyncedStackInner({
       // Visible range change -> 250ms debounced conditional refetch + notify F-3 view listeners
       chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
         notifyAllViewListeners();
+        if (suppressRangeChangeRef.current) return;
         if (debounceTimer) clearTimeout(debounceTimer);
         debounceTimer = setTimeout(() => {
+          if (suppressRangeChangeRef.current) return;
           const loaded = loadedRef.current;
           const range = chart.timeScale().getVisibleRange?.();
           if (!loaded || !range || typeof range.from !== "number" || typeof range.to !== "number") return;
           const vis = { fromMs: range.from * 1000, toMs: range.to * 1000 };
           if (shouldRefetch(vis, loaded)) {
-            void runQuery(vis.fromMs, vis.toMs);
+            void runQuery(vis.fromMs, vis.toMs, "preserve");
           }
         }, RANGE_DEBOUNCE_MS);
       });
 
-      // Live Paper/Dusk theme updates
+      // Live Paper/Dusk theme updates (paper AND ink/series/candles, F6)
       unsubTheme = subscribeChartTheme((next) => {
         themeRef.current = next;
-        try {
+        setTheme(next);
+        ignoreDisposed(() => {
           chart.applyOptions({
             layout: { background: { type: LWC.ColorType.Solid, color: next.bg }, textColor: next.ink2 },
             grid: { vertLines: { color: next.grid }, horzLines: { color: next.grid } },
@@ -506,21 +603,28 @@ function SyncedStackInner({
             timeScale: { borderColor: next.axis },
             rightPriceScale: { borderColor: next.axis },
           });
-        } catch {
-          // ignore if chart already disposed
-        }
+          let idx = 0;
+          for (const p of panesRef.current) {
+            const rt = runtimesRef.current.get(p.paneId);
+            for (const sDef of p.series) {
+              const color = sDef.color ?? next.series[idx % next.series.length];
+              if (sDef === p.series[0]) primaryColorByPaneRef.current[p.paneId] = color;
+              const h = rt?.seriesHandles.get(sDef.refId) as any;
+              h?.applyOptions?.(seriesThemeOptions(sDef.kind, sDef.area, color, next));
+              idx += 1;
+            }
+          }
+        });
       });
 
       if (typeof ResizeObserver !== "undefined") {
         resizeObserver = new ResizeObserver((entries) => {
           const w = entries[0]?.contentRect.width;
           if (w && w > 0 && chartRef.current) {
-            try {
+            ignoreDisposed(() => {
               chartRef.current.applyOptions({ width: Math.floor(w) });
               notifyAllViewListeners();
-            } catch {
-              // ignore
-            }
+            });
           }
         });
         resizeObserver.observe(hostEl);
@@ -538,13 +642,11 @@ function SyncedStackInner({
       runtimesRef.current.clear();
       gridSeriesRef.current = null;
       gridPaneIdRef.current = null;
+      lastPaneOrderRef.current = [];
       if (chartRef.current) {
-        try {
-          chartRef.current.remove();
-        } catch {
-          // ignore
-        }
+        const c = chartRef.current;
         chartRef.current = null;
+        ignoreDisposed(() => c.remove());
       }
     };
   }, [bus, disposeAllPaneSlots, limitError, notifyAllViewListeners, rebuildCount, runQuery]);
@@ -552,12 +654,10 @@ function SyncedStackInner({
   // Update chart height in-place when pane count or height prop changes (avoids teardown)
   useEffect(() => {
     if (chartRef.current) {
-      try {
+      ignoreDisposed(() => {
         chartRef.current.applyOptions({ height: effectiveHeight });
         notifyAllViewListeners();
-      } catch {
-        // ignore if chart already disposed
-      }
+      });
     }
   }, [effectiveHeight, notifyAllViewListeners]);
 
@@ -565,7 +665,20 @@ function SyncedStackInner({
   useEffect(() => {
     const chart = chartRef.current;
     const LWC = lwcRef.current;
-    if (!chart || !LWC || !response) return;
+    if (!chart || !LWC || !responseState) return;
+
+    const { data: resp, fromMs: drawFromMs, toMs: drawToMs, fitMode } = responseState;
+
+    // F4: if panes were reordered or a new pane was inserted before/between existing panes,
+    // rebuild the chart cleanly so series land in the exact requested pane order.
+    const nextPaneOrder = panes.map((p) => p.paneId);
+    if (!isPureRemovalOrAppend(lastPaneOrderRef.current, nextPaneOrder)) {
+      lastPaneOrderRef.current = [];
+      setRebuildCount((c) => c + 1);
+      return;
+    }
+
+    const prevVis = fitMode === "preserve" ? chart.timeScale().getVisibleRange?.() : null;
 
     const areaSet = new Set<string>();
     for (const p of panes) {
@@ -574,26 +687,47 @@ function SyncedStackInner({
       }
     }
     const width = chartContainerRef.current?.clientWidth || 1200;
-    const plot = buildStackPlotData(response, {
-      fromMs,
-      toMs,
+    const plot = buildStackPlotData(resp, {
+      fromMs: drawFromMs,
+      toMs: drawToMs,
       viewportPx: width,
       seriesColors: seriesColorMap,
       areaSeries: areaSet,
     });
     plotRef.current = plot;
 
-    const firstSlotSec = plot.gridTimesSec[0] ?? Math.floor(fromMs / 1000);
+    const firstSlotSec = plot.gridTimesSec[0] ?? Math.floor(drawFromMs / 1000);
     mapperRef.current = createGridCoordinateMapper(
       firstSlotSec,
       plot.gridStepSec,
       (logical) => chart.timeScale().logicalToCoordinate(logical),
     );
 
-    const markersByPane = partitionMarkers(response.markers, response.panes);
-    const nextPaneIds = new Set(panes.map((p) => p.paneId));
+    // F3: refresh live refs for markers, lonePoints, and primary series colours before drawing
+    const markersByPane = partitionMarkers(resp.markers, resp.panes);
+    markersByPaneRef.current = markersByPane;
+    const nextLoneByPane: Record<string, readonly LonePoint[]> = {};
+    for (const pp of plot.panes) {
+      const collected: LonePoint[] = [];
+      for (const ps of pp.series) {
+        if (ps.kind === "line" && ps.lonePoints.length > 0) {
+          collected.push(...ps.lonePoints);
+        }
+      }
+      nextLoneByPane[pp.paneId] = collected;
+    }
+    lonePointsByPaneRef.current = nextLoneByPane;
+    for (const p of panes) {
+      const firstRef = p.series[0]?.refId;
+      primaryColorByPaneRef.current[p.paneId] =
+        (firstRef ? seriesColorMap[firstRef] : undefined) ?? themeRef.current.series[0];
+    }
+
+    const nextPaneIds = new Set(nextPaneOrder);
     const drawErrors: Record<string, string> = {};
 
+    suppressRangeChangeRef.current = true;
+    const mySuppressToken = ++suppressTokenRef.current;
     try {
       // #2232: clear crosshair BEFORE every setData()
       chart.clearCrosshairPosition?.();
@@ -614,8 +748,9 @@ function SyncedStackInner({
       for (const [oldPaneId, rt] of Array.from(runtimesRef.current.entries())) {
         if (nextPaneIds.has(oldPaneId)) continue;
         if (rt.slotDisposer) {
-          rt.slotDisposer();
+          const fn = rt.slotDisposer;
           rt.slotDisposer = null;
+          ignoreDisposed(fn);
         }
         for (const { series, primitive } of rt.primitives) {
           (series as any).detachPrimitive?.(primitive);
@@ -654,66 +789,31 @@ function SyncedStackInner({
           runtimesRef.current.set(paneDef.paneId, rt);
         }
 
-        const activeRefIds = new Set(paneDef.series.map((s) => s.refId));
-        for (const [oldRef, oldHandle] of Array.from(rt.seriesHandles.entries())) {
-          if (!activeRefIds.has(oldRef)) {
-            chart.removeSeries(oldHandle);
-            rt.seriesHandles.delete(oldRef);
-          }
-        }
-
+        // F4: add/update new series FIRST before removing old ones so an existing pane never hits 0 series
         for (const sDef of paneDef.series) {
           const prepSeries: PreparedSeries | undefined = prepPane?.series.find((ps) => ps.refId === sDef.refId);
           const color = seriesColorMap[sDef.refId] ?? themeRef.current.series[0];
+          const themeOpts = seriesThemeOptions(sDef.kind, sDef.area, color, themeRef.current);
           let handle: any = rt.seriesHandles.get(sDef.refId);
           if (!handle) {
             if (sDef.kind === "ohlc") {
-              handle = chart.addSeries(LWC.CandlestickSeries, { priceScaleId: "right" }, paneIdx);
+              handle = chart.addSeries(LWC.CandlestickSeries, { priceScaleId: "right", ...themeOpts }, paneIdx);
             } else if (sDef.area) {
               handle = chart.addSeries(
                 LWC.AreaSeries,
-                {
-                  priceScaleId: "right",
-                  lineColor: color,
-                  lineType: LWC.LineType.WithSteps,
-                  crosshairMarkerBackgroundColor: color,
-                },
+                { priceScaleId: "right", lineType: LWC.LineType.WithSteps, ...themeOpts },
                 paneIdx,
               );
             } else {
               handle = chart.addSeries(
                 LWC.LineSeries,
-                {
-                  priceScaleId: "right",
-                  color,
-                  lineWidth: 2,
-                  lineType: LWC.LineType.WithSteps,
-                  crosshairMarkerBackgroundColor: color,
-                },
+                { priceScaleId: "right", lineWidth: 2, lineType: LWC.LineType.WithSteps, ...themeOpts },
                 paneIdx,
               );
             }
             rt.seriesHandles.set(sDef.refId, handle);
-            if (!rt.primarySeries) {
-              rt.primarySeries = handle;
-              const prim = makeOverlayPrimitive(
-                () => (prepSeries?.kind === "line" ? prepSeries.lonePoints : []),
-                () => markersByPane[paneDef.paneId] ?? [],
-                () => {
-                  const b = brushRef.current;
-                  if (!b) return null;
-                  const x1 = mapperRef.current.timeToX(b[0]);
-                  const x2 = mapperRef.current.timeToX(b[1]);
-                  return x1 !== null && x2 !== null ? [x1, x2] : null;
-                },
-                () => mapperRef.current.timeToX,
-                () => handle,
-                () => themeRef.current,
-                color,
-              );
-              handle.attachPrimitive?.(prim);
-              rt.primitives.push({ series: handle, primitive: prim });
-            }
+          } else {
+            handle.applyOptions?.(themeOpts);
           }
 
           if (prepSeries) {
@@ -734,6 +834,55 @@ function SyncedStackInner({
           }
         }
 
+        // F4 & F5: now remove stale series; detach any primitive attached to a removed series
+        const activeRefIds = new Set(paneDef.series.map((s) => s.refId));
+        for (const [oldRef, oldHandle] of Array.from(rt.seriesHandles.entries())) {
+          if (!activeRefIds.has(oldRef)) {
+            rt.primitives = rt.primitives.filter(({ series, primitive }) => {
+              if (series === oldHandle) {
+                (series as any).detachPrimitive?.(primitive);
+                return false;
+              }
+              return true;
+            });
+            if (rt.primarySeries === oldHandle) {
+              rt.primarySeries = null;
+            }
+            chart.removeSeries(oldHandle);
+            rt.seriesHandles.delete(oldRef);
+          }
+        }
+
+        // F5: ensure primarySeries points to the pane's current first series and owns the live overlay primitive
+        const desiredPrimary = paneDef.series.length > 0 ? (rt.seriesHandles.get(paneDef.series[0].refId) ?? null) : null;
+        if (rt.primarySeries !== desiredPrimary) {
+          for (const { series, primitive } of rt.primitives) {
+            (series as any).detachPrimitive?.(primitive);
+          }
+          rt.primitives = [];
+          rt.primarySeries = desiredPrimary;
+          if (desiredPrimary) {
+            const paneIdForPrim = paneDef.paneId;
+            const prim = makeOverlayPrimitive(
+              () => lonePointsByPaneRef.current[paneIdForPrim] ?? [],
+              () => markersByPaneRef.current[paneIdForPrim] ?? [],
+              () => {
+                const b = brushRef.current;
+                if (!b) return null;
+                const x1 = mapperRef.current.timeToX(b[0]);
+                const x2 = mapperRef.current.timeToX(b[1]);
+                return x1 !== null && x2 !== null ? [x1, x2] : null;
+              },
+              () => mapperRef.current.timeToX,
+              () => (runtimesRef.current.get(paneIdForPrim)?.primarySeries as any) ?? null,
+              () => themeRef.current,
+              () => primaryColorByPaneRef.current[paneIdForPrim] ?? themeRef.current.series[0],
+            );
+            (desiredPrimary as any).attachPrimitive?.(prim);
+            rt.primitives.push({ series: desiredPrimary, primitive: prim });
+          }
+        }
+
         // Apply scale mode (NEVER calls priceScale.setVisibleRange, C8)
         const scaleMode: ScaleMode = paneDef.scaleMode ?? "linear";
         chart.priceScale("right", paneIdx)?.applyOptions?.({
@@ -745,8 +894,9 @@ function SyncedStackInner({
         // Wire F-3 drawing-layer slot (C6, C7)
         const slotFn = paneSlotsRef.current?.[paneDef.paneId];
         if (rt.slotDisposer) {
-          rt.slotDisposer();
+          const fn = rt.slotDisposer;
           rt.slotDisposer = null;
+          ignoreDisposed(fn);
         }
         if (slotFn) {
           const slotHandle: PaneSlotHandle = {
@@ -756,9 +906,9 @@ function SyncedStackInner({
             chart,
             primarySeries: rt.primarySeries,
             scaleMode,
-            timeframe: response.panes.find((p) => p.pane_id === paneDef.paneId)?.series[0]?.cadence ?? "1d",
+            timeframe: resp.panes.find((p) => p.pane_id === paneDef.paneId)?.series[0]?.cadence ?? "1d",
             setInteractive: (interactive: boolean) => {
-              chart.applyOptions?.({ handleScroll: interactive, handleScale: interactive });
+              ignoreDisposed(() => chart.applyOptions?.({ handleScroll: interactive, handleScale: interactive }));
             },
             timeToX: (ms: number) => mapperRef.current.timeToX(ms),
             xToTime: (px: number) => mapperRef.current.xToTime(px),
@@ -776,7 +926,16 @@ function SyncedStackInner({
         }
       }
 
-      chart.timeScale().fitContent?.();
+      lastPaneOrderRef.current = nextPaneOrder;
+
+      // F1: programmatic range update must not trigger another refetch;
+      // fitContent only on first draw / prop range / brush zoom, else preserve user's visible range.
+      if (fitMode === "fit" || !hasFittedRef.current) {
+        chart.timeScale().fitContent?.();
+        hasFittedRef.current = true;
+      } else if (prevVis && typeof prevVis.from === "number" && typeof prevVis.to === "number") {
+        chart.timeScale().setVisibleRange?.(prevVis);
+      }
       notifyAllViewListeners();
     } catch {
       for (const p of panes) {
@@ -786,10 +945,22 @@ function SyncedStackInner({
         rebuildAttemptedRef.current = true;
         setRebuildCount((c) => c + 1);
       }
+    } finally {
+      // LWC v5 fires subscribeVisibleLogicalRangeChange asynchronously on the next animation frame
+      // after setData/setVisibleRange/fitContent; hold suppression through that frame (verified in Chromium).
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => {
+          if (suppressTokenRef.current === mySuppressToken) {
+            suppressRangeChangeRef.current = false;
+          }
+        });
+      } else {
+        suppressRangeChangeRef.current = false;
+      }
     }
 
     setPaneDrawErrors(drawErrors);
-  }, [fromMs, notifyAllViewListeners, panes, response, seriesColorMap, toMs]);
+  }, [chartReady, notifyAllViewListeners, panes, responseState, seriesColorMap]);
 
   // Shift+drag brush selection on stack container
   const dragStartMsRef = useRef<number | null>(null);
@@ -825,15 +996,21 @@ function SyncedStackInner({
     }
   }, []);
 
-  // Keyboard navigation (Left/Right one bar of fastest series, Home/End to range ends)
+  // Keyboard navigation (Left/Right one bar of fastest series by native_step_ms, Home/End to range ends, F7)
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
       const resp = responseRef.current;
       if (!resp) return;
       let fastest: readonly number[] = [];
+      let bestStep = Number.POSITIVE_INFINITY;
       for (const p of resp.panes) {
         for (const s of p.series) {
-          if (s.timestamps_ms.length > fastest.length) fastest = s.timestamps_ms;
+          if (s.state !== "ok" || s.timestamps_ms.length === 0) continue;
+          const step = typeof s.native_step_ms === "number" && s.native_step_ms > 0 ? s.native_step_ms : Number.POSITIVE_INFINITY;
+          if (step < bestStep || (step === bestStep && s.timestamps_ms.length > fastest.length)) {
+            bestStep = step;
+            fastest = s.timestamps_ms;
+          }
         }
       }
       if (fastest.length === 0) return;
@@ -844,12 +1021,26 @@ function SyncedStackInner({
         nextMs = fastest[0];
       } else if (e.key === "End") {
         nextMs = fastest[fastest.length - 1];
-      } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-        const delta = e.key === "ArrowRight" ? 1 : -1;
-        let idx = cur === null ? (delta > 0 ? 0 : fastest.length - 1) : fastest.findIndex((t) => t >= cur);
-        if (idx === -1) idx = fastest.length - 1;
-        const targetIdx = Math.max(0, Math.min(fastest.length - 1, cur === null ? idx : idx + delta));
-        nextMs = fastest[targetIdx];
+      } else if (e.key === "ArrowRight") {
+        if (cur === null) {
+          nextMs = fastest[0];
+        } else {
+          const next = fastest.find((t) => t > cur);
+          nextMs = next !== undefined ? next : fastest[fastest.length - 1];
+        }
+      } else if (e.key === "ArrowLeft") {
+        if (cur === null) {
+          nextMs = fastest[fastest.length - 1];
+        } else {
+          let prev = fastest[0];
+          for (let i = fastest.length - 1; i >= 0; i--) {
+            if (fastest[i] < cur) {
+              prev = fastest[i];
+              break;
+            }
+          }
+          nextMs = prev;
+        }
       } else {
         return;
       }
@@ -894,7 +1085,7 @@ function SyncedStackInner({
         scope={scope}
         onZoomToSelection={(range) => {
           bus?.set({ rangeMs: [range[0], range[1]], brushMs: null }, "pointer");
-          void runQuery(range[0], range[1]);
+          void runQuery(range[0], range[1], "fit");
         }}
         onClear={() => bus?.set({ brushMs: null }, "pointer")}
         openInWorkbenchHref={openInWorkbenchHref}
