@@ -427,6 +427,18 @@ def test_the_day_of_the_pause_and_the_result_around_it():
     assert at_once["pause"] == "2026-01-01"                          # the money it began with is the first top
 
 
+def test_the_yardsticks_by_hand(monkeypatch):
+    """Two coins, four days of 24 hours, money 1,000 at the start. `trend_legs` holds 200 dollars of X from hour 1 to 49, `strong_weak` is short
+    100 of Y from 1 to 25. On average that is 200 x 48 / 96 = 100 of X and -100 x 24 / 96 = -25 of Y."""
+    prices = {c: replace(flat(96), usd=np.full(96, 1e9)) for c in ("X", "Y")}
+    s = Script([{"trend_legs": {"X": 0.4}, "strong_weak": {"Y": -0.2}}, {"trend_legs": {"X": 0.4}}, {}, {}], prices)
+    s.play(monkeypatch)
+    out, _, _ = book_report.play(s.player, 4)
+    mix, long = out["yardsticks"]["constant-mix"]["perps"], out["yardsticks"]["always-long"]["perps"]
+    assert mix["traded"] == pytest.approx(2 * 100 + 2 * 25) and long["traded"] == pytest.approx(2 * 1_000)
+    assert mix["average_exposure"] == pytest.approx(0.075 * 95 / 96, rel=1e-3) and long["average_exposure"] == pytest.approx(95 / 96, rel=2e-3)
+
+
 def test_up_to_which_size_it_may_be_read(monkeypatch):
     """Bought for 200 dollars in an hour with 50,000 of trade: 1% is 500, so two and a half times."""
     bars = replace(flat(30), usd=np.r_[1e9, 50_000.0, np.full(28, 1e9)])
@@ -472,6 +484,7 @@ def test_every_part_of_the_report_is_there(whole):
     assert set(got["results"]) == {f"{r}-{x}x" for r in ("taker", "maker") for x in ("1", "1.5", "2")}
     assert all(s["legs"] > 2 and s["alone"]["fills"] > 4 for s in got["strategies"].values()), got["strategies"]
     assert {"assumed-spread", "spot-price-proxy"} <= set(got["marks"]) and got["shocks"]["worst"] in got["shocks"]["found"]
+    assert set(got["yardsticks"]) == {"always-long", "constant-mix"} and got["yardsticks"]["constant-mix"]["spot"]["fills"] > 1
     assert got["beside"]["late"]["hours"] == 8 and got["beside"]["late"]["account_end"] != got["results"]["taker-1x"]["account_end"]
     assert got["size"]["times"] > 0 and got["limits"] == ["one_side", "gross", "shorts", "shock", "change_usd", "change_part", "order_usd"]
     fills_ = pd.read_parquet(folder / "one" / "fills.parquet")

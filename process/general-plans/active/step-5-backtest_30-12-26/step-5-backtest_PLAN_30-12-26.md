@@ -289,6 +289,7 @@ Close with a table: question, answer, source with date, confirmed or UNVERIFIED.
 - **What the blocked trades would have made:** each is followed in a replay of its own by the rules of its strategy until it ends, without limits. The report counts trades and the days on which they were asked.
 - Moves of the brake on the fall are decided once a day, at the decision.
 - The late run moves opening and enlarging by `late_hours`, spot too. No strategy turns a position around in one decision; one that did would do all of it later.
+- **The yardsticks of a book:** always long is the largest total in equal parts over its coins (spot: all the money, by the weights); the constant mix holds every day the dollars per coin that the headline held on average, long minus short, all strategies together.
 - The size: `fixed_notional` only. With `compounding` the shares between the strategies change with their results, and the report says so instead of a number.
 - `spec.py` now loads NumPy, because the settings of a strategy stand beside its rules. The test that forbade it keeps forbidding pandas, DuckDB and httpx. The API loads NumPy at its start anyway.
 - **The largest part of the time is opening the store** (0.8 seconds each on the PC, once per coin), not the replay: 92 days, 4 coins and 18 replays take 3 seconds.

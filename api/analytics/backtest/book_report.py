@@ -1,9 +1,11 @@
 """A strategy book from its description to its numbers: the runs that belong together, and what they say beside each other.
 
 The headline is the taker at the measured spread. Beside it: the other five cost cells, each strategy by itself, opening and enlarging hours
-later, stops without the rule for a wild hour, coins that leave at the worst price of their last day, and the trades that were blocked."""
+later, stops without the rule for a wild hour, coins that leave at the worst price of their last day, the trades that were blocked, and the
+two yardsticks of Step F, 1.3."""
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
@@ -64,11 +66,53 @@ class Player:
         return engine.replay(self.world.spot, self.moments, pocket.decide, account, cell, venue="hyperliquid", leverage=1.0, execution=spec.execution,
                              tiers=self.tiers, knowledge=self.known, spot=True, **how), pocket
 
-    def both(self, cell: costs.Cell, *, watch: Any = None, **how: Any) -> Played:
+    def both(self, cell: costs.Cell, *, watch: Any = None, watch_spot: Any = None, **how: Any) -> Played:
         perps, book = self.perps(cell, watch=watch, **how) if self.world.perps else (None, None)
         how.pop("wild", None)
-        spot, pocket = self.spot(cell, **how) if self.world.spot else (None, None)
+        spot, pocket = self.spot(cell, watch=watch_spot, **how) if self.world.spot else (None, None)
         return Played(perps, spot, book, pocket)
+
+
+class Average:
+    """The dollars per coin that a replay held on average, over all hours, all strategies added up; long minus short. With a size that moves
+    along, the parts of the account."""
+
+    def __init__(self, parts: bool) -> None:
+        self.parts, self.sum = parts, defaultdict(float)
+
+    def __call__(self, t: int, book: Mapping[str, float], account: float) -> None:
+        for leg, usd in book.items():
+            if account > 0:
+                self.sum[leg.split("/")[-1]] += usd / account if self.parts else usd
+
+    def per_hour(self, hours: int) -> dict[str, float]:
+        return {coin: total / hours for coin, total in sorted(self.sum.items())}
+
+
+def _yardsticks(player: Player, held: Mapping[str, Average], hours: int, told: Any) -> dict[str, Any]:
+    """Always long: the largest total, in equal parts over the coins (spot: all the money by the weights). Constant mix: every day the same
+    dollars per coin as the headline held on average. Both pay what the strategies pay."""
+    spec, out = player.spec, {}
+    moving = spec.sizing.mode == "compounding"
+    long = {"perps": dict.fromkeys(spec.coins, (spec.limits.gross or 1.0) / len(spec.coins)), "spot": spec.spot_season.rule.weights if spec.spot_season else {}}
+    for name in ("always-long", "constant-mix"):
+        runs = {}
+        for pocket, average in held.items():
+            world_, money = (player.world.perps, spec.initial_equity) if pocket == "perps" else (player.world.spot, spec.spot_season.money)
+            legs = {world_.coins.get(leg, leg): leg for leg in world_.legs}                  # one leg per coin is enough
+            parts = long[pocket] if name == "always-long" else average.per_hour(hours)
+            fixed = name == "constant-mix" and not (moving and pocket == "perps")
+
+            def decide(k: int, equity: float, parts=parts, legs=legs, money=money, fixed=fixed) -> dict[str, float]:
+                return {legs[c]: part if fixed else part * (equity if moving else money) for c, part in parts.items()}
+            try:
+                runs[pocket] = engine.replay(world_, player.moments, decide, Account(money), costs.HEADLINE, venue=spec.venue, leverage=spec.margin.leverage if pocket == "perps" else 1.0,
+                                             execution=spec.execution, tiers=player.tiers, knowledge=player.known, spot=pocket == "spot")
+            except engine.DataGap as e:                              # it holds a coin in hours where the strategies had none
+                runs[pocket] = str(e)
+        out[name] = {"not_possible": why} if (why := next((r for r in runs.values() if isinstance(r, str)), None)) else told(
+            Played(runs.get("perps"), runs.get("spot"), None, None))
+    return out
 
 
 def play(player: Player, days: int) -> tuple[dict[str, Any], dict[str, pd.DataFrame], frozenset[str]]:
@@ -87,13 +131,20 @@ def play(player: Player, days: int) -> tuple[dict[str, Any], dict[str, pd.DataFr
         out["account_start"], out["account_end"] = (sum(p[at] for p in out.values() if isinstance(p, dict)) for at in ("account_start", "account_end"))
         return out
 
-    head = player.both(costs.HEADLINE, watch=worst)
+    held = {pocket: Average(spec.sizing.mode == "compounding" and pocket == "perps") for pocket in ("perps", "spot") if getattr(player.world, pocket)}
+
+    def look(t: int, book: Mapping[str, float], account: float) -> None:
+        held["perps"](t, book, account)
+        if worst:
+            worst(t, book, account)
+
+    head = player.both(costs.HEADLINE, watch=look, watch_spot=held.get("spot"))
     results = {}
     for cell in costs.CELLS:
         results[f"{cell.role}-{cell.times:g}x"] = told(head if cell == costs.HEADLINE else player.both(cell))
     beside: dict[str, Any] = {"late": {"hours": spec.late_hours, **told(player.both(costs.HEADLINE, late=spec.late_hours))}}
     marks = set().union(*(r.marks for r in (head.perps, head.spot) if r is not None))
-    out: dict[str, Any] = {"results": results, "beside": beside, "limits": list(spec.limits.on)}
+    out: dict[str, Any] = {"results": results, "yardsticks": _yardsticks(player, held, hours, told), "beside": beside, "limits": list(spec.limits.on)}
     if head.spot:
         marks.add("spot-price-proxy")
     if head.perps:
