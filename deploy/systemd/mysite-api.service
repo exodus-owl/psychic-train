@@ -11,6 +11,7 @@ Slice=prod-core.slice
 WorkingDirectory=/opt/my_site
 Environment=SCREENER_DATA_ROOT=/var/lib/my_site
 Environment=SCREENER_CACHE_ROOT=/var/lib/my_site/cache
+Environment=SCREENER_PERP_LOG_PATH=/var/lib/my_site/perp/confirmations.jsonl
 Environment=SCREENER_WATCHLIST_PATH=/var/lib/my_site/lists/watchlist.json
 Environment=SCREENER_EQUITIES_PATH=/var/lib/my_site/lists/equities.json
 Environment=SCREENER_LAYOUT_PATH=/var/lib/my_site/lists/layout.json

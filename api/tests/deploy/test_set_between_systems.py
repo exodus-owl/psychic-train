@@ -20,12 +20,8 @@ NOW, DAY = datetime(2026, 12, 30, 12, tzinfo=timezone.utc), date(2026, 12, 30)
 SERIES, SUPPLY = "ohlcv:test:BTC:1h:close", "coingecko-supply"
 
 
-@pytest.mark.skipif(STEP != "make" and not (STEP == "" and sys.platform == "win32"), reason="on Windows: it needs its own lock")
-def test_make(tmp_path, monkeypatch):
-    monkeypatch.setattr(store, "DEFAULT_CODEC", None)
-    monkeypatch.delenv(store.KEY_NAME, raising=False)
-    data = tmp_path / "data"
-    monkeypatch.setattr(cache, "CACHE_ROOT", data / "cache")
+def fill(data: Path) -> None:
+    """A small data folder; `cache.CACHE_ROOT` stands in it already."""
     for name in ds.LISTS:
         (data / "lists").mkdir(parents=True, exist_ok=True)
         (data / "lists" / name).write_text("[]")
@@ -36,6 +32,15 @@ def test_make(tmp_path, monkeypatch):
     store.write(SUPPLY, {"rows": [{"id": "bitcoin"}]}, fetched_at=NOW)
     supply_archive.write_member(SUPPLY, DAY, "supply_inputs.json", store.encode_doc({"records": [7]}), {}, run_date=DAY)
     htf_store.publish_generation(dataset(), packet(), [packet()])
+
+
+@pytest.mark.skipif(STEP != "make" and not (STEP == "" and sys.platform == "win32"), reason="on Windows: it needs its own lock")
+def test_make(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DEFAULT_CODEC", None)
+    monkeypatch.delenv(store.KEY_NAME, raising=False)
+    data = tmp_path / "data"
+    monkeypatch.setattr(cache, "CACHE_ROOT", data / "cache")
+    fill(data)
     folder = FOLDER / "set" if STEP else tmp_path / "set"
     ds.make(data, folder)
     got = convert.convert(folder, store.key_of(KEY))

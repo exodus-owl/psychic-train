@@ -82,6 +82,11 @@ def test_only_one_user_has_something_to_log_in_with():
     assert {p for p, (owner, _, _) in layout.FOLDERS.items() if owner == "mysite-fetch"} == {f"{layout.BACKUP}/ack"}
 
 
+def test_the_age_of_the_backup_goes_from_the_watcher_to_the_api():
+    from api.data import backup_age
+    assert backup_age.BACKUP.as_posix() == layout.BACKUP and layout.FOLDERS[f"{DATA}/state/watch"] == ("mysite-watch", "mysite", 0o2750)
+
+
 def test_who_may_control_what():
     may = layout.MAY_CONTROL
     assert set(may) == {"mysite-deploy", "mysite-watch"} and may["mysite-watch"][0] == ("restart",)

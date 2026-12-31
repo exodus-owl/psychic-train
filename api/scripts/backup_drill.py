@@ -31,15 +31,18 @@ def direction_history(root: Path) -> str:
 
 def perp_confirmations(root: Path) -> str:
     from api.data.perp import confirmation_log
-    return f"{len(confirmation_log.read().events)} confirmations, the chain is whole"
+    got = confirmation_log.read()
+    if got.status not in ("ok", "empty"):
+        raise ds.Stop(f"{got.status}: {got.reason}")
+    return f"{len(got.records)} confirmations, the chain is whole"
 
 
 def research_store(root: Path) -> str:
     from api.data import catalog_store
     with catalog_store.reader() as con:
-        series = con.execute("SELECT series_id FROM raw_exchange LIMIT 1").fetchone()
+        series = con.execute("SELECT series_id FROM lake.obs_raw_exchange LIMIT 1").fetchone()
     if series is None:
-        raise ds.Stop("no series in raw_exchange")
+        raise ds.Stop("no price series in it")
     return f"{series[0]}: {len(catalog_store.latest([series[0]])):,} rows"
 
 
@@ -74,7 +77,7 @@ def job_queue(root: Path) -> str:
 # What, how it is read, and the path that says whether the set has it at all
 PARTS: dict[str, tuple[Reader, str]] = {
     "history of the compass": (direction_history, "direction/history.sqlite3"),
-    "confirmations of Perps": (perp_confirmations, "perp/"),
+    "confirmations of Perps": (perp_confirmations, "perp/confirmations.jsonl"),
     "research store": (research_store, ds.CATALOG),
     "Bitcoin Context": (bitcoin_context, "htf/current.json"),
     "CoinGecko files": (coingecko, "cache/pair_trading/coingecko/"),
@@ -95,6 +98,7 @@ def drill(folder: Path, target: Path, *, say=print) -> int:
     say(f"put back: {len(manifest['files'])} files, {sum(f['size'] for f in manifest['files'].values()) / 1e6:,.0f} MB, in {time.monotonic() - began:.0f} s")
     from api.data import cache
     os.environ["SCREENER_DATA_ROOT"], cache.CACHE_ROOT = str(target), target / "cache"
+    os.environ["SCREENER_PERP_LOG_PATH"] = str(target / "perp/confirmations.jsonl")
     bad = 0
     for name, (read, needs) in PARTS.items():
         if not any(p == needs or needs.endswith("/") and p.startswith(needs) for p in manifest["files"]):
