@@ -277,6 +277,28 @@ def _made_set(root: Path, text: str) -> Path:
     return root / "set"
 
 
+def test_o_only_the_real_site_fetches():
+    """Test j took the trial file away without telling `install.py`. The programs are there, but on GitHub no pages: so by hand."""
+    trial, names = Path("/etc/my_site/trial.env"), ["mysite-attention-refresh.service", "mysite-attention-voices.service"]
+    trial.write_text("SCREENER_REFRESH_WORKER=0\n")
+    for name in names:
+        assert sh("systemctl", "start", name).returncode == 0
+        assert sh("systemctl", "show", name, "-p", "ConditionResult", "--value").stdout.strip() == "no", name
+    pages = Path("/opt/my_site/web/.next/BUILD_ID")
+    pages.parent.mkdir(parents=True, exist_ok=True)
+    pages.write_text("made-up")
+    later = ["mysite-pair-collector.service", "mysite-attention-voices.timer", "mysite-pair-archive.timer"]
+    try:
+        text = install().stdout
+        assert "mysite-watch.timer runs from now on" in text and not any(n in text for n in later), text
+        trial.unlink()
+        text = install().stdout
+        assert all(f"{n} runs from now on: this is the real site" in text for n in later), text
+    finally:
+        pages.unlink()
+        trial.unlink(missing_ok=True)
+
+
 def test_o_the_data_is_put_with_the_right_owners(tmp_path):
     trial = Path("/etc/my_site/trial.env")
     assert not trial.exists()                                        # test j took it away

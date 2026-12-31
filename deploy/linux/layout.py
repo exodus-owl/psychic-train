@@ -73,14 +73,20 @@ STORE_KEY, STORE_KEY_FILES = "PAIR_TRADING_STORE_KEY", ("api.env", "pair-trading
 # Key file -> the names that must get a value. `[]`: nothing secret, may stay empty.
 KEY_FILES: dict[str, list[str]] = {
     "api.env": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "LSE_API_KEY", "FRED_API_KEY", STORE_KEY],
+    "attention.env": ["NARRATIVE_GITHUB_TOKEN", "NARRATIVE_YOUTUBE_KEY", "NARRATIVE_NEYNAR_KEY", "NARRATIVE_MONID_KEY",
+                      "PAIR_TRADING_COINGECKO_DEMO_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
     "collector.env": [],
     "narrative.env": ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_AI_TOKEN", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
     "pair-trading.env": ["PAIR_TRADING_COINGECKO_DEMO_KEY", STORE_KEY],
     "research-worker.env": [],
     "sync.env": ["GITHUB_READ_TOKEN"],
-    "watch.env": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
+    "watch.env": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEARTBEAT_PING_KEY"],
     "web.env": [],
 }
+
+# What fetches, speaks or calculates. Off as long as TRIAL is there; the move is: remove that file, and `install.py --apply`.
+AFTER_THE_MOVE = ("mysite-pair-collector.service", "mysite-narrative-bot.service", "mysite-research-worker.service",
+                  "mysite-pair-archive.timer", "mysite-attention-refresh.timer", "mysite-attention-voices.timer")
 
 # What a user may do with which programs. Everybody else whose name begins with `mysite` may do nothing.
 MAY_CONTROL: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {

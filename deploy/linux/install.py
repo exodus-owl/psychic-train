@@ -203,6 +203,9 @@ def programs(address: str) -> Iterator[Step]:
         for name in ("mysite-watch.timer", "mysite-sync-main.timer", "mysite-backup.timer"):
             if run("systemctl", "is-enabled", name, check=False).stdout.strip() != "enabled":
                 yield f"{name} runs from now on", lambda name=name: run("systemctl", "enable", "--now", name)
+        for name in () if layout.TRIAL.exists() else layout.AFTER_THE_MOVE:
+            if run("systemctl", "is-enabled", name, check=False).stdout.strip() != "enabled":
+                yield f"{name} runs from now on: this is the real site", lambda name=name: run("systemctl", "enable", "--now", name)
 
 
 # --- firewall ---------------------------------------------------------------------------------------------------------

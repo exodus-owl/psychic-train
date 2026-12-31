@@ -17,7 +17,7 @@ import httpx
 from api.data import backup_age, cache
 from api.data.supervisor_store import SupervisorStore, default_store_path
 from api.data.telegram_notifier import TelegramNotifier
-from api.scripts import probe_api_health
+from api.scripts import heartbeat, probe_api_health
 
 UNITS = {"api": "mysite-api.service", "web": "mysite-web.service", "pair_collector": "mysite-pair-collector.service"}
 SECOND_LOOK = 30.0                                                 # seconds a restarted program gets before the second look
@@ -38,6 +38,7 @@ def look(address: str, store: SupervisorStore, notifier: TelegramNotifier, trans
 
 def watch(address: str, *, transport: httpx.BaseTransport | None = None, notifier: TelegramNotifier | None = None,
           sleep: Callable[[float], None] = time.sleep) -> int:
+    heartbeat.ping("host")                                         # first: it says that the machine and its network live
     if systemctl("is-enabled", UNITS["api"]) != "enabled":
         print("the site is not switched on yet: nothing to watch")
         return 0
@@ -54,12 +55,18 @@ def watch(address: str, *, transport: httpx.BaseTransport | None = None, notifie
         print("the pages are being replaced by an update: not restarted")       # it stops and starts them itself
         down.remove("web")
     if not down:
-        return int(result["exit_code"])
+        return _told(result)
     for target in down:
         print(f"DOWN: {target}: restarting {UNITS[target]}", flush=True)
         systemctl("restart", UNITS[target])
     sleep(SECOND_LOOK)
-    return int(look(address, store, notifier, transport)["exit_code"])
+    return _told(look(address, store, notifier, transport))
+
+
+def _told(result: dict[str, Any]) -> int:
+    code = int(result["exit_code"])
+    heartbeat.ping("api", failed=None if code == 0 else str(result["reason"] or "not well"))
+    return code
 
 
 def main() -> int:
