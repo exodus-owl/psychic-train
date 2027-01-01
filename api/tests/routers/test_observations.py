@@ -387,9 +387,13 @@ def test_observations_filter_and_running_bar_over_http(client, isolated_root):
     assert r_upd.status_code == 200
     assert r_upd.json()["observation"]["rev"] == 2
     assert r_upd.json()["observation"]["text"] == "n1-edited"
-    client.post("/api/observations", json={"revision": 2, "pillar": "general", "kind": "picture", "text": "p1"})
+    for rev, pillar, kind, text in ((2, "asset_selector", "note", "other pillar"), (3, "btc_war_room", "picture", "other kind")):
+        assert client.post("/api/observations", json={"revision": rev, "pillar": pillar, "kind": kind, "text": text}).status_code == 200
     r_filt = client.get("/api/observations?pillar=btc_war_room&kind=note")
     assert r_filt.status_code == 200
     assert len(r_filt.json()["observations"]) == 1
     assert r_filt.json()["observations"][0]["text"] == "n1-edited"
+    texts = lambda query: {o["text"] for o in client.get(f"/api/observations?{query}").json()["observations"]}
+    assert texts("") == {"n1-edited", "other pillar", "other kind"}
+    assert texts("pillar=btc_war_room") == {"n1-edited", "other kind"} and texts("kind=note") == {"n1-edited", "other pillar"}
     assert client.get("/api/observations?pillar=bogus").status_code == 422
