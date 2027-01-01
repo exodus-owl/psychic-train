@@ -5,12 +5,7 @@ import pytest
 from scipy.cluster.vq import ClusterError
 
 from api.analytics.backtest.validation import neff
-
-
-def family(sizes: list[int], seed: int, days: int = 1000, inside: float = 0.7) -> np.ndarray:
-    luck = np.random.default_rng(seed)
-    return np.column_stack([np.sqrt(inside) * common + np.sqrt(1 - inside) * luck.normal(0, 1, days)
-                            for size in sizes for common in [luck.normal(0, 1, days)] for _ in range(size)])
+from api.tests.analytics.backtest.validation.made_up import family
 
 
 @pytest.mark.parametrize("k", range(1, 9))
@@ -25,7 +20,7 @@ def test_uneven_copies_and_few():
     assert neff.groups(nine_and_one, 1).count == 2
     one = np.random.default_rng(2).normal(0, 1, 500)
     assert neff.groups(np.column_stack([one] * 10), 1).count == 1
-    assert neff.groups(one[:, None], 1).count == 1
+    assert neff.groups(one[:, None], 1).count == 1 and neff.groups(one[:59, None], 1) is None and neff.groups(np.ones((90, 1)), 1) is None
     assert neff.groups(np.random.default_rng(3).normal(0, 1, (500, 2)), 1) == neff.Groups((0, 1))
     assert neff.groups(np.random.default_rng(3).normal(0, 1, (59, 2)), 1) is None
     assert neff.groups(np.column_stack([one, np.zeros(500)]), 1) is None

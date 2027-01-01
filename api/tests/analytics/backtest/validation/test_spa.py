@@ -8,7 +8,7 @@ from api.analytics.backtest.validation.spa import holm, spa, with_lost_tries
 from api.tests.analytics.backtest.validation.made_up import beyond_holding, follower, share_that_passes
 
 
-def readable(d: np.ndarray, seed: int, draws: int) -> tuple[list[float], list[float]]:
+def readable(d: np.ndarray, seed: int, draws: int) -> tuple[list[float], list[float], list[float]]:
     """The same test with loops, day by day, as it stands in the papers."""
     days, versions = d.shape
     size = next(n for n in range(1, days + 1) if n ** 3 >= days)
@@ -23,19 +23,20 @@ def readable(d: np.ndarray, seed: int, draws: int) -> tuple[list[float], list[fl
     p, left, highest = [0.0] * versions, list(range(versions)), 0.0
     while left:
         top = max(left, key=lambda j: t[j])
-        as_good = sum(max((x[j] - centre[j]) / spread[j] for j in left) >= t[top] - 1e-12 for x in drawn)
+        as_good = sum(max([0, *((x[j] - centre[j]) / spread[j] for j in left)]) >= max(t[top], 0) - 1e-12 for x in drawn)
         highest = p[top] = max(highest, (1 + as_good) / (draws + 1))
         left.remove(top)
-    return p, t
+    return p, t, sorted(max([0, *((x[j] - centre[j]) / spread[j] for j in range(versions))]) for x in drawn)
 
 
-@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize("seed", range(200))
 def test_the_fast_test_is_the_readable_one(seed):
     luck = np.random.default_rng(seed)
     days, versions = int(luck.integers(40, 140)), int(luck.integers(1, 6))
     d = luck.standard_t(4, (days, versions)) * 0.01 + luck.normal(0, 0.003, versions)
-    fast, (p, t) = spa(d, seed=seed, draws=200), readable(d, seed, 200)
+    fast, (p, t, best) = spa(d, seed=seed, draws=41), readable(d, seed, 41)
     assert np.allclose(fast.p, p, atol=1e-12) and np.allclose(fast.distance, t, rtol=1e-10)
+    assert fast.line_90 == pytest.approx(best[36]) and fast.line_95 == pytest.approx(best[38])
 
 
 def test_the_same_numbers_on_every_machine():
@@ -43,19 +44,30 @@ def test_the_same_numbers_on_every_machine():
     assert [round(x * 10_001) for x in spa(d, seed=11).p] == EXPECTED
 
 
-EXPECTED = [71, 7777, 71]
+EXPECTED = [71, 10_001, 71]
 
 
 def test_a_second_good_version_is_not_hidden_and_a_bad_one_is_no_rival():
     luck = np.random.default_rng(5)
     noise = luck.normal(0, 0.01, (730, 4))
     noise -= noise.mean(0)
-    two = spa(noise + np.array([0.0030, 0.0020, 0.0, 0.0]), seed=1, draws=2000)
-    assert two.best == 0 and two.p[0] < 0.01 and two.p[1] < 0.01 and two.p[2] > 0.3
+    d = noise + np.array([0.0030, 0.0008, 0.0, 0.0])
+    two, without_first = spa(d, seed=1, draws=2000), spa(d[:, 1:], seed=1, draws=2000)
+    assert two.best == 0 and two.p[0] < 0.01 and two.p[2] > 0.3
+    assert two.p[1] == without_first.p[0] < spa(np.column_stack([d[:, 1], noise]), seed=1, draws=2000).p[0], "the first is out of its way"
     assert (np.diff(two.p[np.argsort(-two.distance)]) >= 0).all()
     alone = spa(noise[:, :1] + 0.0007, seed=1, draws=2000).p[0]
     terrible = np.column_stack([noise[:, 0] + 0.0007, noise[:, 1:] - 0.01])
     assert spa(terrible, seed=1, draws=2000).p[0] == pytest.approx(alone, abs=0.002)
+
+
+def test_nothing_below_the_yardstick_is_ever_shown():
+    luck = np.random.default_rng(1)
+    for mean in (-0.0001, -0.001, -0.05):
+        got = spa(luck.normal(mean, 0.01, (200, 1)) - 0.002, seed=1, draws=500)
+        assert got.p[0] == 1.0 and got.line_95 >= got.line_90 >= 0
+    pair = spa(np.column_stack([luck.normal(0.004, 0.01, 400), luck.normal(-0.01, 0.01, 400)]), seed=1, draws=500)
+    assert pair.p[0] < 0.01 and pair.p[1] == 1.0
 
 
 def test_a_version_equal_to_its_yardstick_shows_nothing():
@@ -74,10 +86,13 @@ def test_a_lost_try_is_a_version_without_skill():
     d = np.random.default_rng(2).normal(0.001, [0.01, 0.02, 0.05], (500, 3))
     more = with_lost_tries(d, [4, 5])
     assert more.shape == (500, 5) and (more[:, :3] == d).all() and not (more[:, 3] == more[:, 4]).all()
-    middle = d[:, 1] - d[:, 1].mean()
-    assert set(more[:, 3]) <= set(middle) and more[:, 3].std() == pytest.approx(0.02, rel=0.15)
+    assert abs(more[:, 3:].mean(0)).max() < 1e-17 and more[:, 3].std() == pytest.approx(0.02, rel=0.15)
+    assert np.isin(np.round(more[:, 3] - more[0, 3], 12), np.round(d[:, 1][:, None] - d[:, 1], 12)).all()
     assert (with_lost_tries(d, [4])[:, 3] == more[:, 3]).all() and with_lost_tries(d, []) is not None
-    assert spa(more, seed=1, draws=2000).p[0] >= spa(d, seed=1, draws=2000).p[0]
+    for seed in range(30):                                            # every lost try costs something, whatever its seed
+        good = np.random.default_rng(seed).normal(0.0011, 0.01, (400, 1))
+        alone, beside = spa(good, seed=1, draws=400), spa(with_lost_tries(good, [seed, seed + 100, seed + 200]), seed=1, draws=400)
+        assert (beside.p[0] > alone.p[0] or alone.p[0] in (1.0, 1 / 401)) and beside.p[1:].min() == 1.0
 
 
 def test_blocks_stay_together_and_run_round():

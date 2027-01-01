@@ -10,7 +10,7 @@ from api.analytics.backtest.validation.pbo import parts, pbo
 
 
 def test_number_of_parts():
-    assert [parts(n) for n in (1461, 320, 319, 280, 80, 79)] == [16, 16, 14, 14, 4, None]
+    assert [parts(n) for n in (1461, 320, 319, 280, 80, 79)] == [16, 16, 14, 14, 4, None] and parts(1461, 15) == 14
 
 
 def test_the_best_everywhere_and_the_count():

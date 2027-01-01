@@ -19,7 +19,7 @@ class Overfitting:
 
 def parts(days: int, wanted: int = 16) -> int | None:
     """The largest even number of parts, at most 16 and at least 4, that leaves 20 days in each."""
-    return next((s for s in range(wanted, 3, -2) if days // s >= LEAST_DAYS), None)
+    return next((s for s in range(wanted // 2 * 2, 3, -2) if days // s >= LEAST_DAYS), None)
 
 
 def pbo(returns: np.ndarray, wanted: int = 16) -> Overfitting | None:

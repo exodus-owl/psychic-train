@@ -5,9 +5,17 @@ import sys
 
 import numpy as np
 
+from api.analytics.backtest.validation import neff
 from api.analytics.backtest.validation.spa import spa
 
 YEAR = 365
+
+
+def family(sizes: list[int], seed: int, days: int = 1000, inside: float = 0.7) -> np.ndarray:
+    """Groups of tries: 0.7 alike within a group, nothing in common between groups."""
+    luck = np.random.default_rng(seed)
+    return np.column_stack([np.sqrt(inside) * common + np.sqrt(1 - inside) * luck.normal(0, 1, days)
+                            for size in sizes for common in [luck.normal(0, 1, days)] for _ in range(size)])
 
 
 def markets(runs: int, days: int, luck: np.random.Generator, sharpe: float = 1.0) -> np.ndarray:
@@ -68,6 +76,7 @@ def follower(runs: int, draws: int, direction: int, seed: int) -> float:
 
 if __name__ == "__main__":
     many, draws = int(sys.argv[1]) if len(sys.argv) > 1 else 2_000, 2_000
+    print("number of ideas found, of 50:", {k: sum(neff.groups(family([5] * k, s), s).count == k for s in range(50)) for k in range(1, 9)}, flush=True)
     print("years versions luck edge-1.0 edge-1.5 (line 10 %)")
     for years in (2, 4):
         for versions in (1, 3, 10):

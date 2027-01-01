@@ -45,6 +45,20 @@ def test_the_hurdle_of_drawing_again():
     assert many.hurdle == max(many.by_formula, many.by_drawing) >= many.by_formula
 
 
+def test_how_far_the_groups_lie_apart():
+    x = np.random.default_rng(3).normal([.0, .0, .003, .006], .01, (400, 4))
+    means = [(x[:, 0] + x[:, 1]) / 2, x[:, 2], x[:, 3]]
+    ratios = [m.mean() / m.std(ddof=1) for m in means]
+    assert dsr.variance(x, (0, 0, 1, 2)) == pytest.approx(sum((v - fmean(ratios)) ** 2 for v in ratios) / 2) and dsr.variance(x, (0, 0, 1, 2)) > 1 / 399
+    assert dsr.variance(np.column_stack([x[:, 0], x[:, 0] * 2]), (0, 1)) == 1 / 399
+
+
+def test_no_number_when_its_own_error_is_zero():
+    x = np.array([1.0] + [0.0] * 9)                                   # two values only: the error is exactly zero at a ratio of 2 / skewness
+    x += 2 / (0.8 / 0.3) * x.std(ddof=1) - x.mean()
+    assert dsr.psr(x, 0) is None and dsr.psr(x + 0.01, 0) is not None
+
+
 @pytest.mark.parametrize("x", [np.array([1.0]), np.array([]), np.zeros(50), np.full(50, .1)])
 def test_no_number_when_the_days_cannot_tell(x):
     assert dsr.psr(x, 0) is None

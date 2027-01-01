@@ -25,15 +25,26 @@ def test_the_error_is_right_when_nothing_differs():
     assert .03 <= wrong / 600 <= .09
 
 
+def test_days_that_hang_together_do_not_fool_it():
+    luck, wrong, naive = np.random.default_rng(9), 0, 0
+    for _ in range(300):
+        x = luck.normal(0, 1, (1600, 2))
+        for k in range(1, 1600):
+            x[k] += 0.5 * x[k - 1]
+        wrong, naive = wrong + (sharpe_difference(x[100:, 0], x[100:, 1]).p < 0.05), naive + (sharpe_difference(x[100:, 0], x[100:, 1], 0).p < 0.05)
+    assert wrong / 300 <= .11 < .17 <= naive / 300
+
+
 def test_sees_a_real_difference_and_does_not_care_about_size_or_order():
     luck = np.random.default_rng(6)
     a, b = luck.normal(.15, 1, 1500), luck.normal(0, 1, 1500)
-    one, two, big = sharpe_difference(a, b), sharpe_difference(b, a), sharpe_difference(a * 1e6, b)
+    one, two, big = sharpe_difference(a, b), sharpe_difference(b, a), sharpe_difference(a * 1e6, b * 1e-7)
     assert one.p < .01 and one.value == pytest.approx(-two.value) and big.z == pytest.approx(one.z)
 
 
 def test_nothing_to_compare():
     a = np.random.default_rng(1).normal(0, 1, 100)
     assert sharpe_difference(a, a) is None and sharpe_difference(a, np.zeros(100)) is None and sharpe_difference(a, 2 * a) is None
-    with pytest.raises(ValueError):
-        sharpe_difference(a, a[:99])
+    for bad in (a[:99], np.where(np.arange(100) == 5, np.nan, a)):
+        with pytest.raises(ValueError):
+            sharpe_difference(a, bad)

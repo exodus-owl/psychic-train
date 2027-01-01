@@ -1,7 +1,7 @@
 """The main test of Step 6 (plan, D2): how often does pure luck give a best version as good as ours?
 
 Hansen (2005), superior predictive ability: every version divided by its own spread, and a version that is clearly worse than the
-yardstick does not count as a rival. Step by step (Romano and Wolf 2016, algorithm 4.1), so that a second good version is not
+yardstick does not count as a rival. Nothing below the yardstick is ever shown: both our best and that of luck are at least 0. Step by step (Romano and Wolf 2016, algorithm 4.1), so that a second good version is not
 hidden behind the first: every version gets a p-value of its own, adjusted for all that were tried together."""
 from __future__ import annotations
 
@@ -42,10 +42,10 @@ def spa(differences: np.ndarray, *, seed: int, draws: int = DRAWS, block: int | 
     luck = np.where(moves, (drawn - np.where(rival, mean, 0.0)) / safe, 0.0)
 
     order = np.argsort(-distance, kind="stable")
-    left = np.maximum.accumulate(luck[:, order[::-1]], axis=1)[:, ::-1]   # column k: the best of luck among versions k, k+1, ...
+    left = np.maximum(np.maximum.accumulate(luck[:, order[::-1]], axis=1)[:, ::-1], 0)  # column k: the best of luck among versions k, k+1, ...
     p, so_far = np.empty(len(order)), 0.0
     for k, j in enumerate(order):
-        so_far = max(so_far, (1 + np.count_nonzero(left[:, k] >= distance[j] - 1e-12)) / (draws + 1))
+        so_far = max(so_far, (1 + np.count_nonzero(left[:, k] >= max(distance[j], 0) - 1e-12)) / (draws + 1))
         p[j] = so_far
     line_90, line_95 = np.quantile(left[:, 0], [0.90, 0.95])
     return Spa(distance, p, int(order[0]), float(line_90), float(line_95), size)
@@ -53,13 +53,15 @@ def spa(differences: np.ndarray, *, seed: int, draws: int = DRAWS, block: int | 
 
 def with_lost_tries(differences: np.ndarray, seeds: list[int]) -> np.ndarray:
     """A try whose result was lost counts as a version without skill (plan, D4): the days of the version with the middle spread,
-    without its mean and drawn again in blocks, once per lost try."""
+    drawn again in blocks, once per lost try. Its mean is taken away after the draw: so it always stands at exactly 0, never ahead of a
+    version that earned something and never so far behind that it is no rival."""
     d = np.asarray(differences, float)
     if not seeds:
         return d
     spread = d.std(0, ddof=1)
     middle = d[:, int(np.argsort(spread, kind="stable")[(len(spread) - 1) // 2])]
-    return np.column_stack([d, *(blocks.redraw(middle - middle.mean(), s) for s in seeds)])
+    lost = [blocks.redraw(middle, s) for s in seeds]
+    return np.column_stack([d, *(x - x.mean() for x in lost)])
 
 
 def holm(p: list[float]) -> list[float]:

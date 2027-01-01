@@ -110,10 +110,10 @@ def _top(correlation: np.ndarray, seed: int) -> np.ndarray | None:
 def groups(returns: np.ndarray, seed: int) -> Groups | None:
     """`returns`: a row per day, a column per completed try. None with fewer than 60 days or a try that never moves."""
     days, n = returns.shape
-    if n == 1:
-        return Groups((0,))
     if days < LEAST_DAYS or (returns.std(0) <= 1e-12 * np.abs(returns).max(0)).any():
         return None
+    if n == 1:
+        return Groups((0,))
     raw = np.corrcoef(returns, rowvar=False)
     c = denoise(raw, noise_edge(np.linalg.eigvalsh(raw), days / n))
     if c[~np.eye(n, dtype=bool)].min() >= COLLAPSE:

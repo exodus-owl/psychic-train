@@ -32,12 +32,14 @@ def sharpe_difference(first: np.ndarray, second: np.ndarray, lags: int = LAGS) -
     a, b = np.asarray(first, float), np.asarray(second, float)
     if a.shape != b.shape or a.ndim != 1 or len(a) < 60:
         raise ValueError("two series of the same days, 60 or more")
+    if not (np.isfinite(a).all() and np.isfinite(b).all()):
+        raise ValueError("every day needs a number")
     ma, mb, qa, qb = a.mean(), b.mean(), (a * a).mean(), (b * b).mean()
     va, vb = a.var(), b.var()
-    if min(va, vb) <= 1e-24 * max(qa, qb):
+    if va <= 1e-24 * qa or vb <= 1e-24 * qb:
         return None
     slope = np.array([qa / va ** 1.5, -qb / vb ** 1.5, -ma / (2 * va ** 1.5), mb / (2 * vb ** 1.5)])
-    variance = float(slope @ long_run(np.column_stack([a, b, a * a, b * b]), lags) @ slope) / (len(a) - 4)
+    variance = float(slope @ long_run(np.column_stack([a, b, a * a, b * b]), lags) @ slope) / (len(a) - 4)   # 4 means are estimated: a little wider, as in their paper
     if variance <= 1e-20:
         return None
     value, error = float(ma / sqrt(va) - mb / sqrt(vb)), sqrt(variance)
