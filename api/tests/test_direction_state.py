@@ -299,7 +299,7 @@ def test_a_listed_source_counts_for_the_health_line_only_when_the_model_uses_it(
     real = direction_sources.build_catalogue
     def broken(today=None):
         return [{**s, 'status': 'ok'} if s['id'] not in direction_sources.LISTED else
-                {**s, 'status': 'unavailable', 'value': None, 'data_day': '2027-01-01'} for s in real(today)]
+                {**s, 'status': 'unavailable', 'value': None, 'data_day': '2099-01-01'} for s in real(today)]
     monkeypatch.setattr(direction_sources, 'build_catalogue', broken)
     health = client.get('/api/direction').json()['chart_health']
-    assert '2027' not in json.dumps(health) and 'partial' not in json.dumps(health)
+    assert '2099' not in json.dumps(health) and 'partial' not in json.dumps(health)
