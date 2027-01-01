@@ -136,10 +136,14 @@
   color: var(--danger, #b42318);
 }
 
-/* A chart follows a narrower window one moment later than the page; until then it may not make the page wider */
+/* A chart follows a narrower window one moment later than the page; until then it may not make the page wider.
+   Only the drawing itself: notes, readouts and buttons of the stack stand outside this element. */
+.wb-stack-wrap .quant-stack__canvas {
+  overflow-x: clip;
+}
+
 .wb-stack-wrap {
   min-width: 0;
-  overflow-x: clip;
   min-height: 380px;
   border: 1px solid var(--rule);
   border-radius: 6px;

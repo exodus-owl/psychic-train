@@ -77,15 +77,15 @@ test.describe("Workbench page (Step 3 PR 4)", () => {
       expect(box, `stack container box at ${vw}px`).not.toBeNull();
       expect(box!.y, `first-screen top at ${vw}px`).toBeLessThanOrEqual(maxTop);
       // A chart that has not followed the narrower window yet is as wide as it was: that may never make the page wider
-      const overflow = await page.evaluate((stack) => {
+      const overflow = await page.evaluate(() => {
         const late = document.createElement("div");
         late.style.cssText = "width: 2000px; height: 1px";
-        document.querySelector(stack)!.append(late);
+        document.querySelector('[data-testid="quant-stack-canvas"]')!.append(late);
         const root = document.documentElement;
         const seen = { scrollWidth: root.scrollWidth, clientWidth: root.clientWidth };
         late.remove();
         return seen;
-      }, budget.main_surface_selector);
+      });
       expect(overflow.scrollWidth, `no horizontal overflow at ${vw}px`).toBeLessThanOrEqual(
         overflow.clientWidth,
       );
