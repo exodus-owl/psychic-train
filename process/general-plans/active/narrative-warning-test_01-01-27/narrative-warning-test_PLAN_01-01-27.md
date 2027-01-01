@@ -5,7 +5,7 @@
 
 ## In plain words
 
-Two studies of the literature say: a crowd around a coin does not tell that it will rise, but it may tell that wild weeks or a fall come. Some signs of a crowd have years of history for free. We test those on the past, with rules fixed here. The result says something about a **warning**. It says nothing about whether a source measures narrative or mindshare well: no source is removed or loses weight because of it.
+Two studies of the literature say: a crowd around a coin does not tell that it will rise, but it may tell that wild weeks or a fall come. Some signs of a crowd have years of history for free (trades and funding from 2020, open interest from December 2021). We test those on the past, with rules fixed here. The result says something about a **warning**. It says nothing about whether a source measures narrative or mindshare well: no source is removed or loses weight because of it.
 
 ## What cannot be tested yet
 
@@ -15,52 +15,59 @@ Telegram, Reddit, news, YouTube, TikTok and Farcaster have days or weeks of hist
 
 | What | From | Size |
 |---|---|---|
-| Candles of a day: price, dollars, number of trades, share of buyers | Binance Vision, USD-M, monthly files, all 935 USDT markets, also those that disappeared | measured for BTC 0.18 MB; all together under 0.2 GB |
+| Candles of a day: prices, high and low, dollars, number of trades | Binance Vision, USD-M, monthly files, all 935 USDT markets, also those that disappeared | BTC 0.18 MB; all together under 0.2 GB |
 | Funding | same, monthly files | under 0.1 GB |
-| Open interest in coins, all accounts and large traders, one file a week (Sunday) | same, `metrics`, only for a coin in a week in which it takes part, and the four Sundays before | about 6 KB a file, estimated under 0.6 GB |
-| Wikipedia views by people (`agent=user`), English | Wikimedia, the article list we have; only coins on it | small |
+| Open interest in coins, all accounts and large traders, one file a week (Sunday) | same, `metrics`, only for a coin in a week in which it takes part, and the four Sundays before. **It begins on 1 December 2021** (looked up for twelve coins; only BTC goes back to September 2020) | about 6 KB a file, estimated under 0.6 GB |
+| Wikipedia views by people (`agent=user`), English | Wikimedia, the article list we have | small |
 
-Terms of Binance Vision 1.1 (21-12-26), clause 4.2, allow this for the owner's own use. Nothing goes into the live stores: one folder of its own on the PC, not in git. Coins on excluded venues do not matter here; only Binance is read.
+Terms of Binance Vision 1.1 (21-12-26), clause 4.2, allow this for the owner's own use. Nothing goes into the live stores: one folder of its own on the PC, not in git.
+
+**What is known on a Sunday:** everything with a time before Monday 00:00 UTC. The last candle is that of Sunday; funding with the stamp Monday 00:00 is left out; the last reading of `metrics` is that of 23:55 or earlier the same day.
 
 ## Who takes part
 
-Each Sunday (UTC, after the close): the 76 USDT markets with the most dollars traded in the 30 days before, with at least 60 days of candles, without stablecoins, gold, stocks and indices (the list of excluded names is saved before the calculation). Chosen with what was known that day, so dead coins take part. A market that stops trading in the week after: its last price counts, and the week counts as a fall if that price is at or below the line of Y2. How often this happens is reported.
+Each Sunday: the 76 USDT markets with the most dollars traded in the 30 days before, with at least 60 days of candles, without stablecoins, gold, stocks and indices (the list of excluded names is saved before the calculation, and is made from names only). Chosen with what was known that day, so dead coins take part.
 
-## The six signs, all known on that Sunday
+## The five signs
 
-Ratio = ln(mean of the last 7 days / mean of the last 30 days). High = more crowded.
+Ratio = ln(sum of the last 7 days / 7) - ln(sum of the last 30 days / 30). High = more crowded.
 
-| # | Sign | Exactly |
-|---|---|---|
-| S1 | More trades | ratio of the number of trades |
-| S2 | Smaller trades | minus the ratio of dollars per trade |
-| S3 | More open futures | ln(open interest in coins on Sunday / mean of the four Sundays before), last reading of each day |
-| S4 | Buyers pay more | mean funding of 7 days, per day |
-| S5 | The public more bullish than large traders | ln(`count_long_short_ratio`) − ln(`sum_toptrader_long_short_ratio`), last reading |
-| S6 | More people read about it | ratio of Wikipedia views, for coins with an article |
+| # | Sign | Exactly | Beside it, more than the controls below |
+|---|---|---|---|
+| S1 | Many small trades | ratio of the number of trades. Because the ratio of dollars is a control, this is the same question as "smaller trades"; so that is no sign of its own any more | ratio of dollars traded |
+| S2 | More money traded | ratio of dollars traded | nothing |
+| S3 | More open futures | ln(open interest in coins on Sunday) - ln(mean of the four Sundays before) | ratio of dollars traded |
+| S4 | Buyers pay more | mean funding per day over 7 days | ratio of dollars traded |
+| S5 | The public more bullish than large traders | ln(`count_long_short_ratio`) - ln(`sum_toptrader_long_short_ratio`) | ratio of dollars traded |
 
-Each sign becomes a rank among the coins of that day, as a normal score. A missing sign is left out, never filled.
+Each sign becomes a rank among the coins of that day, as a normal score. A sign that is missing, or that has a zero where a logarithm is taken, is left out for that coin and week, never filled.
+
+**Wikipedia gets no verdict.** Our list of articles is made from coins that still live, so it knows who survived. Its numbers are calculated in the same way and shown apart, with that remark; they count in no correction and can never become "works". The honest test of Wikipedia, Telegram, Reddit and the others is the one on days from now on.
 
 ## The two questions
 
-- **Y1, wild**: ln of the realized volatility of the next 7 days (root of the sum of squared daily log returns, with 0.0001 under the logarithm as a floor).
-- **Y2, fall**: 1 when the log return of the next 7 days is below −1.5 × (volatility of the last 30 days × √7), else 0.
+- **Y1, wild**: ln of the root mean square of the daily log returns of the next 7 days, with 0.0001 as a floor. A coin that stops trading counts with the days it has, when there are at least 3; a mean, not a sum, so fewer days do not look calmer.
+- **Y2, fall**: 1 when the log return from Sunday's close to the last close of the next 7 days is below -1.5 x V30 x root(7), else 0. V30 is the root mean square of the last 30 daily log returns.
+- **Coins that stop.** With fewer than 3 days after Sunday Y1 is missing. With no day at all Y2 is missing. How many there are is reported. Everything is calculated a second time with every coin that stops within the week counted as a fall. A verdict "works" on Y2 must hold both ways.
 
-**What the price already tells** goes in beside it every time: ln volatility of 1, 7 and 30 days; return of 7 and of 30 days; the size of the 7-day return without its direction; ln dollars traded of 30 days; the ratio (7/30) of dollars traded. For S1 and S2 the last one is essential: trades = dollars / size.
+**What the price already tells** (the controls, always in): ln of the mean daily range (high over low) of 1, 7 and 30 days; ln of the root mean square of the daily returns of 7 and of 30 days; return of 7 and of 30 days; the size of the 7-day return without its direction; ln dollars traded of 30 days. Floors of 0.0001 under every logarithm of a movement. Ranges, because a single candle has no volatility and a flat Sunday has none at all.
 
 ## The sum
 
-1. Every Sunday one regression over the coins (ordinary least squares, all columns standardized on that day) of Y on one sign plus the controls. One number per week: the coefficient of the sign. A week with fewer than 30 coins that have the sign is left out (S6: 20).
-2. The mean of those numbers, with a Newey-West error over 8 weeks.
-3. **First part: 2021-01-03 to 2024-12-22. Second part: 2025-01-05 to 2026-12-20.** The second part is calculated once, after the first part is saved with its digest. There is a gap of one Sunday between them so that no outcome of the first part lies in the second.
-4. 6 signs × 2 questions = 12 tests. In the first part: one-sided 5 % after Holm over the 12. Only what passes goes to the second part: one-sided 5 % after Holm over those that passed.
-5. **Large enough to matter**, in the second part, for what passed both: with the sign, the squared error of Y1 (or the Brier score of Y2) for weeks not used to estimate is at least **1 % lower** than without it. Estimated with the average coefficients of the 104 weeks before each week; columns standardized on the day; Y1 measured against the average of that day.
+1. Every Sunday one regression over the coins, ordinary least squares, **with a constant**: Y on one sign plus the controls of that sign. Sign and controls are normal scores of that day. **Y is never standardized**: Y1 stays a logarithm, Y2 stays 0 or 1. So a week without a single fall gives the coefficient 0 and stays in. One number per week: the coefficient of the sign. A week with fewer than 30 coins that have the sign and all controls is left out, which is known on the Sunday itself, except for coins that stop (above).
+2. The mean of those numbers divided by its Newey-West error (Bartlett, 4 weeks), against Student's t with `floor(1.5 x weeks / 5)` degrees of freedom. On made-up independent weeks this gives 5.5 to 5.8 % for any false pass among ten; the normal line gives 6.8 to 8.2 %.
+3. **First part: 2021-01-03 to 2024-12-22** (207 weeks; S3 and S5 from 2022-01-02, 155 weeks). **Second part: 2025-01-05 to 2026-12-20** (103 weeks). The second part is calculated once, after the first part is saved with its digest. One Sunday lies between them, so no outcome of the first part lies in the second.
+4. 5 signs x 2 questions = **10 tests**. First part: one-sided 5 % after Holm over the 10. What passes goes to the second part: one-sided 5 % after Holm over those that passed.
+5. **Large enough to matter**, in the second part: the most crowded tenth of the coins against the middle, which is the mean coefficient x 1.755, is at least **5 % wilder** (Y1: 0.0488) or falls at least **2 points of a hundred more often** (Y2: 0.02).
+6. **It helps a forecast**, in the second part: for every week two forecasts of how much each coin differs from the average of that week, one from the controls alone and one from the controls and the sign. Each has its own coefficients, the mean of its own weekly regressions in the 104 weeks before, whose outcomes are all known on that Sunday. The squared error over all coins and weeks is lower with the sign than without. For Y2 this is the squared error of "fell or not, minus the share of that week", not the Brier score, in which the difference between weeks would drown everything.
 
-**Warning works** for a sign and a question = points 3, 4 and 5 all hold. Otherwise: "not shown". Nothing in between, and no second try with other windows; another rule is another test with its own plan, and the count of 12 goes on.
+**Warning works** for a sign and a question = points 3, 4, 5 and 6 all hold. Otherwise: "not shown". Nothing in between, and no second try with other windows; another rule is another test with its own plan, and the count of 10 goes on.
+
+**What this can find** (made-up weeks, controls that explain 40 %, an effect that changes from week to week by 0.15): of effects of 0.05, 0.08 and 0.10 standard deviations, 78, 99.7 and 100 % pass both lines, and 30, 90 and 99.5 % are also large enough. So an effect of 0.05 is seen and called too small; that is meant.
 
 ## Reported, decides nothing
 
-Every one of the 12 outcomes with its interval, also the failures; the same per year; how often a fall came in the 10 % most crowded coins against coins with the same volatility (nearest neighbour on the three volatilities); how many coins have each sign; the smallest effect this test can find (calculated from the first part's error, before the second part is opened).
+Every one of the 10 outcomes with its interval, also the failures, and Wikipedia's apart; the same per year; how often a fall came in the 10 % most crowded coins against coins with the same movement (nearest neighbour on the three ranges); how many coins have each sign; the coins that stopped.
 
 ## What is not in it
 
@@ -76,21 +83,26 @@ No strategy, no position, no profit: no such number is calculated, so the rule "
 
 | # | Requirement | Test |
 |---|---|---|
-| T1 | Nothing from after Sunday is in a sign or a control | Change every value after the Sunday: signs and controls stay the same to the last bit |
-| T2 | No false warnings | 400 made-up markets in which the signs follow volatility and volume but add nothing: at most 7 % give any pass in the first part |
-| T3 | A real effect is found | Made-up markets with a planted effect of 0.05 standard deviations on Y1: found in at least 80 % |
-| T4 | Dead coins take part | A market that stops and falls is counted; a market that did not exist yet is not |
-| T5 | Newey-West, Holm and the regression | Against a second, plain way of calculating, equal to 1e-10 |
-| T6 | The order | `second` without `first`, twice, or with other data or code is refused |
-| T7 | Missing signs | Left out, never zero; too few coins leaves the week out |
+| T1 | Nothing from Monday on is used | Change every value with a time from Monday 00:00 on, funding and `metrics` of exactly 00:00 included: the choice of coins, the signs, the controls and the coefficients of the forecast for that Sunday stay the same to the last bit. A planted use of Monday's value fails |
+| T2 | No false warnings | Made-up markets in which the signs follow movement and volume but add nothing, through the whole chain. In full: 1,000 markets, any pass in the first part at most 8 %, any "works" at the end at most 2 %. In CI: 60 markets, at most 6 and at most 2 |
+| T3 | A real effect is found, for both questions | A planted effect of 0.12 standard deviations on Y1, and one that makes the most crowded tenth fall 5 points more often: "works", with all four points, in at least 80 % (in full 300 markets, in CI 20) |
+| T4 | A too small effect is not called useful | Planted effect of 0.03 on Y1: "works" in at most 10 % |
+| T5 | Coins that stop | After 0, 2, 3 and 6 days, calm and falling: Y1 and Y2 by hand, both ways of counting; a market that did not exist yet does not take part |
+| T6 | The sums | Regression, Newey-West with its t, Holm and the two forecasts against a second, plain way of calculating, equal to 1e-10 |
+| T7 | Odd days | A week without any fall gives 0 and stays; a flat Sunday; a day without trades; a sign for 29 coins leaves the week out, for 30 keeps it; missing is never zero |
+| T8 | The order | `second` without `first`, twice, or with other data or code is refused |
 
-T2 and T3 run short in CI with fixed seeds and once in full on the PC; the full numbers go into the report.
+The full numbers of T2 to T4 go into the report and are made **before** `fetch`.
 
 ## Risks
 
-- Today's list of Wikipedia articles is made from coins that still live: S6 is too rosy. It is reported with that remark and can pass only as "shown among coins of today".
 - Binance may have repaired old files later. The digest fixes what we used.
 - Crowds on Binance futures are not all crowds.
+- S3 and S5 have one rising and falling market less than the others.
+
+## Checks by the reviewer
+
+Round 1 on `3448b8aa` (Gemini, 01-01-27): CHANGES NEEDED, seven findings, all right, all repaired: Y is not standardized any more; 1 % better could never be reached by the effect we look for, so "large enough" is now said in wildness and falls; stopped coins looked calm; Wikipedia's list knew who survived; four weeks and Student's t instead of eight and the normal line; two signs were one; the tests had holes.
 
 ## Validate Contract
 
