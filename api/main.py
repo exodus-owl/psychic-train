@@ -58,7 +58,7 @@ from api.routers import attention as attention_router
 from api.routers import discovery as discovery_router
 from api.routers import equities
 from api.routers import pair_trading
-from api.routers import baskets, chart_markers, freshness, layout, narrative, onchain_activity, pairs, perp, refresh, regime, screener, symbols, system, watchlist
+from api.routers import baskets, chart_markers, freshness, layout, narrative, observations, onchain_activity, pairs, perp, refresh, regime, screener, symbols, system, watchlist
 from api.routers import bitcoin_context, catalog, direction, research_direction
 from api.analytics.pair_trading import timeline_index
 from api.analytics.pair_trading import warm as pair_trading_warm
@@ -136,11 +136,11 @@ def _parse_cors_origins(raw: str | None) -> list[str]:
 
 def _cors_options(origins: list[str]) -> dict:
     # No credentialed fetch exists in web/, and the API serves only GET plus
-    # the watchlist's and the layout's POST/DELETE. Starlette answers OPTIONS preflight itself.
+    # watchlist/layout/observations POST/PUT/DELETE. Starlette answers OPTIONS preflight itself.
     return {
         "allow_origins": list(origins),
         "allow_credentials": False,
-        "allow_methods": ["GET", "POST", "DELETE"],
+        "allow_methods": ["GET", "POST", "PUT", "DELETE"],
         "allow_headers": ["Content-Type"],
         "expose_headers": ["X-Freshness-Revision", "X-Freshness-In-Flight"],
     }
@@ -174,6 +174,7 @@ app.include_router(refresh.router)
 app.include_router(equities.router)
 app.include_router(symbols.router)
 app.include_router(chart_markers.router)
+app.include_router(observations.router)
 app.include_router(perp.router)
 app.include_router(direction.router)
 app.include_router(research_direction.router)

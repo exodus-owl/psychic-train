@@ -72,6 +72,7 @@ UTILITY_ROUTERS: frozenset[str] = frozenset({
     "chart_markers.py",
     "freshness.py",
     "layout.py",
+    "observations.py",
     "refresh.py",
     "symbols.py",
     "system.py",
