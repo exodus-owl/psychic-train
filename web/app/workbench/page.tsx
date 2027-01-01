@@ -320,8 +320,6 @@ function WorkbenchInner() {
 
   return (
     <div className="wb-page" data-testid="workbench-page">
-      <FreshnessStrip />
-
       <header className="wb-header">
         <div className="wb-header__left">
           <h1 className="wb-header__title">Workbench</h1>
@@ -483,6 +481,9 @@ function WorkbenchInner() {
           ))}
         </section>
       )}
+
+      {/* Below the chart: it grows when its answer comes in, and would push the chart down */}
+      <FreshnessStrip />
 
       <footer className="wb-footer" data-testid="workbench-attribution">
         <label className="wb-ctrl-inline">

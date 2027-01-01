@@ -310,12 +310,10 @@
   }
 
   .wb-header {
-    order: 1;
     min-height: 0;
   }
 
   .wb-controls {
-    order: 2;
     min-height: 0;
   }
 
@@ -332,25 +330,7 @@
     box-sizing: border-box;
   }
 
-  .wb-notice,
-  .wb-picker {
-    order: 3;
-  }
-
-  .wb-stack-wrap {
-    order: 4;
-  }
-
-  .wb-pane-bar {
-    order: 5;
-  }
-
   .wb-page > .freshness-strip {
-    order: 6;
     margin-bottom: 0;
-  }
-
-  .wb-footer {
-    order: 7;
   }
 }
