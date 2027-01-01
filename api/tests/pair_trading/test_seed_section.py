@@ -262,7 +262,8 @@ def late_stack(tmp_path_factory):
     class Late(real):
         @classmethod
         def now(cls, tz=None):
-            return real.now(tz) + timedelta(minutes=20)
+            t = real.now(tz)                       # never the next day: the seeds and the API stand on today
+            return min(t + timedelta(minutes=20), t.replace(hour=23, minute=59, second=59, microsecond=0))
 
     globals()["datetime"] = Late
     try:
