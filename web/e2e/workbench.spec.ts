@@ -66,6 +66,7 @@ test.describe("Workbench page (Step 3 PR 4)", () => {
     const settledTop = (await page.locator(budget.main_surface_selector).boundingBox())!.y;
     expect(Math.abs(settledTop - initialTop)).toBeLessThanOrEqual(budget.max_layout_shift_px);
 
+    await expect(page.getByTestId("quant-stack-canvas")).toBeVisible();
     // Check first-screen top budget and no horizontal overflow at 1440, 1024, and 375 px
     for (const [vw, maxTop] of [
       [1440, budget.max_first_screen_top_px["1440"]],
@@ -76,10 +77,16 @@ test.describe("Workbench page (Step 3 PR 4)", () => {
       const box = await page.locator(budget.main_surface_selector).boundingBox();
       expect(box, `stack container box at ${vw}px`).not.toBeNull();
       expect(box!.y, `first-screen top at ${vw}px`).toBeLessThanOrEqual(maxTop);
-      const overflow = await page.evaluate(() => ({
-        scrollWidth: document.documentElement.scrollWidth,
-        clientWidth: document.documentElement.clientWidth,
-      }));
+      // A chart that has not followed the narrower window yet is as wide as it was: that may never make the page wider
+      const overflow = await page.evaluate(() => {
+        const late = document.createElement("div");
+        late.style.cssText = "width: 2000px; height: 1px";
+        document.querySelector('[data-testid="quant-stack-canvas"]')!.append(late);
+        const root = document.documentElement;
+        const seen = { scrollWidth: root.scrollWidth, clientWidth: root.clientWidth };
+        late.remove();
+        return seen;
+      });
       expect(overflow.scrollWidth, `no horizontal overflow at ${vw}px`).toBeLessThanOrEqual(
         overflow.clientWidth,
       );
