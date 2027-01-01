@@ -978,7 +978,7 @@ def _parse_disabled_env(raw: str | None) -> dict[str, tuple[bool, str | None]]:
 
 
 def _read_toggles_file(path: Path) -> dict[str, tuple[bool, str | None]]:
-    if not path.is_file():
+    if not path.is_file() or not path.stat().st_size:       # the installer of the server makes it empty: nothing is switched
         return {}
     try:
         doc = json.loads(path.read_text(encoding="utf-8-sig"))

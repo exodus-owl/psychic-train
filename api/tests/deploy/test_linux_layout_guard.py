@@ -65,8 +65,10 @@ def test_the_data_folder_itself_and_the_keys_belong_to_root():
 
 
 def test_the_worker_can_read_what_its_unit_shows_it():
-    readable = {p for p in paths(UNITS["mysite-research-worker.service"], "BindReadOnlyPaths", "BindPaths") if p in layout.FOLDERS}
-    assert readable and all("mysite-research" in layout.FOLDERS[p] for p in readable)
+    known = layout.FOLDERS | layout.SHARED_FILES
+    shown = {p for p in paths(UNITS["mysite-research-worker.service"], "BindReadOnlyPaths", "BindPaths") if p.startswith(f"{DATA}/")}
+    assert f"{DATA}/state/system_toggles.json" in shown
+    assert [p for p in shown if "mysite-research" not in known.get(p, ())] == []
 
 
 def test_every_user_and_every_key_file_is_known():
