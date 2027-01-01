@@ -44,16 +44,46 @@ Luck with positions that last about 5 or 60 days in place of 20 passes in 8 and 
 In: the ledger; the gate and its tests of itself; diagnostics of a signal; the reports and the two grades; `/api/backtest`; the page `/backtest`; the fields of MF-5 and of SV's campaigns; the opening of the lock on real prices, for registered tries only.
 Out: running any real campaign (each has its own plan of one page, locked before its first result); the AI that searches (Steps 7, 8, 8A: they get the ledger and the test); `/research/finder` (F-6); orders.
 
+## After the outside answer (Gemini Deep Research, `gemini-step6-proof_01-01-27.md`; calculated again by Claude, 01-01-27)
+
+The report rests partly on simulations of its own that nobody can see. So every claim that changes this plan was calculated again with our own code, on made-up prices (ten coins that move together, drift 40 % a year, swings of 70 %, clustered and with fat tails; two years before and two years of test, 2,000 runs each).
+
+**1. Our yardstick was unfair.** It took the average position of the same days that are tested, so it knew how those days ended. My simulation of 31-12-26 missed it, because its strategies did not react to prices.
+
+| Passes at a line of 10 % | Follows the trend, no skill | Follows, real skill | Goes against it, no skill |
+|---|---|---|---|
+| Average of the tested days (the plan until today) | 4.8 % | 22.9 % | **18.0 %** |
+| Average of the two years before, frozen (Gemini) | 8.8 % | 33.5 % | 13.2 % |
+| **Average of all days before (chosen)** | 8.7 % | 33.6 % | 12.7 % |
+| The same positions moved in time (Gemini, as an extra) | 9.6 % | 32.9 % | 14.6 % |
+
+The running average is as good as the frozen one, needs no cut in the history and can be kept in real trading too. It still lets a little too much through for a strategy that goes against the trend; the report names that when the average position falls after a rise.
+
+**2. Two looks of 5 % are 8 % together.** Confirmed to the decimal. Kept, and said aloud. A stricter first look (1.3 % after 12 months, 7.6 % after 24) finds 50 instead of 46 of 100 good strategies in the end, but after 12 months only 11 instead of 26.
+
+**3. The measure of a hidden crash** (two years of days):
+
+| Refused | Harmless, fat tails | Harmless, very fat tails | Rare crash | Some crashes | Slide of four days |
+|---|---|---|---|---|---|
+| Worst against best twentieth of five days, 1.25 (the plan until today) | 8.3 % | 12.7 % | 66 % | 69 % | 82 % |
+| **L-skewness, days or five days (chosen)** | 5.5 % | 12.9 % | 86 % | 99 % | 82 % |
+
+**4. An edge that died a year ago.** The last twelve months above zero costs a living strategy 1.7 points (55.2 to 53.5 %) and brings a dead one from 55 to 40 %. The last six months, as the plan had it, cost 6.6 points for 36 %.
+
+**5. What this whole test can do.** A strategy with a true Sharpe of 1.0 beyond holding gets grade 1 in 55 of 100 cases and both grades in about 25. So "no grade" means "not shown", never "shown to be bad", and the report uses those words. How much money follows from how much evidence is decided in Step 9; D20 (4) and D21 are made for that.
+
+**Not taken over:** the bootstrap with weights, tests that may be looked at every day (they find far less within two years), the moved positions as a second verdict (it has the fault of the old yardstick), a tested block length (it reacts to noise), and Treynor-Mazuy and Henriksson-Merton.
+
 ## Points decided here
 
 | # | Point | Choice | Differs from S6 |
 |---|---|---|---|
-| D1 | **What is tested** | The daily result in dollars at the fixed reference size, after all costs, **minus** what the constant mix earned on the same day: the same coins, the average net amount the strategy held, with its own costs (the yardstick of Step 5). Perpetuals and spot added up. Never sums over several days | S6 tests the plain return |
-| D2 | **The main test** | One: draw the days again in blocks, all versions together, and ask how often luck gives a best one as good as ours. Hansen's test for superior predictive ability, divided by its own spread (studentized, consistent centring); circular blocks of `ceil(T^(1/3))` days; 2,000 draws; the seed comes from the digest of the campaign, so nobody can draw again until it fits | Takes the place of DSR, the second hurdle and `N_eff` as the thing that decides (changes 1, 2, 3; judged and agreed by agy on 28-12-26) |
+| D1 | **What is tested** | The daily result in dollars at the fixed reference size, after all costs, **minus** what a slow mix earned on the same day: the same coins, each with the average net amount the strategy held **on all days before that day, from the start of the history** (changed 01-01-27, see "After the outside answer"), with its own costs. Perpetuals and spot added up. Never sums over several days. The constant mix of Step 5, with the average of the whole period, stays on the page of Step 5; it decides nothing | S6 tests the plain return |
+| D2 | **The main test** | One: draw the days again in blocks, all versions together, and ask how often luck gives a best one as good as ours. Hansen's test for superior predictive ability, divided by its own spread (studentized, consistent centring); circular blocks of `ceil(T^(1/3))` days; **10,000 draws**; step by step (Romano and Wolf 2016, algorithm 4.1), so that a second good strategy is not hidden behind the first; the seed comes from the digest of the campaign, so nobody can draw again until it fits | Takes the place of DSR, the second hurdle and `N_eff` as the thing that decides (changes 1, 2, 3; judged and agreed by agy on 28-12-26) |
 | D3 | DSR, PBO, `N_eff` | Calculated and shown, never deciding for the campaigns of the owner's strategies, SV and SF. **For rules of the research agent (8A) S6's gate is what the specs still say;** that is decided in the plan of Step 7, not here. So the code of both exists, and the report names which one counted | Change 4. TS 4 has this already |
 | D4 | A failed, cancelled or lost try | Adds one version of pure luck to the test: the series of the campaign's days, drawn with a seed from its own trial id, with the spread of the median version. `carried_looks` adds as many | S6 adds 1 to `N_eff` (change 7) |
-| D5 | **Grade 1** (TS 4) | All of these, on the **second half** of the history, for the candidate that was named beforehand: (a) D2 over the strategies tried together, line 10 %; (b) net result above zero at 1x and at 1.5x costs; (c) the last quarter of that half not below zero; (d) it does not fall harder than it rises: the days are cut into blocks of five that do not overlap; the average of the worst twentieth of the blocks (`max(1, floor(0.05 x blocks))` of them) is, without its sign, at most **1.25 times** that of the best twentieth. Without the 1.25 a third of the harmless strategies would be refused (agy, 10,000 runs: 32.9 % with fat tails; with it 8.8 %, and 82 % of those with a hidden crash are still caught); (e) no liquidation at 2x costs; (f) every series that the rules, layer 3 or the compass use has `trading_allowed = true` (TS 4, r15): else no grade, `source-not-for-trading` | New. (d) makes the owner's words measurable; agy judges it |
-| D6 | **Grade 2** | Only days after the lock. Two looks, 12 and 24 months after the first day of the trial, each with a line of 5 % shared by all strategies that reached the trial (Holm). Same conditions (b) to (f), and no unexplained difference between live and replay. A look is a try and stands in the ledger; a third look is refused by the code | New |
+| D5 | **Grade 1** (TS 4) | All of these, on the **second half** of the history, for the candidate that was named beforehand: (a) D2 over the strategies tried together, line 10 %; (b) net result above zero at 1x and at 1.5x costs; (c) the result above the yardstick over the **last 12 months** is above zero; (d) it does not fall harder than it rises: Hosking's L-skewness (1990, formula 2.4) of the plain net results is not below `-3.3 x sqrt((0.1866 + 0.8/n)/n)` over days and not below -0.10 over blocks of five days that do not overlap; (e) no liquidation at 2x costs; (f) every series that the rules, layer 3 or the compass use has `trading_allowed = true` (TS 4, r15): else no grade, `source-not-for-trading` | New. (d) makes the owner's words measurable; agy judges it |
+| D6 | **Grade 2** | Only days after the lock. Two looks, 12 and 24 months after the first day of the trial, each with a line of 5 % shared by all strategies that reached the trial (Holm). The second look counts all 24 months, the first 12 included. **Together that is a chance of 8 % on a false yes, not 5 %, and the report says so** (7.3 to 8.6 % when one year is much wilder than the other). Same conditions (b) to (f), and no unexplained difference between live and replay. A look is a try and stands in the ledger; a third look is refused by the code | New |
 | D7 | CPCV and walk-forward | Our own splitter, about 60 lines of NumPy. The median path above zero, the walk-forward above zero, and its last two parts together above zero. They **show** for the strategies and **decide** where S6 or MF says so | `purgedcv` 1.0.9 needs scikit-learn (looked up on 31-12-26) and brings nothing we cannot write. **No new package at all.** Changes 5 and 6 |
 | D8 | Comparing two books | The difference of two Sharpe ratios at equal risk, Ledoit and Wolf (2008), Newey-West over 20 days; Holm over the tries that belong together (SF 3.2: five long, three short apart; SV: per campaign) | As the audit of S6 says |
 | D9 | **Side results stay closed** | The trials "without the compass", "without shorts", "without layer 3" explain and choose nothing (TS 4). Their numbers are written in the ledger and stay **sealed** until a report with `kind = decision` for that campaign stands in `validation_reports`. No row is ever changed for it. The API answers `sealed`, the files stand in a folder that the page does not serve | New; agy asked for it on 28-12-26 |
@@ -66,6 +96,8 @@ Out: running any real campaign (each has its own plan of one page, locked before
 | D16 | Too few cases | S6's rule for yearly and quarterly inputs stays. New, **for stage 1 only:** fewer than 30 separate episodes (SF 3.3) gives `not-applicable-low-n` for a leg campaign. Stage 2 cannot reach 30 (14 and 27 were counted); it shows the number and asks what SF 3.3 asks: net above zero, at 1.5x costs too, no liquidation | SF 3.3 |
 | D18 | Kinds of trials | `role` is one of `candidate`, `registered` (beside the candidate, counted), `explains` (sealed, counted), `robustness` (MF 9.3, not counted, from the generators only) and `look` (grade 2) | MF-5 has two |
 | D19 | What of MF-5 is built here | The fields, the named candidate, the rules for robustness rows and their route `POST .../robustness` (PR 1, 3 and 5). The generators and the daily job `xs_factor_snapshot` come with the momentum factor (MF-6): without its kind they have nothing to run | - |
+| D20 | **What stands beside the verdict and never decides** | (1) the same question with another method, the fixed-b test with cosines (Lazarus and others 2018; no drawing of lots); when it and D2 fall on different sides of the line, the report says "borderline"; (2) the result per block of two months, twelve of them, the interval from those twelve (Ibragimov and Mueller 2010), and the result without the best block; (3) the slope against BTC; (4) **what to expect:** the measured Sharpe ratio times `0.36 Y / (1 + 0.36 Y)`, with Y years of data (2 years: 0.42) | New. A strategy that passes looks better than it is: with a true Sharpe of 1.0 the ones that pass show 1.5 |
+| D21 | **The strategies together** | The account of all strategies at equal risk (Step 5, part 6) is calculated and shown in every report with more than one strategy. Whether it may get a grade of its own is a question for the owner in the plan of Step 9 | New. Three good strategies that differ make about 1.5 times the Sharpe of one, and a Sharpe of 1.5 passes in 80 % where 1.0 passes in 55 % |
 | D17 | A rule from a drawing or a note | `human_prior_cutoff` on the campaign: days before it can only reject (SF 4.6). An unproven rule of the owner never gets a grade; its results stand in a list of their own | SF 4.6, TS 12 |
 
 ## The six PRs
@@ -129,6 +161,7 @@ Gates H1 to H20 are those of S6 (e), with these changes: H1 and H1b run on D2 (l
 | U3 | A sealed trial: no number of it in any answer of the API, any file the site serves, any log. After the decision: all of them | 1, 5 |
 | U4 | On 200 made-up campaigns the fast and the readable test agree; the same campaign gives the same p-value on Windows and Linux | 2 |
 | U5 | The table "Measured for this plan" is made again by the code of PR 2 and lies within its margins | 2 |
+| U8 | **The yardstick looks at nothing later:** changing any position or price from day t on changes no weight of the yardstick before t + 1. Made-up prices without any skill, drift 40 % a year, a strategy that follows the last 30 days and one that goes against them: at the line of 10 % between 6 and 15 % pass | 2 |
 | U6 | Each of the conditions (a) to (f) just met and just missed, by hand; a candidate with one series that may not be traded on gets no grade | 3 |
 | U7 | Grade 2: a look one day early, a third look and a look at days before the lock are refused | 3 |
 | U8 | One strategy gives the same answer alone and in a group of one; two strategies with the same series share the line | 3 |
@@ -167,4 +200,6 @@ PR 1 is the only one with a file that stays: version 3 can be read by the code o
 
 Round 1 on `3d97eaf0` (Antigravity, 31-12-26): the table was calculated again with other code and agrees; four high and two medium findings, all taken over (D5, D9, D10, D16, D18, D19, points 6 and 7, H2, H3, U1, U6).
 
-Gate: (waits for the outside answers and for agy, round 2)
+Round 2 on `b1d4b59b` (Antigravity, 31-12-26): all six repaired; CONDITIONAL only for the outside answer.
+
+Gate: (waits for the check of "After the outside answer")
