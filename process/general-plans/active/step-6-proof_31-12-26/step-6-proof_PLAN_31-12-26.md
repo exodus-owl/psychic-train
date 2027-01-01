@@ -98,16 +98,16 @@ The running average is as good as the frozen one. It was tried with two years of
 | D18 | Kinds of trials | `role` is one of `candidate`, `registered` (beside the candidate, counted), `explains` (sealed, counted), `robustness` (MF 9.3, not counted, from the generators only) and `look` (grade 2) | MF-5 has two |
 | D19 | What of MF-5 is built here | The fields, the named candidate, the rules for robustness rows and their route `POST .../robustness` (PR 1, 3 and 5). The generators and the daily job `xs_factor_snapshot` come with the momentum factor (MF-6): without its kind they have nothing to run | - |
 | D20 | **What stands beside the verdict and never decides** | (1) the same question with another method, the fixed-b test with cosines (Lazarus and others 2018; no drawing of lots); for the candidate only and with the same sharing of the line (its p-value times the number of versions); when it and D2 fall on different sides, the report says "borderline", which changes no verdict; (2) the result per block of two months, as many whole blocks as the tested days hold (6 in a year, 12 in two), the interval from those blocks (Ibragimov and Mueller 2010), and the result without the best block; (3) the slope against BTC; (4) **what to expect:** the measured Sharpe ratio **beyond the yardstick** times `0.36 Y / (1 + 0.36 Y)`, with Y the years that were tested (2 years: 0.42). It is calculated for the candidate that was named beforehand, never for the best of several | New. A strategy that passes looks better than it is: with a true Sharpe of 1.0 the ones that pass show 1.5 |
-| D21 | **The strategies together** | **Not calculated in Step 6, and the code refuses it:** a campaign that names an account of several strategies as a version gives `not-before-step-9`. The ledger keeps the daily series of every strategy (point 7), so nothing is lost. When the owner decides in the plan of Step 9 that such an account may get a grade, it is a campaign of its own, registered before it is calculated, which carries the looks of the campaigns it is made of (D11). So nobody looks first and decides afterwards | New. Three good strategies that differ make about 1.5 times the Sharpe of one, and a Sharpe of 1.5 passes in 80 % where 1.0 passes in 55 %: worth a decision, not a peek |
+| D21 | **The strategies together** | **Not calculated in Step 6, and the code refuses it:** a description of kind `strategy_book` in which **more than one** of the three fields `trend_legs`, `strong_weak` and `spot_season` is filled gives `not-before-step-9`, whatever its role. A `strategy_book` with exactly one of them is one strategy, and is what D5, D8 and D15 mean by "a book"; `direction_single` and `basket` are not touched. The ledger keeps the daily series of every strategy (point 7), so nothing is lost. When the owner decides in the plan of Step 9 that such an account may get a grade, it is a campaign of its own, registered before it is calculated, which carries the looks of the campaigns it is made of (D11). So nobody looks first and decides afterwards | New. Three good strategies that differ make about 1.5 times the Sharpe of one, and a Sharpe of 1.5 passes in 80 % where 1.0 passes in 55 %: worth a decision, not a peek |
 | D17 | A rule from a drawing or a note | `human_prior_cutoff` on the campaign: days before it can only reject (SF 4.6). An unproven rule of the owner never gets a grade; its results stand in a list of their own | SF 4.6, TS 12 |
 
 ## The six PRs
 
 | PR | Contents | Gates | Needs |
 |---|---|---|---|
-| 1 Ledger | Version 3 of the database; `api/data/trial_ledger.py` (campaigns, looks, trials, reports; chain, check, series of days); the token of D10; the job `backtest_run` writes its look and its trial; cancelling between phases; sealed results (D9); Step 5 gives the daily series of the headline, of both yardsticks, and per strategy | H2, H3, H19, U1, U2, U3, U9 (looks at nothing later), U10 | Step 5 PR 6 |
+| 1 Ledger | Version 3 of the database; `api/data/trial_ledger.py` (campaigns, looks, trials, reports; chain, check, series of days); the token of D10; the job `backtest_run` writes its look and its trial; cancelling between phases; sealed results (D9); Step 5 gives the daily series of the headline, of both yardsticks, and per strategy | H2, H3, H19, U1, U2, U3, U9 (looks at nothing later), U10 (1) | Step 5 PR 6 |
 | 2 The test | `validation/{blocks,spa,sharpe,splits,neff,dsr,pbo}.py`, pure NumPy and SciPy; the test of the test | H1, H1b, H4 to H8, U4, U5, U9 (passes) | Nothing: can be built beside PR 1 |
-| 3 Grades and reports | Job `validation_run`; grade 1, grade 2 with its two looks; Holm; DSR and PBO beside it; low-N; the reports of MF-5 | H12, U6, U7, U8, AC-MF-25 to 28, 36 | PR 1 and 2 |
+| 3 Grades and reports | Job `validation_run`; grade 1, grade 2 with its two looks; Holm; DSR and PBO beside it; low-N; the reports of MF-5 | H12, U6, U7, U8, U10 (2), AC-MF-25 to 28, 36 | PR 1 and 2 |
 | 4 Diagnostics | `validation/{diagnostics,barriers,regimes}.py` | H9, H10, H11 | PR 2 |
 | 5 API | `api/routers/backtest.py`, `api/models/backtest.py` | H13, H14, H16, H17 (without the sweep) | PR 3 |
 | 6 Page | `/backtest`, one question: "Does this rule hold after costs, and after counting every try?" Built by Antigravity with the charts of Step 3 | H15, budget file of the page | PR 5, Step 3 merged |
@@ -164,7 +164,7 @@ Gates H1 to H20 are those of S6 (e), with these changes: H1 and H1b run on D2 (l
 | U5 | The table "Measured for this plan" is made again by the code of PR 2 and lies within its margins | 2 |
 | U9 | **The yardstick looks at nothing later:** changing any position or price from day t on changes no weight of the yardstick up to and including day t, and no result and no cost of it before day t. Made-up prices without any skill, drift 40 % a year, a strategy that follows the last 30 days and one that goes against them: at the line of 10 % between 6 and 15 % pass | 1 and 2 |
 | U6 | Each of the conditions (a) to (f) just met and just missed, by hand; a candidate with one series that may not be traded on gets no grade | 3 |
-| U10 | A campaign that names an account of several strategies is refused with `not-before-step-9`, and no report holds a number of it | 1 |
+| U10 | (1) Each of the four ways to fill two or three of `trend_legs`, `strong_weak` and `spot_season` is refused with `not-before-step-9` before a look is written; each of the three alone passes. (2) A report refuses a trial of such a description, also when its row was written into the ledger by hand | (1) in 1, (2) in 3 |
 | U7 | Grade 2: a look one day early, a third look and a look at days before the lock are refused | 3 |
 | U8 | One strategy gives the same answer alone and in a group of one; two strategies with the same series share the line | 3 |
 
@@ -208,4 +208,6 @@ Round 3 on `37c03bb9` (Gemini, 01-01-27, the first by this reviewer): four high,
 
 Round 4 on `abbdcc1c` (Gemini, 01-01-27): seven of eight solved; D21 was against D9, point 6 and U3. The account of all strategies is now left to Step 9 altogether.
 
-Gate: (waits for round 5)
+Round 5 on `d35a3e63` (Gemini, 01-01-27): what the code refuses was not said exactly. D21 and U10 now name the kind and the fields, and U10 stands at PR 1 and PR 3.
+
+Gate: (waits for round 6)
