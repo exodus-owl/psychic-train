@@ -62,6 +62,26 @@ def test_a_forecast_learns_only_from_weeks_that_are_over(panel):
     assert w.forecast(old, NOW) == one and w.forecast([learned(rows[6], 5) if r is rows[6] else r for r in rows[:111]], NOW) != one
 
 
+def test_nothing_after_the_week_is_used_at_all(panel):
+    """A name that comes back in a later year may not change what is learned from this week."""
+    t, coin = panel.row(NOW), w.week(panel, NOW).coins[3]
+    arrays = {f.name: getattr(panel, f.name).copy() for f in fields(panel) if isinstance(getattr(panel, f.name), np.ndarray)}
+    for x in arrays.values():
+        x[t + 3:, coin] = np.nan
+    gone = replace(panel, **arrays)
+    back = replace(panel, **{n: np.vstack([x[:t + 8], getattr(panel, n)[t + 8:] * 3]) for n, x in arrays.items()})
+    one, two = w.week(gone, NOW), w.week(back, NOW)
+    assert one.stopped == two.stopped == 1 and all(np.array_equal(one.outcome[k], two.outcome[k], equal_nan=True) for k in one.outcome)
+
+
+def test_an_open_interest_of_zero_is_missing_and_not_low(panel):
+    t, coin = panel.row(NOW), next(c for c in w.week(panel, NOW).coins if np.isfinite(panel.open_interest[panel.row(NOW), c]))
+    interest = panel.open_interest.copy()
+    interest[t - 14, coin] = 0.0
+    got = w.week(changed(panel, open_interest=interest), NOW)
+    assert np.isnan(got.signs["S3"][got.coins == coin]).all() and np.isfinite(w.week(panel, NOW).signs["S3"][got.coins == coin]).all()
+
+
 # ---------------------------------------------------------------- T5: coins that stop
 
 def test_coins_that_stop(panel):
@@ -222,13 +242,14 @@ def test_the_wikipedia_numbers_stand_apart(panel):
 
 @pytest.mark.parametrize("part", range(6))
 def test_no_false_warnings(part):
-    """T2, short: of 60 markets at most 6 with a pass and 2 with a "works"; so at most 3 and 2 of every 10."""
+    """T2, short: 60 markets, ten at a time; in full 6 of 100 have a pass and none a "works"."""
     got = [made_up.outcome(seed) for seed in range(part * 10, part * 10 + 10)]
-    assert sum(bool(a) for a, _ in got) <= 3 and sum(bool(b) for _, b in got) <= 2
+    assert sum(bool(a) for a, _ in got) <= 2 and not any(b for _, b in got)
 
 
+@pytest.mark.parametrize("half", range(2))
 @pytest.mark.parametrize("planted, key, works", [({"wild": 0.06}, "S5 wild", True), ({"fall": 0.0285}, "S5 fall", True), ({"wild": 0.015}, "S5 wild", False)])
-def test_finds_what_is_there_and_calls_little_little(planted, key, works):
-    """T3 and T4, short."""
-    got = sum(key in made_up.outcome(seed, **planted)[1] for seed in range(10_000, 10_008))
-    assert got >= 6 if works else got <= 2
+def test_finds_what_is_there_and_calls_little_little(planted, key, works, half):
+    """T3 and T4, short: 20 markets each."""
+    got = sum(key in made_up.outcome(seed, **planted)[1] for seed in range(10_000 + half * 10, 10_010 + half * 10))
+    assert got >= 9 if works else got <= 1

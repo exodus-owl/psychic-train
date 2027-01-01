@@ -32,6 +32,11 @@ def test_candles_with_and_without_a_head():
     assert script.candle_days(zipped(line)) == want == script.candle_days(zipped("open_time,open,high,low,close,volume,close_time,quote_volume,count,a,b,c\n" + line))
 
 
+def test_a_flat_bar_after_the_end_is_no_day():
+    line = "{},1,1,1,1,{},0,{},{},0,0,0\n"
+    assert script.candle_days(zipped(line.format(stamp(MONDAY), 0, 0, 0) + line.format(stamp(MONDAY) + 86_400_000, 5, 5, 0))) == {}
+
+
 def test_a_payment_of_monday_midnight_is_mondays():
     sunday = MONDAY - timedelta(days=1)
     got = script.funding_days(zipped("calc_time,funding_interval_hours,last_funding_rate\n" + "".join(
@@ -42,7 +47,7 @@ def test_a_payment_of_monday_midnight_is_mondays():
 def test_the_last_whole_reading_of_sunday():
     sunday = MONDAY - timedelta(days=1)
     head = "create_time,symbol,sum_open_interest,sum_open_interest_value,count_toptrader_long_short_ratio,sum_toptrader_long_short_ratio,count_long_short_ratio,sum_taker_long_short_vol_ratio\n"
-    text = head + f"{MONDAY} 00:00:00,X,9,9,9,9,9,9\n{sunday} 23:50:00,X,5,50,7,2,3,1\n{sunday} 23:55:00,X,6,60,7,,3,1\n{sunday} 00:00:00,X,1,1,1,1,1,1\n"
+    text = head + f"{MONDAY} 00:00:00,X,9,9,9,9,9,9\n{sunday} 23:50:00,X,5,50,7,2,3,1\n{sunday} 23:55:00,X,0.00000000,0,7,2,3,1\n{sunday} 23:54:00,X,6,60,7,,3,1\n{sunday} 00:00:00,X,1,1,1,1,1,1\n"
     assert script.position(zipped(text), sunday) == (5.0, 3.0, 2.0) and script.position(zipped(head), sunday) is None
 
 
@@ -55,7 +60,7 @@ class Archive:
     """Six markets from 2020 on, one of them a stock, one that stops in 2022."""
     def __init__(self) -> None:
         self.asked: list[str] = []
-        self.received = 0
+        self.received, self.views = 0, None
 
     def names(self, prefix: str, after: str = "") -> list[str]:
         if prefix == script.CANDLES + "/":
@@ -69,7 +74,8 @@ class Archive:
         if "exchangeInfo" in url:
             return json.dumps({"symbols": [{"symbol": "TSLAUSDT", "underlyingType": "EQUITY"}, {"symbol": "AAUSDT", "underlyingType": "COIN"}]}).encode()
         if "pageviews" in url:
-            return None
+            a, b = (date(int(x[:4]), int(x[4:6]), int(x[6:])) for x in url.split("/")[-2:])
+            return self.views and json.dumps({"items": [{"timestamp": f"{a + timedelta(days=i):%Y%m%d}00", "views": self.views} for i in range((b - a).days + 1)]}).encode()
         if "metrics" in url:
             day = url[-14:-4]
             return None if day == "2023-01-01" else zipped("create_time,symbol,sum_open_interest,count_long_short_ratio,sum_toptrader_long_short_ratio\n" + f"{day} 23:55:00,X,6,2,3\n")
@@ -86,6 +92,10 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(script, "Line", lambda f: archive)
     monkeypatch.setattr(script.time, "sleep", lambda s: None)
     monkeypatch.setattr(script, "code_on_main", lambda: "c" * 40)
+    (tmp_path / "repo/api/data").mkdir(parents=True)
+    (tmp_path / "repo/api/data/wiki_articles.json").write_text('{"AA": "An_article"}')
+    monkeypatch.setattr(script, "REPO", tmp_path / "repo")
+    archive.views = 5
     script.fetch(tmp_path, "first", say=lambda *a, **k: None)
     return tmp_path, archive
 
@@ -104,6 +114,20 @@ def test_the_first_download_holds_nothing_of_the_second_part(folder):
     assert not [u for u in archive.asked[again:] if u.endswith(".zip")], "what is there is not asked again"
 
 
+def test_the_second_download_changes_nothing_of_the_first_part(folder):
+    path, archive = folder
+    def first_part(part: str) -> str:
+        p = script.panel(path, script.ENDS[part])
+        return script.digest(p, script._weeks(p, test.FIRST))
+    before = first_part("first")
+    archive.views, asked = 9, len(archive.asked)                     # Wikimedia has counted the old years again
+    script.fetch(path, "second", say=lambda *a, **k: None)
+    p = script.panel(path, script.ENDS["second"])
+    assert first_part("first") == first_part("second") == before and p.views[p.row(date(2024, 12, 29)), 0] == 5 and p.views[p.row(date(2024, 12, 30)), 0] == 9
+    assert [u for u in archive.asked[asked:] if "metrics" in u and "2024-12-29" in u], "a forecast learns from the week between the parts too"
+    assert not [u for u in archive.asked[asked:] if u.endswith("2024-12.zip")]
+
+
 def test_each_part_once_in_order_and_with_the_same_data(folder, monkeypatch):
     path, _ = folder
     monkeypatch.setattr(test, "LEAST_COINS", {s: 2 for s in (*test.SIGNS, test.SHOWN_APART)})
@@ -120,7 +144,8 @@ def test_each_part_once_in_order_and_with_the_same_data(folder, monkeypatch):
         later["candles"][str(d)] = [3, 1, 2, 30, 7]
     (path / "days/AAUSDT.json").write_text(json.dumps(later))
     (path / "days/NEWUSDT.json").write_text(json.dumps({"candles": {"20500": [1, 1, 1, 1, 1]}, "funding": {}, "done": []}))
-    assert script.digest(script.panel(path, script.ENDS["second"]), script.ENDS["first"]) == got["digest"], "a market that came later changes nothing"
+    p = script.panel(path, script.ENDS["second"])
+    assert "NEWUSDT" in p.markets and script.digest(p, script._weeks(p, test.FIRST)) == got["digest"], "a market that came later changes nothing"
     keep = later["candles"]["19000"]
     later["candles"]["19000"] = [3, 1, 2, 30, 8]
     (path / "days/AAUSDT.json").write_text(json.dumps(later))
@@ -146,6 +171,15 @@ def test_other_code_than_main_is_refused(monkeypatch):
         script.code_on_main()
     answers["diff"] = 0
     assert script.code_on_main() == ""
+
+
+def test_the_report_tells_all_of_what_works(tmp_path):
+    plain = {"weeks": 103, "mean": 0.05, "error": 0.01, "p": 0.001}
+    more = plain | {"holm": 0.002, "top_tenth": 0.09, "error_with": 0.1, "error_without": 0.2, "forecast_weeks": 103, "works": True}
+    (tmp_path / "second.json").write_text(json.dumps({"at": "now", "commit": "c" * 40, "digest": "d" * 64, "about": {}, "works": ["S1 wild"], "apart": {},
+                                                      "all": {test.COUNTINGS[0]: {"S1 wild": plain, "S2 wild": plain}}, "seen": {test.COUNTINGS[0]: {"S1 wild": more}}}))
+    text = script.report(tmp_path)
+    assert "Holm 0.0020  top tenth +0.0900, error 0.10000 with it and 0.20000 without" in text and "S2 wild" in text and "WORKS: S1 wild" in text
 
 
 def test_it_stops_at_what_was_agreed(tmp_path):

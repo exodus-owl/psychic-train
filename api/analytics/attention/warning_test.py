@@ -98,14 +98,14 @@ def week(p: Panel, sunday: date) -> Week:
     span = np.log(past(p.high, 30) / past(p.low, 30))
     r7, r30 = (np.log(close[30] / close[30 - n]) for n in (7, 30))
     controls = np.column_stack([*(_floored(span[-n:].mean(0)) for n in (1, 7, 30)), _floored(v7), _floored(v30), r7, r30, np.abs(r7), _ln(past(p.dollars, 30).sum(0))])
-    earlier = np.stack([p.open_interest[t - k, coins] for k in (7, 14, 21, 28)]).mean(0)
+    earlier = np.stack([np.where(p.open_interest[t - k, coins] > 0, p.open_interest[t - k, coins], np.nan) for k in (7, 14, 21, 28)]).mean(0)
     signs = {"S1": ratio(p.trades), "S2": ratio(p.dollars), "S3": _ln(p.open_interest[t, coins]) - _ln(earlier), "S4": past(p.funding, 7).mean(0),
              "S5": _ln(p.public[t, coins]) - _ln(p.large[t, coins]), SHOWN_APART: ratio(p.views)}
 
     later = np.isfinite(close[31:])
     there = later.any(0)
     last = np.where(there, 6 - np.argmax(later[::-1], 0), 0)
-    stops = there & ~np.isfinite(p.close[t + 7:, coins]).any(0)
+    stops = there & ~later[-1]                                       # nothing after the seventh day is looked at, also not when the name comes back
     seen = np.isfinite(after)
     days = seen.sum(0)
     wild = np.where(days >= 3, _floored(np.sqrt((np.where(seen, after, 0.0) ** 2).sum(0) / np.maximum(days, 1))), np.nan)

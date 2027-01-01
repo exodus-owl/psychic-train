@@ -41,7 +41,7 @@ ENDS = {"first": test.FIRST[1] + timedelta(days=7), "second": test.SECOND[1] + t
 POSITIONS_BEGIN = date(2021, 12, 5)                                  # the first Sunday in the archive, for all but Bitcoin
 MOST = 900_000_000
 # No coins of a project: stocks, metals, indices and currencies go by what Binance calls them; these by name, for two of them are gone from its list.
-NOT_A_COIN = {"USDC", "PAXG", "XAUT", "FOOTBALL", "BLUEBIRD"}
+NOT_A_COIN = {"USDC", "BUSD", "TUSD", "FDUSD", "PAXG", "XAUT", "FOOTBALL", "BLUEBIRD", "BTCDOM", "DEFI"}
 DAY_MS = 86_400_000
 
 
@@ -72,7 +72,7 @@ class Line:
             if got.status_code == 200:
                 with self.lock:
                     self.received += len(got.content)
-                    self.path.write_text(json.dumps(self.received))
+                    _save(self.path, self.received)
                 return got.content
         raise Stop(f"no answer for {url.split('?')[0]}")
 
@@ -94,8 +94,9 @@ def rows(raw: bytes) -> list[list[str]]:
 
 
 def candle_days(raw: bytes) -> dict[int, tuple[float, ...]]:
-    """Day since 1970: high, low, close, dollars, trades."""
-    return {int(r[0]) // DAY_MS: (float(r[2]), float(r[3]), float(r[4]), float(r[7]), float(r[8])) for r in rows(raw) if r[0].isdigit()}
+    """Day since 1970: high, low, close, dollars, trades. After a market stops the archive goes on with flat bars: a day without a trade is none."""
+    return {int(r[0]) // DAY_MS: (float(r[2]), float(r[3]), float(r[4]), float(r[7]), float(r[8]))
+            for r in rows(raw) if r[0].isdigit() and float(r[7]) > 0 and float(r[8]) > 0}
 
 
 def funding_days(raw: bytes) -> dict[int, float]:
@@ -109,11 +110,11 @@ def funding_days(raw: bytes) -> dict[int, float]:
 
 
 def position(raw: bytes, sunday: date) -> tuple[float, float, float] | None:
-    """Open interest in coins, public and large traders: the last whole reading of that day."""
+    """Open interest in coins, public and large traders: the last whole reading of that day. The archive writes 0 where it has nothing."""
     head, *body = rows(raw)
     columns = [head.index(n) for n in ("sum_open_interest", "count_long_short_ratio", "sum_toptrader_long_short_ratio")]
     for r in sorted(body, key=lambda r: r[head.index("create_time")], reverse=True):
-        if r[head.index("create_time")].startswith(sunday.isoformat()) and all(r[c] for c in columns):
+        if r[head.index("create_time")].startswith(sunday.isoformat()) and all(r[c] and float(r[c]) > 0 for c in columns):
             return tuple(float(r[c]) for c in columns)
     return None
 
@@ -171,8 +172,6 @@ def fetch(folder: Path, part: str, say=print) -> None:
 
     p, wanted = panel(folder, ENDS[part]), {}
     for sunday in test.sundays(test.POSITIONS_FROM, test.FIRST[1] if part == "first" else test.SECOND[1]):
-        if part == "second" and test.FIRST[1] < sunday < test.SECOND[0]:
-            continue                                                 # the week between the two
         for coin in test.week(p, sunday).coins:
             wanted.setdefault(p.markets[coin], set()).update(sunday - timedelta(days=7 * k) for k in range(5))
 
@@ -203,12 +202,14 @@ def views(folder: Path, line: Line, markets: Iterable[str], until: date) -> None
     for market in markets:
         title = articles.get(coin_of(market))
         path = folder / "views" / f"{market}.json"
-        if not isinstance(title, str) or _load(path).get("until") == until.isoformat():
+        have = _load(path)
+        if not isinstance(title, str) or have.get("until", "") >= until.isoformat():
             continue
+        since = date.fromisoformat(have["until"]) + timedelta(days=1) if have else BEGIN      # what the first part used stays as it was
         raw = line.get("https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/"
-                       f"{quote(title.replace(' ', '_'), safe='')}/daily/{BEGIN:%Y%m%d}/{until:%Y%m%d}")
+                       f"{quote(title.replace(' ', '_'), safe='')}/daily/{since:%Y%m%d}/{until:%Y%m%d}")
         seen = {f"{i['timestamp'][:4]}-{i['timestamp'][4:6]}-{i['timestamp'][6:8]}": i["views"] for i in json.loads(raw)["items"]} if raw else {}
-        _save(path, {"until": until.isoformat(), "views": seen})
+        _save(path, {"until": until.isoformat(), "views": seen | have.get("views", {})})
         time.sleep(0.5)
 
 
@@ -239,15 +240,13 @@ def panel(folder: Path, until: date) -> test.Panel:
     return test.Panel(BEGIN, tuple(p.stem for p in paths), **made)
 
 
-def digest(p: test.Panel, until: date) -> str:
-    """Of every number until that day, whichever markets came later."""
-    h, last = hashlib.sha256(), p.row(until) + 1
-    for j, market in enumerate(p.markets):
-        columns = [x[:last, j] for x in (p.close, p.high, p.low, p.dollars, p.trades, p.funding, p.open_interest, p.public, p.large, p.views)]
-        if any(np.isfinite(c).any() for c in columns):
-            h.update(market.encode())
-            for c in columns:
-                h.update(np.where(np.isfinite(c), c, np.nan).astype("<f8").tobytes())
+def digest(p: test.Panel, weeks: list[test.Week]) -> str:
+    """Of everything a part reads: which coins, every sign, every control and every outcome of every week."""
+    h = hashlib.sha256()
+    for w in weeks:
+        h.update(f"{w.sunday} {' '.join(p.markets[c] for c in w.coins)} {w.gone} {w.stopped}".encode())
+        for x in (w.controls, *(w.signs[k] for k in sorted(w.signs)), *(w.outcome[k] for k in sorted(w.outcome))):
+            h.update(np.where(np.isfinite(x), x, np.nan).astype("<f8").tobytes())
     return h.hexdigest()
 
 
@@ -283,7 +282,7 @@ def first(folder: Path) -> dict:
     path, commit = _once(folder, "first"), code_on_main()
     p = panel(folder, ENDS["first"])
     weeks = _weeks(p, test.FIRST)
-    out = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "commit": commit, "digest": digest(p, ENDS["first"]), **test.first(weeks), "about": _about(weeks)}
+    out = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "commit": commit, "digest": digest(p, weeks), **test.first(weeks), "about": _about(weeks)}
     _save(path, out)
     return out
 
@@ -294,12 +293,12 @@ def second(folder: Path) -> dict:
         raise Stop("the first part comes first")
     path, commit = _once(folder, "second"), code_on_main()
     p = panel(folder, ENDS["second"])
-    if digest(p, ENDS["first"]) != before["digest"]:
+    weeks = _weeks(p, (test.FIRST[0], test.SECOND[1]))
+    if digest(p, [w for w in weeks if w.sunday <= test.FIRST[1]]) != before["digest"]:
         raise Stop("the data of the first part is not what it was")
     if not np.isfinite(p.close[p.row(ENDS["second"])]).any():
         raise Stop("the last week is not there yet")
-    weeks = _weeks(p, (test.FIRST[0], test.SECOND[1]))
-    out = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "commit": commit, "digest": digest(p, ENDS["second"]), **test.second(weeks, before["passed"]),
+    out = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "commit": commit, "digest": digest(p, weeks), **test.second(weeks, before["passed"]),
            "about": _about([w for w in weeks if w.sunday >= test.SECOND[0]])}
     _save(path, out)
     return out
@@ -313,8 +312,9 @@ def report(folder: Path) -> str:
             lines.append(f"{part} part: not calculated")
             continue
         lines.append(f"{part} part, {found['at']}, commit {found['commit'][:8]}, data {found['digest'][:12]}: {found['about']}")
-        for name, v in ((found["seen"] if part == "first" else found["all"])[test.COUNTINGS[0]] | found["apart"]).items():
-            lines.append(f"  {name:16} {v['mean']:+.4f} +- {1.96 * v['error']:.4f}  p {v['p']:.4f}  {v['weeks']} weeks" + (f"  Holm {v['holm']:.4f}" if "holm" in v else ""))
+        for name, v in (found.get("all", {}).get(test.COUNTINGS[0], {}) | found["seen"][test.COUNTINGS[0]] | found["apart"]).items():
+            lines.append(f"  {name:16} {v['mean']:+.4f} +- {1.96 * v['error']:.4f}  p {v['p']:.4f}  {v['weeks']} weeks" + (f"  Holm {v['holm']:.4f}" if "holm" in v else "")
+                         + (f"  top tenth {v['top_tenth']:+.4f}, error {v['error_with']:.5f} with it and {v['error_without']:.5f} without" if "top_tenth" in v else ""))
         lines.append(f"  {'passed' if part == 'first' else 'WORKS'}: {', '.join(found['passed' if part == 'first' else 'works']) or 'nothing'}")
     return "\n".join(lines)
 
