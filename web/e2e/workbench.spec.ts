@@ -40,18 +40,25 @@ test.describe("Workbench page (Step 3 PR 4)", () => {
     const pageErrors: string[] = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));
 
+    // The freshness answer comes late here, so that what it does to the page is always seen (0 px layout shift)
+    await page.route("**/api/freshness/summary", async (route) => {
+      await new Promise((r) => setTimeout(r, 1200));
+      await route.continue();
+    });
     await page.setViewportSize({ width: 1440, height: 900 });
+    const freshness = page.waitForResponse("**/api/freshness/summary");
     await page.goto("/workbench");
 
     await expect(page.getByTestId("workbench-page")).toBeVisible();
+    const initialTop = (await page.locator(budget.main_surface_selector).boundingBox())!.y;
+
     await expect(page.getByTestId("freshness-strip")).toBeVisible();
     await expect(page.getByTestId("workbench-subtitle")).toContainText(
       "Research workspace: data and transforms, no signals.",
     );
     await expect(page.getByTestId("workbench-attribution")).toContainText("TradingView Lightweight Charts");
 
-    // Verify 0 px layout shift on stack container across settle
-    const initialTop = (await page.locator(budget.main_surface_selector).boundingBox())!.y;
+    await freshness;
     await page.waitForTimeout(300);
     const settledTop = (await page.locator(budget.main_surface_selector).boundingBox())!.y;
     expect(Math.abs(settledTop - initialTop)).toBeLessThanOrEqual(budget.max_layout_shift_px);
