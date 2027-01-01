@@ -66,9 +66,15 @@ def test_the_data_folder_itself_and_the_keys_belong_to_root():
 
 def test_the_worker_can_read_what_its_unit_shows_it():
     known = layout.FOLDERS | layout.SHARED_FILES
-    shown = {p for p in paths(UNITS["mysite-research-worker.service"], "BindReadOnlyPaths", "BindPaths") if p.startswith(f"{DATA}/")}
-    assert f"{DATA}/state/system_toggles.json" in shown
-    assert [p for p in shown if "mysite-research" not in known.get(p, ())] == []
+    unit = UNITS["mysite-research-worker.service"]
+    reads, writes = ({p for p in paths(unit, key) if p.startswith(f"{DATA}/")} for key in ("BindReadOnlyPaths", "BindPaths"))
+    assert f"{DATA}/state/system_toggles.json" in reads - writes
+    for path in reads | writes:
+        owner, group, mode = known[path]
+        assert "mysite-research" in (owner, group), path
+        allowed = mode >> (6 if owner == "mysite-research" else 3)
+        assert allowed & 4 and (path not in writes or allowed & 2), f"{path} is {mode:o}"
+    assert not known[f"{DATA}/state/system_toggles.json"][2] & 0o020, "the worker may not write its own switch"
 
 
 def test_every_user_and_every_key_file_is_known():

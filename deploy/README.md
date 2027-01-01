@@ -1395,7 +1395,7 @@ Daily use:
 | Read what a program says | `journalctl -u mysite-api -n 100` |
 | Restart one | `sudo systemctl restart mysite-api` |
 | Stop everything | `sudo systemctl stop 'mysite-*'` |
-| Turn the heavy calculations on or off | edit `/var/lib/my_site/state/system_toggles.json`, then `sudo systemctl restart mysite-research-worker`: it reads the file as it was at its start |
+| Turn the heavy calculations on or off | edit `/var/lib/my_site/state/system_toggles.json`, then `sudo /usr/bin/python3 /opt/my_site/deploy/linux/install.py --apply` (an editor may make a new file with other rights) and `sudo systemctl restart mysite-research-worker`: it reads the file as it was at its start |
 
 ## Stream keys
 

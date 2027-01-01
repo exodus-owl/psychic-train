@@ -63,7 +63,7 @@ FOLDERS: dict[str, tuple[str, str, int]] = {
     f"{DATA}/state/sync": ("mysite-deploy", "mysite-deploy", 0o750),
     f"{DATA}/state/watch": ("mysite-watch", "mysite", 0o2750),           # the API reads the age of the backup there
 }
-# Made in advance, empty: the API and the worker both write it, and SQLite gives its helper files the same rights
+# Made in advance, empty. The database: the API and the worker both write it, and SQLite gives its helper files the same rights
 SHARED_FILES: dict[str, tuple[str, str, int]] = {
     f"{DATA}/state/research/experiments.sqlite3": ("mysite", "mysite-research", 0o660),
     f"{DATA}/state/system_toggles.json": ("mysite", "mysite-research", 0o640),       # the research worker reads whether it may work
