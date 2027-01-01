@@ -73,8 +73,7 @@ def test_the_worker_can_read_what_its_unit_shows_it():
         owner, group, mode = known[path]
         assert "mysite-research" in (owner, group), path
         allowed = mode >> (6 if owner == "mysite-research" else 3)
-        assert allowed & 4 and (path not in writes or allowed & 2), f"{path} is {mode:o}"
-    assert not known[f"{DATA}/state/system_toggles.json"][2] & 0o020, "the worker may not write its own switch"
+        assert allowed & 4 and bool(allowed & 2) == (path in writes), f"{path} is {mode:o}, of {owner}:{group}"
 
 
 def test_every_user_and_every_key_file_is_known():
