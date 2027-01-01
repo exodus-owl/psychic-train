@@ -66,6 +66,7 @@ test.describe("Workbench page (Step 3 PR 4)", () => {
     const settledTop = (await page.locator(budget.main_surface_selector).boundingBox())!.y;
     expect(Math.abs(settledTop - initialTop)).toBeLessThanOrEqual(budget.max_layout_shift_px);
 
+    await expect(page.getByTestId("quant-stack-canvas")).toBeVisible();
     // Check first-screen top budget and no horizontal overflow at 1440, 1024, and 375 px
     for (const [vw, maxTop] of [
       [1440, budget.max_first_screen_top_px["1440"]],
