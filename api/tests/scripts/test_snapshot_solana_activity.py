@@ -78,6 +78,23 @@ def test_which_days_are_missing(night):
     assert job.missing_days(NOW + timedelta(days=5)) == [date(2027, 1, 2), date(2027, 1, 3), date(2027, 1, 4)], "what is older is given up"
 
 
+@pytest.mark.parametrize("bad", job.METRICS)
+def test_when_one_number_is_refused_neither_is_stored(night, monkeypatch, bad):
+    monkeypatch.setattr(job, "audited", lambda source, chain, metric, points, now: ([], "spike-quarantined") if metric == bad else (points, None))
+    said = night(Fake(chain()))
+    assert values("transactions") == values("active_addresses") == {} and "not stored: spike-quarantined" in said[-1]
+    assert solana.folder(DAY).exists() and (told().status, told().reason) == ("unavailable", "2026-12-30: spike-quarantined")
+
+
+@pytest.mark.parametrize("only", job.METRICS)
+def test_a_first_day_that_broke_off_halfway_is_counted_again(night, only):
+    job.merge_series(job.SOURCE, job.CHAIN, only, [("2026-12-30", 560.0 if only == "transactions" else 912.0)], "2026-12-31", "2026-12-31T01:05:00Z", 7)
+    assert job.missing_days(NOW) == [DAY] and job.missing_days(NOW + timedelta(days=1)) == [DAY, date(2026, 12, 31)]
+    assert told().status == "warning"
+    night(Fake(chain()))
+    assert values("transactions") == {"2026-12-30": 560.0} and values("active_addresses") == {"2026-12-30": 912.0}
+
+
 def test_two_days_a_run_and_a_bad_one_does_not_stop_the_next(night, monkeypatch):
     for metric in job.METRICS:
         job.merge_series(job.SOURCE, job.CHAIN, metric, [("2026-12-27", 500.0)], "2026-12-28", "2026-12-28T01:00:00Z", 7)
@@ -100,6 +117,36 @@ def test_two_days_a_run_and_a_bad_one_does_not_stop_the_next(night, monkeypatch)
     assert (got.status, got.reason) == ("warning", "2026-12-28: pinax: used-up"), "yesterday is not there yet"
 
 
+def test_an_older_day_that_failed_is_told_and_so_is_the_node(night, monkeypatch):
+    for metric in job.METRICS:
+        job.merge_series(job.SOURCE, job.CHAIN, metric, [("2026-12-28", 500.0)], "2026-12-29", "2026-12-29T01:00:00Z", 7)
+    bad = {date(2026, 12, 29)}
+
+    def count_day(day, *_, **__):
+        if day in bad:
+            raise DayProblem("pinax: used-up")
+        return DayCount(560, 1, 0, 480, 5, 1, {"pinax": 5})
+    monkeypatch.setattr(solana, "count_day", count_day)
+    monkeypatch.setattr(job, "_same_as_the_other", lambda *a: None)
+    monkeypatch.setattr(job, "_same_as_the_node", lambda day, *a: "node-differs: block 99" if day == DAY else None)
+    night(None)
+    assert sorted(values("transactions")) == ["2026-12-28", "2026-12-30"] and job.state()["node"] == "node-differs: block 99"
+    assert (told().status, told().reason) == ("warning", "2026-12-29: pinax: used-up")
+    bad.clear()
+    night(None)
+    assert told().status == "current" and job.state()["node"] is None
+
+
+def test_the_first_of_two_days_that_differs_from_the_node_is_not_forgotten(night, monkeypatch):
+    for metric in job.METRICS:
+        job.merge_series(job.SOURCE, job.CHAIN, metric, [("2026-12-28", 500.0)], "2026-12-29", "2026-12-29T01:00:00Z", 7)
+    monkeypatch.setattr(solana, "count_day", lambda day, *_, **__: DayCount(560, 1, 0, 480, 5, 1, {"pinax": 5}))
+    monkeypatch.setattr(job, "_same_as_the_other", lambda *a: None)
+    monkeypatch.setattr(job, "_same_as_the_node", lambda day, *a: "node-differs: block 99" if day == date(2026, 12, 29) else None)
+    night(None)
+    assert told().reason == "node-differs: block 99"
+
+
 def test_halfway_to_the_other_provider(night):
     night(Fake(chain(), {("pinax", START + 20_000): ProviderProblem("used-up", "no more")}))
     assert values("transactions") == {"2026-12-30": 560.0}
@@ -109,7 +156,7 @@ def test_halfway_to_the_other_provider(night):
 
 @pytest.mark.parametrize("other", [answer(START + 25 * PER, made_up.LO + 23_000, who=(1, 9_999)),                       # another address
                                    answer(START + 25 * PER, made_up.LO + 23_000, who=(1, 1_025)).replace(b"\x10\x0a\x18\x03", b"\x10\x0b\x18\x03")])   # 11 transactions
-def test_when_the_two_disagree_nothing_is_stored_until_somebody_looked(night, other):
+def test_when_the_two_disagree_nothing_is_stored_until_somebody_looked(night, monkeypatch, other):
     class Two(Fake):
         def __call__(self, provider, key, start, count):
             self.made = {**chain(), **({START + 25 * PER: other} if provider.id == "the-graph-market" else {})}
@@ -119,9 +166,46 @@ def test_when_the_two_disagree_nothing_is_stored_until_somebody_looked(night, ot
     fine = Fake(chain())
     assert "stopped until" in night(fine)[0] and fine.asked == []
     assert (told().status, told().reason) == ("unavailable", job.state()["stopped"])
+    monkeypatch.setattr(job.cache, "require_single_root", lambda: None)
     job.main(["--resume"])
     night(fine)
     assert values("transactions") == {"2026-12-30": 560.0} and told().status == "current"
+
+
+def test_after_the_word_to_go_on_nothing_old_is_used(night, monkeypatch):
+    """The FIRST provider was wrong, and its parts are kept. Later it is right and the other one is silent."""
+    wrong = answer(START + 25 * PER, made_up.LO + 23_000, who=(1, 1_025)).replace(b"\x10\x0a\x18\x03", b"\x10\x0b\x18\x03")
+
+    class OneWrong(Fake):
+        def __call__(self, provider, key, start, count):
+            self.made = {**chain(), **({START + 25 * PER: wrong} if provider.id == "pinax" else {})}
+            yield from super().__call__(provider, key, start, count)
+    assert "STOPPED" in night(OneWrong({}))[-1] and solana.folder(DAY).exists(), "kept, so that somebody can look"
+    monkeypatch.setattr(job.cache, "require_single_root", lambda: None)
+    job.main(["--resume"])
+    assert not solana.folder(DAY).exists()
+    night(Fake(chain(), {"the-graph-market": ProviderProblem("silent")}))
+    assert values("transactions") == {"2026-12-30": 560.0}
+
+
+def test_resume_needs_the_one_data_folder(isolated_cache, monkeypatch):
+    def refuse():
+        raise RuntimeError("two roots")
+    monkeypatch.setattr(job.cache, "require_single_root", refuse)
+    with pytest.raises(RuntimeError):
+        job.main(["--resume"])
+    assert not job.state_path().exists()
+
+
+@pytest.mark.parametrize("end, parts, second", [(START + 10_000, 1, (START, 10_000)), (START + 25_000, 2, (START + 20_000, 5_000))])
+def test_a_short_last_part_is_asked_in_its_own_length(night, monkeypatch, end, parts, second):
+    asked = []
+    for n in range(parts):
+        part = solana.Part(job.np.array([1], "<u8"), 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 9, "pinax")
+        solana._save(part, solana.folder(DAY) / f"{START + n * 20_000}.npz")
+    cache._atomic_write_json([START, end], solana.folder(DAY) / "slots.json")
+    monkeypatch.setattr(solana, "_read", lambda provider, key, start, count, *_: asked.append((start, count)) or part._replace(provider=provider.id))
+    assert job._same_as_the_other(DAY, KEYS, NOW, None) is None and asked == [second]
 
 
 def test_another_provider_that_is_silent_is_asked_again_tomorrow(night):
@@ -158,14 +242,19 @@ def test_the_official_node_counts_as_we_do():
 
     def row(err, *programs):
         return {"transaction": {"message": {"accountKeys": ["payer", *programs], "instructions": [{"programIdIndex": i + 1} for i in range(len(programs))]}}, "meta": {"err": err}}
-    rows = [row(None, vote), row({"x": 1}, budget, vote), row(None, vote, "other"), row({"x": 1}, "other"), row(None, budget)]
+    far = row(None, vote)                                            # its program stands in a table of addresses
+    far["transaction"]["message"]["instructions"].append({"programIdIndex": 3})
+    far["meta"]["loadedAddresses"] = {"writable": ["a"], "readonly": ["other"]}
+    beyond = row(None, vote)
+    beyond["transaction"]["message"]["instructions"].append({"programIdIndex": 9})
+    rows = [far, beyond, row(None, vote), row({"x": 1}, budget, vote), row(None, vote, "other"), row({"x": 1}, "other"), row(None, budget)]
     asked = []
 
     def official(req: httpx.Request) -> httpx.Response:
         asked.append(req.content)
         return httpx.Response(200, json={"result": {"transactions": rows}})
     with httpx.Client(transport=httpx.MockTransport(official)) as client:
-        assert solana.Node(client, sleep=lambda s: None).block(77) == (3, 1)
+        assert solana.Node(client, sleep=lambda s: None).block(77) == (4, 1)
     assert b'"getBlock"' in asked[0] and b"77" in asked[0]
 
 

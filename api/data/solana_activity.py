@@ -278,7 +278,9 @@ class Node:
         counted = []
         for row in got["transactions"]:
             sent = row["transaction"]["message"]
-            programs = {sent["accountKeys"][i["programIdIndex"]] for i in sent["instructions"]}
+            loaded = row["meta"].get("loadedAddresses") or {}
+            accounts = [*sent["accountKeys"], *loaded.get("writable", ()), *loaded.get("readonly", ())]
+            programs = {accounts[i["programIdIndex"]] for i in sent["instructions"] if i["programIdIndex"] < len(accounts)}
             if not (VOTE in programs and programs <= {VOTE, BUDGET}):
                 counted.append(row["meta"]["err"] is not None)
         return len(counted), sum(counted)

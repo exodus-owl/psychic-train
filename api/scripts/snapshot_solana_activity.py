@@ -21,7 +21,7 @@ import httpx
 import numpy as np
 
 from api.data import cache, dataset_registry, solana_activity as solana
-from api.scripts.snapshot_chain_growth import SeriesSummary, merge_series
+from api.scripts.snapshot_chain_growth import SeriesSummary, audited, merge_series
 
 SOURCE, CHAIN, DATASET = "solana-substreams", "solana", "onchain_solana"
 METRICS = ("active_addresses", "transactions")
@@ -46,17 +46,22 @@ def _keep(**what: object) -> None:
     cache._atomic_write_json(state() | what, state_path())
 
 
+def _days(metric: str) -> set[str]:
+    return set(cache.read_onchain_series(SOURCE, CHAIN, metric)["date"].astype(str))
+
+
 def stored_days() -> set[str]:
     """Days that have both numbers."""
-    return set.intersection(*(set(cache.read_onchain_series(SOURCE, CHAIN, m)["date"].astype(str)) for m in METRICS))
+    return set.intersection(*map(_days, METRICS))
 
 
 def missing_days(now: datetime) -> list[date]:
+    """Since the first day that was ever begun, oldest first. A day with one of its two numbers is missing too."""
     yesterday = now.astimezone(timezone.utc).date() - timedelta(days=1)
-    have = stored_days()
-    if not have:
+    have, begun = stored_days(), set.union(*map(_days, METRICS))
+    if not begun:
         return [yesterday]
-    return [d for d in (yesterday - timedelta(days=i) for i in reversed(range(DAYS_BACK))) if min(have) < d.isoformat() and d.isoformat() not in have]
+    return [d for d in (yesterday - timedelta(days=i) for i in reversed(range(DAYS_BACK))) if min(begun) <= d.isoformat() and d.isoformat() not in have]
 
 
 def _count_usage(read: Mapping[str, int], now: datetime) -> None:
@@ -77,16 +82,18 @@ def _same_as_the_other(day: date, keys: Mapping[str, str], now: datetime, asked:
     if state().get("compared") == month or any(not keys.get(k) for k in KEYS):
         return None
     lo = solana._midnight(day)
-    start, mine = _kept_parts(day)[1]
+    parts = _kept_parts(day)
+    start, mine = parts[min(1, len(parts) - 1)]
+    span = min(solana.PART, json.loads((solana.folder(day) / "slots.json").read_text(encoding="utf-8"))[1] - start)
     other = next(p for p in solana.PROVIDERS if p.id != mine.provider)
     try:
-        theirs = solana._read(other, keys[other.key_env], start, solana.PART, lo, lo + 86_400, asked)
+        theirs = solana._read(other, keys[other.key_env], start, span, lo, lo + 86_400, asked)
     except (solana.ProviderProblem, solana.DayProblem, ValueError, IndexError):
         return None                                                  # tomorrow again
     _count_usage({other.id: theirs.read}, now)
     plain = [part._replace(hashes=None, provider="", received=0) for part in (mine, theirs)]
     if plain[0] != plain[1] or not np.array_equal(mine.hashes, theirs.hashes):
-        return f"providers-disagree: slots {start} to {start + solana.PART}, {mine.provider} and {other.id}"
+        return f"providers-disagree: slots {start} to {start + span}, {mine.provider} and {other.id}"
     _keep(compared=month)
     return None
 
@@ -115,12 +122,12 @@ def run(now: datetime, keys: Mapping[str, str], node: solana.Node, *, asked: Cal
     if stopped := state().get("stopped"):
         say(f"stopped until somebody looked at it: {stopped}")
         return
-    stamp, problem, note = now.strftime("%Y-%m-%dT%H:%M:%SZ"), None, None
-    todo = missing_days(now)
+    today, stamp = now.strftime("%Y-%m-%d"), now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    problem, compared, differs_from_node = None, False, None
     for old in solana.folder(now.date()).parent.glob("20*-*-*"):      # a day that is given up leaves its parts behind
         if old.is_dir() and old.name < (now.date() - timedelta(days=DAYS_BACK)).isoformat():
             solana.forget(date.fromisoformat(old.name))
-    for day in todo[:DAYS_A_RUN]:
+    for day in missing_days(now)[:DAYS_A_RUN]:
         try:
             got = solana.count_day(day, node, keys, asked=asked, sleep=sleep, say=say)
         except solana.DayProblem as e:
@@ -133,15 +140,18 @@ def run(now: datetime, keys: Mapping[str, str], node: solana.Node, *, asked: Cal
             say(f"STOPPED, {day} is not stored: {differs}")
             return
         note = _same_as_the_node(day, node, keys, now, asked)
-        sums = [merge_series(SOURCE, CHAIN, metric, [(day.isoformat(), float(value))], now.strftime("%Y-%m-%d"), stamp, cache.ONCHAIN_REVISION_WINDOW_DAYS)
-                for metric, value in zip(METRICS, (got.active_addresses, got.transactions))]
-        refused = next((s.reason for s in sums if not s.ok), None)
+        compared, differs_from_node = True, differs_from_node or note
+        points = {m: [(day.isoformat(), float(v))] for m, v in zip(METRICS, (got.active_addresses, got.transactions))}
+        refused = next((why for m in METRICS if (why := audited(SOURCE, CHAIN, m, points[m], stamp)[1])), None)
+        if not refused:                                              # both are good: only now the first one is written
+            sums = [merge_series(SOURCE, CHAIN, m, points[m], today, stamp, cache.ONCHAIN_REVISION_WINDOW_DAYS) for m in METRICS]
+            refused = next((s.reason for s in sums if not s.ok), None)
         problem = problem or (f"{day}: {refused}" if refused else None)
         if not refused:
             solana.forget(day)
         say(f"{day}: {got.transactions:,} transactions, about {got.active_addresses:,} active addresses, {got.received / 1e6:.0f} MB, {dict(got.read)}"
             + (f"; {note}" if note else "") + (f"; not stored: {refused}" if refused else ""))
-    _keep(at=stamp, problem=problem, **({"node": note} if todo and not problem else {}))
+    _keep(at=stamp, problem=problem, **({"node": differs_from_node} if compared else {}))
 
 
 def summaries(now: datetime) -> tuple[list[SeriesSummary], str | None]:
@@ -150,7 +160,7 @@ def summaries(now: datetime) -> tuple[list[SeriesSummary], str | None]:
     yesterday = (now.astimezone(timezone.utc) - timedelta(days=1)).date()
     due = yesterday if now.astimezone(timezone.utc).hour >= 4 else yesterday - timedelta(days=1)
     days = stored_days()
-    late = not days or max(days) < due.isoformat()
+    late = not days or max(days) < due.isoformat() or any(d <= due for d in missing_days(now))
     reason = (told.get("stopped") or (told.get("problem") if late else None) or ("not-run-yet" if not told else "day-missing" if late else None) or told.get("node"))
     return [SeriesSummary(SOURCE, CHAIN, m, ok=reason is None, reason=reason, rows=len(df), first=str(df["date"].min()) if len(df) else None,
                           last=str(df["date"].max()) if len(df) else None) for m, df in have.items()], reason
@@ -159,11 +169,15 @@ def summaries(now: datetime) -> tuple[list[SeriesSummary], str | None]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Solana's day")
     parser.add_argument("--resume", action="store_true")
-    if parser.parse_args(argv).resume:
-        _keep(stopped=None, problem=None)
-        print("It goes on at the next run.")
-        return 0
+    resume = parser.parse_args(argv).resume
     cache.require_single_root()
+    if resume:
+        for old in state_path().parent.glob("20*-*-*"):              # one of the two was wrong, so nothing that is kept may be used again
+            if old.is_dir():
+                solana.forget(date.fromisoformat(old.name))
+        _keep(stopped=None, problem=None)
+        print("It goes on at the next run, and counts the day anew.")
+        return 0
     keys = {k: os.environ.pop(k, "").strip() for k in KEYS}
     with httpx.Client() as client:
         run(datetime.now(timezone.utc), keys, solana.Node(client), say=lambda text: print(text, flush=True))
