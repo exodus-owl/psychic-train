@@ -165,9 +165,18 @@ def kept_open() -> Iterator[None]:
     """For as long as the worker lives. SQLite throws its `-wal` and `-shm` files away when the last connection closes, and the next one
     makes them anew. On the server the API and the worker are two users, and for a moment such a new file is not yet writable for the other:
     on 01-01-27 the worker came in just then and stopped with "attempt to write a readonly database". With one connection that stays, they stay."""
-    with _connection() as con:
-        con.execute("SELECT 1 FROM worker_heartbeat LIMIT 1").fetchall()                # the first question makes the files
-        yield
+    for attempt in range(BUSY_TRIES):
+        with _connection() as con:
+            try:
+                _patiently(con, "BEGIN IMMEDIATE")          # makes the files, or shows that those of the other are writable
+                con.execute("ROLLBACK")
+            except sqlite3.OperationalError as e:
+                if attempt == BUSY_TRIES - 1 or "readonly" not in str(e):
+                    raise
+                time.sleep(0.05)
+                continue                                    # never keep a connection that came in at that moment: open another
+            yield
+            return
 
 
 @contextmanager

@@ -39,6 +39,30 @@ def test_jobs_are_taken_oldest_first_and_keep_what_was_asked(clock):
     assert q.counts() == {"pending_input": 0, "queued": 0, "claimed": 0, "done": 1, "failed": 1, "cancelled": 0}
 
 
+def test_the_connection_that_stays_can_write(clock, monkeypatch):
+    """One that came in while the other user made the files anew reads only, for as long as it lives: it may not be the one that stays."""
+    real, opened = q._patiently, []
+
+    def first_reads_only(con, sql):
+        if sql == "BEGIN IMMEDIATE" and con not in opened:
+            opened.append(con)
+            if len(opened) < 3:
+                raise sqlite3.OperationalError("attempt to write a readonly database")
+        real(con, sql)
+
+    q.enqueue("canary_selftest")
+    monkeypatch.setattr(q, "_patiently", first_reads_only)
+    with q.kept_open():
+        assert len(opened) == 3
+        for con in opened[:2]:
+            with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+                con.execute("SELECT 1")
+        assert not opened[2].in_transaction
+    monkeypatch.setattr(q, "_patiently", lambda *_: (_ for _ in ()).throw(sqlite3.OperationalError("disk I/O error")))
+    with pytest.raises(sqlite3.OperationalError, match="disk"), q.kept_open():
+        pass
+
+
 @pytest.mark.parametrize("kind, params", [("something_else", {}), ("lake_probe", {"x": float("nan")}), (q.DIAGNOSTIC, {})])
 def test_a_job_that_cannot_be_stored_is_refused(clock, kind, params):
     with pytest.raises(ValueError):

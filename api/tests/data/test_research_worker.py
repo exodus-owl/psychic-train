@@ -107,7 +107,9 @@ def test_while_it_lives_the_files_beside_the_queue_are_never_made_anew(isolated_
     worker = threading.Thread(target=rw.run, kwargs={"stop": stop, "poll": 0.01, "beat": 0.01})
     worker.start()
     try:
-        time.sleep(0.5)
+        until = time.monotonic() + 10
+        while not all(f.exists() for f in beside) and time.monotonic() < until:
+            time.sleep(0.01)
         first = [f.stat().st_ino for f in beside]
         for _ in range(20):
             q.enqueue("canary_selftest")
