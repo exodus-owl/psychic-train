@@ -98,6 +98,26 @@ def test_a_long_job_is_kept_alive_by_the_heart(isolated_cache, monkeypatch, swit
     assert (q.get(job_id).status, q.get(job_id).result, q.get(job_id).attempts) == ("done", "kept", 1)
 
 
+def test_while_it_lives_the_files_beside_the_queue_are_never_made_anew(isolated_cache, switched):
+    """A new `-wal` or `-shm` is for a moment not writable for the other user on the server (01-01-27, one stop in 667 jobs)."""
+    beside = [q.db_path().with_name(q.db_path().name + end) for end in ("-wal", "-shm")]
+    q.enqueue("canary_selftest")
+    assert not any(f.exists() for f in beside), "without a worker every question makes them and throws them away"
+    switched["on"], stop = False, threading.Event()
+    worker = threading.Thread(target=rw.run, kwargs={"stop": stop, "poll": 0.01, "beat": 0.01})
+    worker.start()
+    try:
+        time.sleep(0.5)
+        first = [f.stat().st_ino for f in beside]
+        for _ in range(20):
+            q.enqueue("canary_selftest")
+            assert [f.stat().st_ino for f in beside] == first
+    finally:
+        stop.set()
+        worker.join(timeout=10)
+    assert not worker.is_alive()
+
+
 def test_while_it_is_off_it_beats_but_takes_no_job(isolated_cache, switched):
     switched["on"] = False
     job_id = q.enqueue("canary_selftest")

@@ -161,6 +161,16 @@ def _connection() -> Iterator[sqlite3.Connection]:
 
 
 @contextmanager
+def kept_open() -> Iterator[None]:
+    """For as long as the worker lives. SQLite throws its `-wal` and `-shm` files away when the last connection closes, and the next one
+    makes them anew. On the server the API and the worker are two users, and for a moment such a new file is not yet writable for the other:
+    on 01-01-27 the worker came in just then and stopped with "attempt to write a readonly database". With one connection that stays, they stay."""
+    with _connection() as con:
+        con.execute("SELECT 1 FROM worker_heartbeat LIMIT 1").fetchall()                # the first question makes the files
+        yield
+
+
+@contextmanager
 def _write() -> Iterator[sqlite3.Connection]:
     with _connection() as con:
         _patiently(con, "BEGIN IMMEDIATE")

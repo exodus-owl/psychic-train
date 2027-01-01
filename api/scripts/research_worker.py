@@ -267,13 +267,14 @@ def run(*, stop: threading.Event | None = None, poll: float = POLL_SECONDS, beat
     heart.start()
     tidied = -math.inf
     try:
-        while not stop.is_set():
-            on = switched_on()
-            if on and time.monotonic() - tidied >= TIDY_SECONDS:
-                queue.tidy()
-                tidied = time.monotonic()
-            if not (on and work_once(heart)):
-                stop.wait(poll)
+        with queue.kept_open():
+            while not stop.is_set():
+                on = switched_on()
+                if on and time.monotonic() - tidied >= TIDY_SECONDS:
+                    queue.tidy()
+                    tidied = time.monotonic()
+                if not (on and work_once(heart)):
+                    stop.wait(poll)
     finally:
         heart.stop()
 
