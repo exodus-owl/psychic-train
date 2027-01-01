@@ -44,7 +44,7 @@ export function BrushActions({
   const [hasBacktest, setHasBacktest] = useState(false);
 
   useEffect(() => {
-    if (scope !== "research") {
+    if (scope !== "research" || !brushMs) {
       setHasEventStudy(false);
       setHasBacktest(false);
       return;
@@ -59,7 +59,7 @@ export function BrushActions({
     return () => {
       alive = false;
     };
-  }, [scope, eventStudyHref, backtestHref, probeRoute]);
+  }, [scope, brushMs, eventStudyHref, backtestHref, probeRoute]);
 
   if (!brushMs) return null;
 

@@ -39,6 +39,7 @@ export default defineConfig({
           "pair-trading-timetable-context.spec.ts", "pair-trading-timetable-study.spec.ts", "pair-trading-a11y.spec.ts",
           "pair-trading-layout.spec.ts", "pair-trading-interactions.spec.ts",
           "freshness-all-pages.spec.ts", "system-status.spec.ts", "onchain.spec.ts", "perp-label-scope.spec.ts",
+          "workbench.spec.ts", "stack-sync.spec.ts",
         ],
   // These specs drive two real servers; a flaky-retry would hide a genuine
   // ordering bug rather than surface it.

@@ -65,6 +65,10 @@ export interface SyncedStackProps {
   height?: number;
   paneSlots?: Readonly<Record<string, DrawingLayerSlot>>;
   openInWorkbenchHref?: string;
+  /** Optional callback fired after 250ms debounce when user zooms/pans or clicks Zoom to selection. */
+  onVisibleRangeChange?: (fromMs: number, toMs: number) => void;
+  /** Increment to force re-fitting to `[fromMs, toMs]` (e.g. preset range button after a zoom). */
+  rangeResetSeq?: number;
   /** Optional test seam for injecting a custom lightweight-charts loader. */
   loadCharts?: () => Promise<typeof import("lightweight-charts")>;
   /** Optional test seam for injecting catalog query fetcher. */
@@ -261,12 +265,26 @@ function SyncedStackInner({
   height,
   paneSlots,
   openInWorkbenchHref,
+  onVisibleRangeChange,
+  rangeResetSeq = 0,
   loadCharts = defaultLoadCharts,
   queryFetcher,
   probeRoute,
 }: SyncedStackProps) {
   const bus = useEpochSync();
   const readout = useReadout();
+  const renderCountRef = useRef(0);
+  renderCountRef.current += 1;
+  const onVisibleRangeChangeRef = useRef(onVisibleRangeChange);
+  onVisibleRangeChangeRef.current = onVisibleRangeChange;
+  const lastBusRangeRef = useRef<readonly [number, number] | null>(null);
+  const lastZoomRangeRef = useRef<readonly [number, number] | null>(null);
+  const prevQueryDepsRef = useRef<{
+    dataQueryKey: string;
+    scope: CatalogScope;
+    asOfMs: number | null;
+    rangeResetSeq: number;
+  } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
   const [theme, setTheme] = useState<ChartTheme>(() => resolveChartTheme());
@@ -407,9 +425,26 @@ function SyncedStackInner({
     if (!bus) return;
     return bus.subscribe((state, source) => {
       const nextBrush = getBrush(state);
-      brushRef.current = nextBrush;
-      setBrushMs(nextBrush);
+      const prevBrush = brushRef.current;
+      const brushChanged =
+        (nextBrush === null) !== (prevBrush === null) ||
+        (nextBrush !== null && prevBrush !== null && (nextBrush[0] !== prevBrush[0] || nextBrush[1] !== prevBrush[1]));
+      if (brushChanged) {
+        brushRef.current = nextBrush;
+        setBrushMs(nextBrush);
+      }
       writeReadoutAt(state.cursorMs, false);
+
+      // R1-6: honour rangeMs set on the bus (e.g. BrushActions "Zoom to selection")
+      if (state.rangeMs && source !== stackSourceRef.current) {
+        const prev = lastBusRangeRef.current;
+        if (!prev || prev[0] !== state.rangeMs[0] || prev[1] !== state.rangeMs[1]) {
+          lastBusRangeRef.current = state.rangeMs;
+          lastZoomRangeRef.current = state.rangeMs;
+          onVisibleRangeChangeRef.current?.(state.rangeMs[0], state.rangeMs[1]);
+          void runQuery(state.rangeMs[0], state.rangeMs[1], "fit");
+        }
+      }
 
       const chart = chartRef.current;
       if (chart && source !== stackSourceRef.current) {
@@ -482,9 +517,43 @@ function SyncedStackInner({
     [asOfMs, limitError, scope],
   );
 
+  // Only refetch when actual data-query fields change (not stretch, scaleMode, or pane order, R1-6).
+  const dataQueryKey = useMemo(() => {
+    const sortedPanes = [...panes]
+      .map((p) => ({
+        paneId: p.paneId,
+        series: p.series.map((s) => ({
+          refId: s.refId,
+          kind: s.kind,
+          seriesId: s.kind === "line" ? (s.seriesId ?? null) : null,
+          ohlcGroup: s.kind === "ohlc" ? (s.ohlcGroup ?? null) : null,
+          availability: s.availability ?? "observed",
+          transforms: s.transforms ?? [],
+          decimation: s.decimation ?? "auto",
+        })),
+      }))
+      .sort((a, b) => a.paneId.localeCompare(b.paneId));
+    return JSON.stringify(sortedPanes);
+  }, [panes]);
+
   useEffect(() => {
+    const prev = prevQueryDepsRef.current;
+    const onlyRangeChanged =
+      prev !== null &&
+      prev.dataQueryKey === dataQueryKey &&
+      prev.scope === scope &&
+      prev.asOfMs === asOfMs &&
+      prev.rangeResetSeq === rangeResetSeq;
+    prevQueryDepsRef.current = { dataQueryKey, scope, asOfMs, rangeResetSeq };
+
+    // R2-1 & R2-2: only skip when NOTHING but fromMs/toMs changed AND it matches our own pan/zoom echo.
+    const own = lastZoomRangeRef.current;
+    if (onlyRangeChanged && own && own[0] === fromMs && own[1] === toMs && responseRef.current) {
+      return;
+    }
+    lastZoomRangeRef.current = null;
     void runQuery(fromMs, toMs, "fit");
-  }, [fromMs, toMs, panes, scope, asOfMs, runQuery]);
+  }, [fromMs, toMs, dataQueryKey, scope, asOfMs, rangeResetSeq, runQuery]);
 
   // Abort pending query on unmount
   useEffect(() => {
@@ -527,6 +596,7 @@ function SyncedStackInner({
     let rafId = 0;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     let unsubTheme: (() => void) | null = null;
+    let removePointerLeave: (() => void) | null = null;
     let resizeObserver: ResizeObserver | null = null;
 
     const hostEl = chartContainerRef.current;
@@ -586,6 +656,26 @@ function SyncedStackInner({
         }
       });
 
+      // Pointer leaving the host container always clears the cursor (even if LWC omits sourceEvent on mouseleave).
+      const onHostPointerLeave = () => {
+        pendingCursor = null;
+        if (!rafId) {
+          rafId = requestAnimationFrame(() => {
+            rafId = 0;
+            if (pendingCursor !== undefined) {
+              bus?.set({ cursorMs: pendingCursor }, stackSourceRef.current ?? "pointer");
+              pendingCursor = undefined;
+            }
+          });
+        }
+      };
+      hostEl.addEventListener("pointerleave", onHostPointerLeave);
+      hostEl.addEventListener("mouseleave", onHostPointerLeave);
+      removePointerLeave = () => {
+        hostEl.removeEventListener("pointerleave", onHostPointerLeave);
+        hostEl.removeEventListener("mouseleave", onHostPointerLeave);
+      };
+
       // Visible range change -> 250ms debounced conditional refetch using logical range -> time (R2-1)
       chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
         notifyAllViewListeners();
@@ -611,11 +701,15 @@ function SyncedStackInner({
             }
           }
           if (visFromMs === null || visToMs === null) return;
-          const maxEpochMs = Math.max(Date.now(), toMsRef.current);
+          // Compare against the asked/loaded end, not the wall clock, so right-side whitespace never creeps forward.
+          const maxEpochMs = Math.max(loaded.loadedToMs, toMsRef.current);
           const clampedFrom = Math.max(MIN_EPOCH_MS, Math.min(maxEpochMs - 60_000, visFromMs));
           const clampedTo = Math.max(clampedFrom + 60_000, Math.min(maxEpochMs, visToMs));
           const vis = { fromMs: clampedFrom, toMs: clampedTo };
-          if (shouldRefetch(vis, loaded)) {
+          lastZoomRangeRef.current = [vis.fromMs, vis.toMs];
+          onVisibleRangeChangeRef.current?.(vis.fromMs, vis.toMs);
+          const gridStepMs = currentPlot.gridStepSec > 0 ? currentPlot.gridStepSec * 1000 : 0;
+          if (shouldRefetch(vis, { ...loaded, gridStepMs })) {
             void runQuery(vis.fromMs, vis.toMs, "preserve");
           }
         }, RANGE_DEBOUNCE_MS);
@@ -666,6 +760,7 @@ function SyncedStackInner({
       if (rafId) cancelAnimationFrame(rafId);
       if (debounceTimer) clearTimeout(debounceTimer);
       unsubTheme?.();
+      removePointerLeave?.();
       resizeObserver?.disconnect();
       // C6: MUST run every paneSlots disposer BEFORE chart.remove()
       disposeAllPaneSlots();
@@ -1122,6 +1217,7 @@ function SyncedStackInner({
       ref={containerRef}
       className="quant-stack"
       data-testid="quant-synced-stack"
+      data-render-count={renderCountRef.current}
       role="application"
       tabIndex={0}
       aria-label="Synchronized chart stack"

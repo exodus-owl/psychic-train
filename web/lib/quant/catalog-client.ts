@@ -5,6 +5,8 @@
 
 import type { ChartHealth } from "@/lib/types/screener";
 
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
+
 export type VintageClass =
   | "bitemporal_alfred"
   | "immutable_snapshot"
@@ -302,7 +304,7 @@ export async function fetchCatalogSeries(
     if (params.cursor) qs.set("cursor", params.cursor);
   }
   const query = qs.toString();
-  const url = query ? `/api/catalog/series?${query}` : "/api/catalog/series";
+  const url = query ? `${API_BASE_URL}/api/catalog/series?${query}` : `${API_BASE_URL}/api/catalog/series`;
   const fetcher = options.fetchImpl ?? fetch;
   const res = await fetcher(url, { method: "GET", signal: options.signal });
   if (!res.ok) throw await parseError(res);
@@ -314,7 +316,7 @@ export async function fetchCatalogQuery(
   options: FetchOptions = {},
 ): Promise<CatalogQueryResponse> {
   const fetcher = options.fetchImpl ?? fetch;
-  const res = await fetcher("/api/catalog/query", {
+  const res = await fetcher(`${API_BASE_URL}/api/catalog/query`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(query),

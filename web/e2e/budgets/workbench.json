@@ -1,0 +1,11 @@
+{
+  "route": "/workbench",
+  "question": "Research workspace: data and transforms, no signals.",
+  "main_surface_selector": "[data-testid=\"workbench-stack-container\"]",
+  "max_first_screen_top_px": {
+    "1440": 300,
+    "1024": 360,
+    "375": 400
+  },
+  "max_layout_shift_px": 0
+}
