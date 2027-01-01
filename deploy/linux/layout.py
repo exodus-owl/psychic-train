@@ -67,8 +67,9 @@ FOLDERS: dict[str, tuple[str, str, int]] = {
 SHARED_FILES: dict[str, tuple[str, str, int]] = {f"{DATA}/state/research/experiments.sqlite3": ("mysite", "mysite-research", 0o660)}
 WEB_CACHE = ("mysite-deploy", "mysite", 0o2775)                          # web/.next/cache, once there is a build
 
-# Locks the stored CoinGecko files. `install.py --make-store-key` makes it, once; the two programs below must have the same one.
-STORE_KEY, STORE_KEY_FILES = "PAIR_TRADING_STORE_KEY", ("api.env", "pair-trading.env")
+# Locks the stored CoinGecko files. `install.py --make-store-key` makes it, once; the programs below must have the same one;
+# `--apply` copies it into a file of this list that came later.
+STORE_KEY, STORE_KEY_FILES = "PAIR_TRADING_STORE_KEY", ("api.env", "pair-trading.env", "attention.env")
 
 # How we introduce ourselves to the SEC, who ask for a name and an address. No secret, but it holds spaces
 SEC = "SEC_EDGAR_USER_AGENT"
@@ -77,7 +78,7 @@ SEC = "SEC_EDGAR_USER_AGENT"
 KEY_FILES: dict[str, list[str]] = {
     "api.env": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "LSE_API_KEY", "FRED_API_KEY", STORE_KEY],
     "attention.env": ["NARRATIVE_GITHUB_TOKEN", "NARRATIVE_YOUTUBE_KEY", "NARRATIVE_NEYNAR_KEY", "NARRATIVE_MONID_KEY",
-                      "PAIR_TRADING_COINGECKO_DEMO_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
+                      "PAIR_TRADING_COINGECKO_DEMO_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", STORE_KEY],
     "collector.env": [],
     "narrative.env": ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_AI_TOKEN", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
     "pair-trading.env": ["PAIR_TRADING_COINGECKO_DEMO_KEY", SEC, STORE_KEY],

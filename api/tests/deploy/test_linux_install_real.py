@@ -148,6 +148,20 @@ def test_i_no_key_is_ever_shown():
     assert outputs[-1]["checks"]["keys"] == [] and "TELEGRAM_BOT_TOKEN" not in outputs[-1]["keys_not_filled_in"]["api.env"]
 
 
+def test_i_the_key_of_the_encrypted_files_reaches_a_program_that_came_later():
+    folder, line = Path("/etc/my_site"), "PAIR_TRADING_STORE_KEY=" + "A" * 43 + "="
+    before = {name: (folder / name).read_text() for name in ("api.env", "pair-trading.env", "attention.env")}
+    for name in ("api.env", "pair-trading.env"):
+        with (folder / name).open("a") as file:
+            file.write(line + "\n")
+    done = install("--apply")
+    assert done.returncode == 0 and line in (folder / "attention.env").read_text() and "A" * 43 not in done.stdout + done.stderr
+    assert (folder / "attention.env").stat().st_mode & 0o777 == 0o600 and look()["checks"]["keys"] == []
+    assert install("--apply").stdout.strip() == "Nothing to change."
+    for name, text in before.items():
+        (folder / name).write_text(text)
+
+
 def test_j_after_the_move_the_trial_does_not_come_back():
     shown = sh("systemctl", "show", "mysite-api.service", "-p", "EnvironmentFiles").stdout
     assert "/etc/my_site/trial.env" in shown

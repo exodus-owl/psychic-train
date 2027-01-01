@@ -9,7 +9,7 @@ from statistics import median
 from api.analytics.attention import discovery, narratives
 from api.analytics.attention.universe import load_universe_rows
 from api.analytics.chart_health import chart_health_for_status
-from api.data.attention import perp_symbols, registry, scoring_settings
+from api.data.attention import cannot_exist, defillama_dex, perp_symbols, registry, scoring_settings, source_catalog, wikipedia
 from api.models.discovery import (
     DiscoveryReadinessResponse,
     ReadinessCoinTypeRow,
@@ -190,7 +190,9 @@ def build_readiness(
             k = s_cfg.smoothing_k if src != discovery.SLOT else 0.0
             cell = _coverage_cell(src, sym, stores, today, probe_path, min_days,
                                   usable=lambda name, sr, k=k: discovery._series_source(
-                                      src, {(name, sym): sr}, name, sym, end, recent, window, max_lag, k=k) is not None)
+                                      src, {(name, sym): sr}, name, sym, end, recent, window, max_lag, k=k),
+                                  max_lag=max_lag, too_few=lambda name, s, points, src=src, settings=s_cfg: discovery.below_floor(
+                                      src, sym, name, s, end, settings, discovery._breadth_for_day, points))
             states[src] = "ok" if cell.state == "ok" else "unavailable"
             row.append(cell)
         coin_states[sym] = states
@@ -207,26 +209,50 @@ def build_readiness(
     resp.coverage_sources = [ReadinessSourceColumn(source=src, weight=weights[src]) for src in weighted]
     resp.coverage = sorted(
         (ReadinessCoverageRow(symbol=sym, covered_weight=round(sum(weights[c.source] for c in row
-                                                                    if c.state == "ok"), 4), cells=row)
+                                                                    if c.state == "ok"), 4),
+                              measured_weight=round(sum(weights[c.source] for c in row if c.days), 4), cells=row)
          for sym, row in cells.items()),
         key=lambda r: (r.covered_weight, r.symbol),
     )
     return resp
 
 
+_TOO_FEW = {"voices": "few-voices", "daily_count": "few-trades"}
+
+
+# Source: the store that stands in its place, the coins it stands for, and what the page calls it. Never in the score.
+NEAR = {"dex_activity": ("dex_volume_ctx", defillama_dex.CHAINS, "chain-traffic"),
+        "wikipedia": (wikipedia.COMPANY_STORE, wikipedia.COMPANY_PAGES, "company-page")}
+
+
+def _near_the_coin(src: str, sym: str, today: date, max_lag: int) -> ReadinessCoverageCell | None:
+    """What we can measure near the coin when nothing measures the coin itself, as long as it is still coming in."""
+    store_name, coins, reason = NEAR.get(src, ("", (), ""))
+    points = registry.read_series(store_name, sym, today, min_days=1).points if sym in coins else []
+    if not points or (today - points[-1][0]).days - 1 > max_lag:
+        return None
+    return ReadinessCoverageCell(source=src, state="measured", days=len(points), last_day=points[-1][0].isoformat(), reason=reason)
+
+
 def _coverage_cell(src: str, sym: str, stores, today: date, probe_path: Path | None,
-                   min_days: int, usable=None) -> ReadinessCoverageCell:
-    """Best state over a source's stores: ok, else behind, else filling (most days), else waiting or no-market.
+                   min_days: int, usable=None, too_few=None, max_lag: int = 3) -> ReadinessCoverageCell:
+    """The state of the store the page would use, else behind, else filling (most days), else what is
+    shown in its place, else does-not-exist, else waiting.
 
     29-12-26: `usable(store, series)` is the page's own test (newest day within max_source_lag_days, every recent day there,
     a base above 0). A store with enough history that fails it is `behind`: the page leaves it out, so the coverage
-    table no longer counts it (it did for APT, STX and FIL fees)."""
+    table no longer counts it (it did for APT, STX and FIL fees).
+    31-12-26: `usable` gives the change itself, and `too_few(store, change, points)` is the page's breadth floor: such a source is `measured`, shown
+    and not counted. The page takes the first store that gives a change, so this does too."""
     best: ReadinessCoverageCell | None = None
     behind: ReadinessCoverageCell | None = None
     for st_name in stores:
         sr = registry.read_series(st_name, sym, today, probe_path, min_days=min_days)
         if sr.state == "ok":
-            if usable is None or usable(st_name, sr):
+            change = usable(st_name, sr) if usable is not None else True
+            if change:
+                if too_few is not None and too_few(st_name, change, sr.points):
+                    return ReadinessCoverageCell(source=src, state="measured", days=len(sr.points), reason=_TOO_FEW.get(source_catalog.by_id(src).breadth_kind, "too-small"))
                 return ReadinessCoverageCell(source=src, state="ok", days=len(sr.points))
             if behind is None:
                 last = max(d for d, _ in sr.points).isoformat() if sr.points else None
@@ -239,6 +265,12 @@ def _coverage_cell(src: str, sym: str, stores, today: date, probe_path: Path | N
         return behind
     if best is not None:
         return best
+    near = _near_the_coin(src, sym, today, max_lag)
+    if near is not None:
+        return near
+    found = cannot_exist.finding(src, sym, today)
+    if found is not None:
+        return ReadinessCoverageCell(source=src, state="does-not-exist", reason=found.reason, checked=found.checked.isoformat())
     if src == "perp_oi" and perp_symbols.not_applicable(sym, today) is True:
-        return ReadinessCoverageCell(source=src, state="no-market")
+        return ReadinessCoverageCell(source=src, state="does-not-exist", reason="no-market")
     return ReadinessCoverageCell(source=src, state="waiting")

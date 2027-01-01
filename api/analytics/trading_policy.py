@@ -51,6 +51,7 @@ POLICY: tuple[PolicyRule, ...] = (
     PolicyRule("flows:farside:", False, "Farside all-rights-reserved personal display only (redistributable=False)", "farside.co.uk, RFC-003 checked 24-09-26"),
     PolicyRule("regime:justowling:etf_flows:", False, "derived from Farside personal-use display feed", "farside.co.uk, RFC-003 checked 24-09-26"),
     PolicyRule("liqtide.", False, "archived liquidity display-only feed", "liqtide_adapter.py, RFC-003 checked 24-09-26"),
+    PolicyRule("perp:coingecko:", False, "open interest via CoinGecko, for looking at only", "CoinGecko API terms 5 Sept 2025, 6.2, checked 31-12-26"),
     PolicyRule("narrative:coingecko", False, "CoinGecko narrative proxy; display/context only", "api/data/pair_trading/sources.json, checked 31-12-26"),
     PolicyRule("narrative:pytrends", False, "Google Trends proxy; display/context only", "pytrends_adapter.py, checked 31-12-26"),
     *_venue_rules(

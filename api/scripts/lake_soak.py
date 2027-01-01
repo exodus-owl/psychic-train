@@ -34,7 +34,7 @@ def _here(root: str) -> None:
 
 
 def _batch(n: int) -> int:
-    idx = pd.date_range("2020-01-01", periods=PER_BATCH, freq="1h", tz="UTC") + pd.Timedelta(hours=PER_BATCH * n)
+    idx = pd.date_range("2000-01-01", periods=PER_BATCH, freq="1min", tz="UTC") + pd.Timedelta(minutes=PER_BATCH * n)   # years before it is today
     rows = pd.concat([pd.DataFrame({"series_id": s, "event_ts_utc": idx, "value": 100.0 + n, "quality_flag": "ok"})
                       for s in SERIES], ignore_index=True)
     return catalog_store.append_batch("raw_exchange", rows, knowledge_ts_utc=None, source_version_base="soak@1#0123456789abcdef",

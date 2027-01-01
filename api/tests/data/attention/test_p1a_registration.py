@@ -32,9 +32,9 @@ def _no_network(monkeypatch):
     deny_network(monkeypatch)
 
 
-def test_perp_oi_stores_are_the_two_venue_stores():
+def test_perp_oi_stores_in_the_order_they_are_asked():
     entry = source_catalog.by_id("perp_oi")
-    assert entry.stores == ("perp_oi_binance", "perp_oi_hyperliquid", "perp_oi_cex")
+    assert entry.stores == ("perp_oi_binance", "perp_oi_hyperliquid", "perp_oi_cex", "perp_oi_builder", "perp_oi_cg")
 
 
 def test_perp_oi_and_dex_activity_are_pc_side():

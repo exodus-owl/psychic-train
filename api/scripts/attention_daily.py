@@ -4,7 +4,7 @@
     python api/scripts/attention_daily.py voices         at night, every hour: the sources that need several passes
 
 A guard compares the steps here with those of the PowerShell files. Keys come from `/etc/my_site/attention.env`; this program takes them
-out of its own environment first, and a step gets only its own. X and Reddit's own API do not run on the server."""
+out of its own environment first, and a step gets only its own. The key of our own encrypted files stays: every step may read those. X and Reddit's own API do not run on the server."""
 from __future__ import annotations
 
 import argparse
@@ -39,13 +39,13 @@ REFRESH = (
     Step("exchange_volume", "exchange_volume"),
     Step("hyperliquid_volume", "hyperliquid_volume"),
     Step("trends", "trends"),
-    Step("onboarding", "classify,resolve_wiki,resolve_trends"),
+    Step("onboarding", "classify,resolve_wiki,resolve_trends,company_pages"),
     Step("venue_lists", "venue_lists"),
     Step("enrichment", "enrichment", key=COINGECKO),
     Step("pit", "pit"),
     Step("close_archive", "close_archive"),
-    Step("perp_oi", "perp_oi", gate="attention_perp_oi"),
-    Step("dex_activity", "dex_activity", gate="attention_dex_activity"),
+    Step("perp_oi", "perp_oi", gate="attention_perp_oi", key=COINGECKO),
+    Step("dex_activity", "dex_activity", gate="attention_dex_activity", key=COINGECKO),
     Step("reddit", "reddit", gate="reddit"),
     Step("shadow_signals", "shadow_signals"),
     Step("calibration", "calibration"),

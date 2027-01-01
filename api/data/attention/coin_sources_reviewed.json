@@ -1,0 +1,77 @@
+{
+ "note": "Looked up by hand and tried on 31-12-26, where CoinGecko names nothing or something dead. Goes before what the automatic step found. One line per coin; the plan is narrative-all-data_PLAN_31-12-26.md, PR B.",
+ "repos": {
+  "BGB": [
+   "morph-l2/morph"
+  ],
+  "CC": [
+   "canton-network/splice",
+   "digital-asset/canton"
+  ],
+  "ETHFI": [
+   "etherfi-protocol/smart-contracts"
+  ],
+  "HASH": [
+   "provenance-io/provenance"
+  ],
+  "INJ": [
+   "InjectiveFoundation/injective-core"
+  ],
+  "JST": [
+   "justlend/justlend-protocol"
+  ],
+  "M": [
+   "memecore-foundation/Go-MemeCore"
+  ],
+  "MNT": [
+   "mantle-xyz/mantle-v2"
+  ],
+  "OKB": [
+   "okx/xlayer-reth"
+  ],
+  "QNT": [
+   "quantnetwork/secure-asset-exchange-protocol"
+  ],
+  "SOL": [
+   "anza-xyz/agave"
+  ],
+  "TAO": [
+   "RaoFoundation/subtensor"
+  ],
+  "WLD": [
+   "worldcoin/world-chain"
+  ],
+  "ZRO": [
+   "LayerZero-Labs/devtools"
+  ]
+ },
+ "organisations": {
+  "ENA": [
+   "ethena-labs"
+  ],
+  "SKY": [
+   "sky-ecosystem"
+  ]
+ },
+ "forks_that_are_the_main_code": [
+  "anza-xyz/agave"
+ ],
+ "defillama": {
+  "ETHFI": {
+   "kind": "protocol",
+   "name": "ether.fi"
+  },
+  "MAGMA": {
+   "kind": "protocol",
+   "name": "magma"
+  },
+  "SHIB": {
+   "kind": "protocol",
+   "name": "shibaswap"
+  },
+  "XMR": {
+   "kind": "protocol",
+   "name": "monero"
+  }
+ }
+}

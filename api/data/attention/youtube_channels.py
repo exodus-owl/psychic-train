@@ -35,7 +35,7 @@ SOURCE_ID = "youtube-data-api"
 BUDGET_HOST = "youtube"
 HALT_SOURCE = "youtube"
 ENV_KEY = "NARRATIVE_YOUTUBE_KEY"
-METHOD = "youtube-channels-v3"
+METHOD = "youtube-channels-v4"                              # v4: a day without a mention is a stored 0
 PROVIDER = "youtube"
 BASE_URL = "https://www.googleapis.com/youtube/v3"
 USER_AGENT = "my-site-youtube-channels/1.0 (+https://github.com/exodus-owl/psychic-train)"
@@ -128,6 +128,7 @@ def run(
     canary_total = sum(1 for e in entries.values() if isinstance(e, dict) and e.get("canary"))
     channel_by_video: dict[str, str] = {}
     video_ids: list[str] = []
+    states: dict[str, str] = {}                                      # the channels that were not read to the end of the day
 
     def _get(endpoint: str, params: dict[str, str | int]) -> tuple[httpx.Response | None, str | None]:
         nonlocal quota_used
@@ -161,9 +162,8 @@ def run(
     uploads_cache = _read_uploads_cache()
     uploads_dirty = False
     for cid, entry in entries.items():
-        if clk() >= deadline:
-            break
-        if not isinstance(entry, dict):
+        states[cid] = "not-reached"
+        if clk() >= deadline or not isinstance(entry, dict):
             continue
         uploads = str(entry.get("uploads_playlist_id") or uploads_cache.get(cid) or "").strip()
         if not uploads:
@@ -193,11 +193,14 @@ def run(
             if stop_msg:
                 return stop_msg
             if resp is None:
+                states[cid] = "failed"
                 break
             chan_ok = True
+            states[cid] = "capped"
             try:
                 body = resp.json()
             except ValueError:
+                states[cid] = "failed"
                 break
             vids, cutoff = yt_parse.parse_playlist_items(body, target_day=yesterday)
             for vid, _ in vids:
@@ -206,6 +209,7 @@ def run(
                     video_ids.append(vid)
             next_tok = body.get("nextPageToken") if isinstance(body, dict) else None
             if cutoff or not isinstance(next_tok, str) or not next_tok:
+                del states[cid]
                 break
             page_token = next_tok
 
@@ -216,18 +220,22 @@ def run(
 
     # Fetch video snippets in batches of 50, match coins, and discard text immediately.
     coin_voices: dict[str, set[str]] = {s: set() for s in uniq}
+    videos_ok = True                                                 # every video of the day was looked at
     for i in range(0, len(video_ids), VIDEOS_BATCH):
         if clk() >= deadline:
+            videos_ok = False
             break
         batch = video_ids[i : i + VIDEOS_BATCH]
         resp, stop_msg = _get("videos", {"part": "snippet", "id": ",".join(batch)})
         if stop_msg:
             return stop_msg
         if resp is None:
+            videos_ok = False
             continue
         try:
             items = yt_parse.parse_videos(resp.json(), channel_by_video=channel_by_video, target_day=yesterday)
         except ValueError:
+            videos_ok = False
             continue
         for item in items:
             matched = _match_symbols(table, item.text)
@@ -243,31 +251,16 @@ def run(
     cov_ok = voice_day.coverage_ok(reached, listed_n, floor=MIN_SWITCH_ON_CHANNELS)
     canary_ok = canary_total > 0 and canary_reached >= 1
 
-    written = 0
-    coins_written = 0
+    written = coins_written = zeros = 0
     if cov_ok and canary_ok:
-        for sym in uniq:
-            voices = sorted(coin_voices[sym])
-            val = float(len(voices))
-            if val <= 0:
-                continue
-            extra = {
-                "voices": len(voices),
-                "listed": listed_n,
-                "reached": reached,
-                "voice_sketch": voices[:16],
-            }
-            w = web_evidence.commit_points(
-                STORE_NAME,
-                sym,
-                [(yesterday, val, False, PROVIDER, extra)],
-                now=now_utc,
-                method=METHOD,
-                positive=True,
-            )
-            written += w
-            if w > 0:
-                coins_written += 1
+        rows = voice_commit.voice_rows(
+            STORE_NAME, yesterday, coin_voices, provider=PROVIDER, reached=reached, listed=listed_n,
+            zeros_ok=videos_ok and voice_day.coverage_ok(listed_n - len(states), listed_n, floor=MIN_SWITCH_ON_CHANNELS))
+        for sym, row in rows.items():
+            new = web_evidence.commit_points(STORE_NAME, sym, [row], now=now_utc, method=METHOD)
+            written += new
+            coins_written += bool(new and row[1])
+            zeros += bool(new and not row[1])
 
     reason = "ok" if (cov_ok and canary_ok) else ("coverage" if not cov_ok else "canary")
     voice_commit.write_completeness(
@@ -278,7 +271,7 @@ def run(
             "listed_effective": listed_n,
             "suspended": [],
             "reached": reached,
-            "states": {},
+            "states": states,
             "moved_to": {},
             "canary": {"ok": canary_ok, "reached": canary_reached, "total": canary_total},
             "reason": reason,
@@ -287,4 +280,4 @@ def run(
             "retry": False,
         },
     )
-    return f"ok coins={coins_written} written={written} reached={reached}/{listed_n} quota={quota_used}"
+    return f"ok coins={coins_written} written={written} zeros={zeros} reached={reached}/{listed_n} cut={len(states)} quota={quota_used}"

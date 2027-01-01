@@ -1,0 +1,86 @@
+{
+ "note": "Looked up by hand (change note and plan of 31-12-26). Looked up again after 90 days: markets, pools and articles do begin.",
+ "looked_up": [
+  {
+   "source": "dex_activity",
+   "reason": "no-pool",
+   "url": "https://dexscreener.com",
+   "checked": "2026-12-31",
+   "coins": [
+    "ATOM", "BCH", "BDX", "BTC", "DASH", "DOGE", "LEO", "LTC", "PI", "XMR", "ZEC"
+   ]
+  },
+  {
+   "source": "dex_activity",
+   "reason": "too-thin",
+   "url": "https://dexscreener.com",
+   "checked": "2026-12-31",
+   "coins": [
+    "ETC", "FIL", "KAS", "PIEVERSE", "RAIN", "STX"
+   ]
+  },
+  {
+   "source": "dex_activity",
+   "reason": "not-the-coin-itself",
+   "url": "https://dexscreener.com",
+   "checked": "2026-12-31",
+   "coins": [
+    "DOT", "HASH", "HYPE", "TAO"
+   ]
+  },
+  {
+   "source": "github_dev",
+   "reason": "no-public-code",
+   "url": "https://github.com",
+   "checked": "2026-12-31",
+   "coins": [
+    "HTX", "HYPE", "LEO", "NEXO", "PEPE", "PIEVERSE", "VVV"
+   ]
+  },
+  {
+   "source": "wikipedia",
+   "reason": "no-article",
+   "url": "https://en.wikipedia.org",
+   "checked": "2026-12-31",
+   "coins": [
+    "ARB", "ASTER", "BDX", "ENA", "GT", "HYPE", "JST", "JUP", "LIT", "M", "MAGMA", "MNT", "MORPHO", "NIGHT", "ONDO", "PEARL", "PI", "PIEVERSE", "QNT", "RAIN", "RENDER", "TAO", "VVV", "XDC", "ZRO"
+   ]
+  },
+  {
+   "source": "wikipedia",
+   "reason": "too-few-readers",
+   "url": "https://wikimedia.org/api/rest_v1/",
+   "checked": "2026-12-31",
+   "coins": [
+    "APT", "STX", "SUI", "WBT"
+   ]
+  },
+  {
+   "source": "defillama",
+   "reason": "too-thin",
+   "url": "https://defillama.com/fees",
+   "checked": "2026-12-31",
+   "coins": [
+    "DASH", "DOT", "RAIN"
+   ]
+  },
+  {
+   "source": "perp_oi",
+   "reason": "no-market",
+   "url": "https://www.coingecko.com/en/derivatives",
+   "checked": "2026-12-31",
+   "coins": [
+    "BDX", "HASH", "HTX", "KCS", "NEXO", "RAIN"
+   ]
+  },
+  {
+   "source": "perp_oi",
+   "reason": "only-a-few-accounts",
+   "url": "https://api-pub.bitfinex.com",
+   "checked": "2026-12-31",
+   "coins": [
+    "LEO"
+   ]
+  }
+ ]
+}

@@ -378,8 +378,9 @@ class HlAssetCtx:
     day_ntl_vlm: float | None
 
 
-def parse_hl_meta_and_ctxs(payload: object) -> dict[str, HlAssetCtx] | None:
-    """Parse Hyperliquid `metaAndAssetCtxs` `[meta, ctxs]` into `{name: HlAssetCtx}`."""
+def parse_hl_meta_and_ctxs(payload: object, dex: str = "") -> dict[str, HlAssetCtx] | None:
+    """Parse Hyperliquid `metaAndAssetCtxs` `[meta, ctxs]` into `{name: HlAssetCtx}`. `dex`: the list of that builder, whose names begin
+    with `<dex>:`; there a listed market without a good number stays in it with zeros, so that it does not look removed."""
     if not isinstance(payload, list) or len(payload) != 2:
         return None
     meta, ctxs = payload[0], payload[1]
@@ -393,14 +394,16 @@ def parse_hl_meta_and_ctxs(payload: object) -> dict[str, HlAssetCtx] | None:
         if not isinstance(item, dict) or not isinstance(ctx, dict):
             continue
         name = str(item.get("name") or "").strip()
-        if not name or ":" in name or item.get("isDelisted") is True:
+        if not name or (not name.startswith(f"{dex}:") if dex else ":" in name) or item.get("isDelisted") is True:
             continue
         try:
             oi = float(ctx["openInterest"])
             px = float(ctx["oraclePx"])
         except (KeyError, TypeError, ValueError):
-            continue
+            oi = px = 0.0
         if not (math.isfinite(oi) and oi > 0.0 and math.isfinite(px) and px > 0.0):
+            if dex:
+                out[name] = HlAssetCtx(name=name, open_interest=0.0, oracle_px=0.0, funding=None, day_ntl_vlm=None)
             continue
         funding: float | None = None
         if ctx.get("funding") is not None:
@@ -430,6 +433,7 @@ def parse_hl_meta_and_ctxs(payload: object) -> dict[str, HlAssetCtx] | None:
 
 def fetch_hl_ctx(
     *,
+    dex: str = "",
     client: httpx.Client | None = None,
     sleep=None,
     now: datetime | None = None,
@@ -443,7 +447,7 @@ def fetch_hl_ctx(
         ledger_key=HL_KEY,
         weight=HL_META_WEIGHT,
         method="POST",
-        json_body={"type": "metaAndAssetCtxs"},
+        json_body={"type": "metaAndAssetCtxs", **({"dex": dex} if dex else {})},
         client=client,
         sleep=sleep,
         now=now,
@@ -453,4 +457,4 @@ def fetch_hl_ctx(
     )
     if payload is None:
         return None
-    return parse_hl_meta_and_ctxs(payload)
+    return parse_hl_meta_and_ctxs(payload, dex)

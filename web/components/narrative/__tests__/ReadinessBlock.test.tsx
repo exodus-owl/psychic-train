@@ -77,7 +77,7 @@ describe("ReadinessBlock", () => {
           symbol: "AAA",
           covered_weight: 0,
           cells: [
-            { source: "perp_oi", state: "no-market", days: 0 },
+            { source: "perp_oi", state: "does-not-exist", days: 0, reason: "no-market", checked: "2026-12-31" },
             { source: "github_dev", state: "filling", days: 9, counts_from: "2026-12-30" },
           ],
         },
@@ -95,10 +95,28 @@ describe("ReadinessBlock", () => {
     expect(await screen.findByTestId("coverage-table")).toBeInTheDocument();
     expect(screen.getByTestId("coverage-table-block")).toHaveTextContent("1 of 2 coins have every source");
     expect(screen.getByTestId("coverage-cell-AAA-perp_oi")).toHaveTextContent("n/a");
+    expect(screen.getByTestId("coverage-cell-AAA-perp_oi")).toHaveAttribute("title", "perp_oi: does not exist: no perp market (looked up 2026-12-31)");
     const filling = screen.getByTestId("coverage-cell-AAA-github_dev");
     expect(filling).toHaveTextContent("9d");
-    expect(filling).toHaveAttribute("title", expect.stringContaining("counts from 2026-12-30"));
+    expect(filling).toHaveAttribute("title", expect.stringContaining("can count from 2026-12-30"));
     expect(screen.getByTestId("coverage-cell-BBB-perp_oi")).toHaveTextContent("\u2713");
+  });
+
+  it("shows a measured source that does not count, with the reason, and both sums", async () => {
+    const fetchReadiness = vi.fn().mockResolvedValue({
+      ...FIXTURE,
+      coverage_sources: [{ source: "farcaster", weight: 4 }, { source: "trends", weight: 11 }],
+      coverage: [
+        { symbol: "LEO", covered_weight: 11, measured_weight: 15,
+          cells: [{ source: "farcaster", state: "measured", days: 40, reason: "few-voices" }, { source: "trends", state: "ok", days: 90 }] },
+      ],
+    });
+    render(<ReadinessBlock fetchReadiness={fetchReadiness} />);
+    const cell = await screen.findByTestId("coverage-cell-LEO-farcaster");
+    expect(cell).toHaveTextContent("\u25cb");
+    expect(cell).toHaveAttribute("title", "farcaster: measured (40 days), not counted: too few different voices this week");
+    expect(screen.getByTestId("coverage-row-LEO")).toHaveTextContent("LEO11.015.0");
+    expect(screen.getByTestId("coverage-table-block")).toHaveTextContent("0 of 1 coins have every source");
   });
 
   it("marks a source the page cannot use today as behind, not scoring", async () => {

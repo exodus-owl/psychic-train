@@ -24,6 +24,10 @@ WIKIMEDIA_HOURLY_CAP_DEFAULT = 300
 # Wikimedia requires an identifying User-Agent with a contact URL.
 USER_AGENT = ("psychic-train-attention/1.0 (https://github.com/exodus-owl/psychic-train; "
               "research dashboard) python-httpx")
+# Coins without an article, and the article of the company behind them: shown, never counted (plan of 31-12-26, C2).
+COMPANY_STORE = "wikipedia_company"
+COMPANY_PAGES = {"OKB": "OKX", "CRO": "Crypto.com", "LEO": "Bitfinex", "BGB": "Bitget", "HTX": "HTX (cryptocurrency exchange)", "NEXO": "Nexo (company)",
+                 "STRK": "StarkWare Industries", "HASH": "Figure Technology Solutions"}
 GATE = WikimediaGate(MIN_INTERVAL_SECONDS, WIKIMEDIA_HOURLY_CAP_DEFAULT, retries=MAX_RETRIES)
 PACER = GATE
 

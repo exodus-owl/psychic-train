@@ -27,6 +27,11 @@ DEX_PLATFORMS_PER_RUN = 40
 DEX_PLATFORMS_BUDGET_S = 120
 MAX_CLOSE_AGE_DAYS = 3
 COINGECKO_DETAIL_SOURCE_ID = "coingecko-coin-detail"
+# Coins of an own chain of which CoinGecko lists copies elsewhere that are really traded there. For every other such coin a copy says little.
+COPIES_COUNT = frozenset({"canton-network", "memecore"})
+# The coin that pays for its chain is the other side of nearly every pool there: that is traffic of the chain, not of the coin.
+OWN_CHAIN = frozenset({("sui", "sui"), ("tron", "tron"), ("cardano", "cardano"), ("near", "near-protocol"), ("crypto-com-chain", "cronos"),
+                       ("hedera-hashgraph", "hedera-hashgraph"), ("hyperliquid", "hyperevm")})
 USER_AGENT = "my-site-dex-contracts/1.0 (+https://github.com/exodus-owl/psychic-train)"
 
 
@@ -212,6 +217,7 @@ def build_proposal(
     today: date,
     approved_metadata: Mapping | None = None,
     enrichment_doc: Mapping | None = None,
+    prices: Mapping[str, float] | None = None,
     universe_counts: Mapping[str, int] | None = None,
     fetch_pools_fn: Callable[[str, list[str]], list[dict] | None] | None = None,
     client: httpx.Client | None = None,
@@ -219,7 +225,8 @@ def build_proposal(
     now: datetime | None = None,
     batch_id: str | None = None,
 ) -> dict | None:
-    """Verify contract candidates against DexScreener pools + reference price and build one batch proposal."""
+    """Verify contract candidates against DexScreener pools + reference price and build one batch proposal. `prices`: coin id -> dollars,
+    for a coin of which we keep no price ourselves."""
     coins = platforms_doc.get("coins") if isinstance(platforms_doc, Mapping) else None
     if not isinstance(coins, Mapping):
         return None
@@ -246,7 +253,7 @@ def build_proposal(
         if universe_counts is not None and universe_counts.get(sym, 1) > 1:
             continue
         # Native coins (asset_platform_id is None/empty) are excluded even if bridged addresses exist
-        if not info.get("asset_platform_id"):
+        if not info.get("asset_platform_id") and str(coin_id) not in COPIES_COUNT:
             continue
         existing = approved_entries.get(sym)
         if isinstance(existing, Mapping) and existing.get("contracts"):
@@ -256,6 +263,8 @@ def build_proposal(
             continue
 
         ref = reference_price(sym, today, coin_id=str(coin_id), enrichment_doc=enrichment_doc)
+        if ref is None and prices:
+            ref = prices.get(str(coin_id))
         if ref is None:
             rejected.append({"symbol": sym, "chain": "", "address": "", "reason": "no_ref_price"})
             continue
@@ -263,7 +272,7 @@ def build_proposal(
         coin_items: list[dict] = []
         for cg_platform, raw_addr in sorted(platforms.items()):
             addr = str(raw_addr or "").strip()
-            if not addr:
+            if not addr or (str(coin_id), str(cg_platform)) in OWN_CHAIN:
                 continue
             ds_chain = dex_pools.map_chain(str(cg_platform))
             if ds_chain is None:

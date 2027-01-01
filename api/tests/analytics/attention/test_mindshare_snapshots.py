@@ -21,7 +21,7 @@ VOICES = [f"{i:016x}" for i in range(8)]
 def commit(sym: str, value: float, days: int, *, last: date = END, source: str = "telegram_channels") -> None:
     for i in range(days):
         d = last - timedelta(days=i)
-        web_evidence.commit_points(source, sym, [(d, value, False, "tg", {"voice_sketch": VOICES})], method="tg-preview",
+        web_evidence.commit_points(source, sym, [(d, value, False, "tg", {"voice_sketch": VOICES})], method={"youtube_channels": "youtube-channels-v4"}.get(source, "tg-preview"),
                                    now=datetime(d.year, d.month, d.day, 12, tzinfo=UTC) + timedelta(days=1))
 
 

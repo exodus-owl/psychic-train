@@ -211,4 +211,4 @@ def test_perp_oi_source_reads_the_cex_store():
     assert "perp_oi_cex" in {s.name for s in registry.STORE_SPECS}
     for path in ("discovery.json", "discovery_v4.json"):
         cfg = json.loads(discovery.Path(discovery.__file__).parents[2].joinpath("data", path).read_text(encoding="utf-8"))
-        assert cfg["source_impl"]["perp_oi"][-1] == "perp_oi_cex"
+        assert cfg["source_impl"]["perp_oi"][2] == "perp_oi_cex"

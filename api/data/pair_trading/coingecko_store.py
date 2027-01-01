@@ -222,6 +222,10 @@ def replace_newest(source_id: str, key: str, doc: dict, *, fetched_at: datetime,
     return p
 
 
+def key_files(source_id: str, key: str) -> list[Path]:
+    return [p for _, p in _files(root(source_id) / key)]
+
+
 def newest_key(source_id: str, key: str, *, codec=None) -> tuple[datetime, Sourced] | None:
     files = _files(root(source_id) / key)
     return (files[0][0], _read(files[0][1], codec, source_id)) if files else None

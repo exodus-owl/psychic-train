@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 
 from api.data.attention import (
+    coin_sources,
     gh_parse,
     llm_onboarding_overlay as ov,
     source_halt,
@@ -53,12 +54,12 @@ _LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 
 
 def _approved_repos() -> dict[str, list[tuple[str, str]]]:
+    """Those that were looked up by hand, and for every other coin those of `coin_metadata.json`."""
+    reviewed = {sym: [p for p in map(gh_parse.split_repo, slugs) if p] for sym, slugs in coin_sources.repos().items()}
     doc = ov.read_approved("coin_metadata.json")
-    if not isinstance(doc, dict):
-        return {}
-    entries = doc.get("entries")
+    entries = doc.get("entries") if isinstance(doc, dict) else None
     if not isinstance(entries, dict):
-        return {}
+        return reviewed
     out: dict[str, list[tuple[str, str]]] = {}
     for sym, entry in entries.items():
         if not isinstance(entry, dict):
@@ -70,7 +71,7 @@ def _approved_repos() -> dict[str, list[tuple[str, str]]]:
                 repos.append(pair)
         if repos:
             out[str(sym).strip().upper()] = repos
-    return out
+    return {**out, **reviewed}
 
 
 def org_login(url: object) -> str | None:
@@ -87,13 +88,13 @@ def org_login(url: object) -> str | None:
 
 
 def _org_links() -> dict[str, list[str]]:
-    """symbol -> owner logins from CoinGecko's org-only GitHub links (`dex_platforms.json`); shared tickers skipped."""
+    """symbol -> owner logins from CoinGecko's org-only GitHub links (`dex_platforms.json`; shared tickers skipped) and those looked up."""
     from api.data.attention import dex_contracts, onboarding_store
 
     doc = onboarding_store.read_json(dex_contracts.DEX_PLATFORMS_FILE)
     coins = doc.get("coins") if isinstance(doc, Mapping) else None
     if not isinstance(coins, Mapping):
-        return {}
+        return dict(coin_sources.organisations())
     by_sym: dict[str, list[Mapping]] = {}
     for info in coins.values():
         if isinstance(info, Mapping) and info.get("symbol"):
@@ -105,7 +106,7 @@ def _org_links() -> dict[str, list[str]]:
         logins = list(dict.fromkeys(x for x in map(org_login, infos[0].get("repos") or ()) if x))
         if logins:
             out[sym] = logins
-    return out
+    return {**out, **coin_sources.organisations()}
 
 
 ORG_CACHE_FILE = "github_org_repos.json"
@@ -279,7 +280,9 @@ def _fetch_repos(
                     repo_incomplete.add(pair)
                 continue
 
-            pages, rl, rl_err = gh_parse.parse_batch_response(payload, len(chunk))
+            main = coin_sources.main_forks()
+            forks = frozenset(i for i, ((owner, name), _) in enumerate(chunk) if f"{owner}/{name}".lower() in main)
+            pages, rl, rl_err = gh_parse.parse_batch_response(payload, len(chunk), forks_ok=forks)
             if rl_err or (rl is not None and rl.remaining <= 10):
                 source_halt.halt(HALT_SOURCE, now_utc, reason="rate-limit")
                 return repo_authors, repo_incomplete, "halted rate-limit"

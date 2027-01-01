@@ -11,7 +11,7 @@ from statistics import mean
 from api.data.attention import source_catalog
 
 SKETCH_K = 16
-SETTING_KEYS = frozenset({"smoothing_k", "rising_threshold_pct", "breadth_floor", "history_gate", "end_date"})
+SETTING_KEYS = frozenset({"smoothing_k", "rising_threshold_pct", "breadth_floor", "history_gate", "end_date", "min_daily_median", "min_daily_median_from"})
 WINDOWS = (7, 30, 90)
 
 
@@ -22,6 +22,11 @@ class SourceSettings:
     breadth_floor: int = 0
     history_gate: str = "fixed:90"
     end_date: date | None = None
+    min_daily_median: float = 0.0      # below it, over 30 days, a value says nothing: one user more doubles it
+    min_daily_median_from: date = date.min                           # earlier days keep the score they had
+
+    def least_on(self, day: date) -> float:
+        return self.min_daily_median if day >= self.min_daily_median_from else 0.0
 
 
 DEFAULTS = SourceSettings()
@@ -91,16 +96,19 @@ def validate_source_settings(block, *, version_name: str = "", recent: int = 7) 
                     raise ValueError(
                         f"discovery config: {version_name}source_settings[{src!r}].breadth_floor exceeds 16 (X-8)"
                     )
-        if "end_date" in raw and raw["end_date"] is not None:
-            ed = raw["end_date"]
+        if "min_daily_median" in raw:
+            least = raw["min_daily_median"]
+            if isinstance(least, bool) or not isinstance(least, (int, float)) or not 0 <= least <= 1e9:
+                raise ValueError(f"discovery config: {version_name}source_settings[{src!r}].min_daily_median out of range")
+        for key in ("end_date", "min_daily_median_from"):
+            if raw.get(key) is None:
+                continue
             try:
-                if not isinstance(ed, str):
+                if not isinstance(raw[key], str):
                     raise ValueError("not str")
-                date.fromisoformat(ed)
+                date.fromisoformat(raw[key])
             except ValueError:
-                raise ValueError(
-                    f"discovery config: {version_name}source_settings[{src!r}].end_date must be an ISO date"
-                ) from None
+                raise ValueError(f"discovery config: {version_name}source_settings[{src!r}].{key} must be an ISO date") from None
         if "history_gate" in raw:
             rule = raw["history_gate"]
             parse_gate(rule)
@@ -130,6 +138,8 @@ def settings_for(cfg_or_version: dict, src: str) -> SourceSettings:
             date.fromisoformat(raw["end_date"])
             if raw.get("end_date") is not None else DEFAULTS.end_date
         ),
+        min_daily_median=float(raw.get("min_daily_median", DEFAULTS.min_daily_median)),
+        min_daily_median_from=date.fromisoformat(raw["min_daily_median_from"]) if raw.get("min_daily_median_from") else date.min,
     )
 
 

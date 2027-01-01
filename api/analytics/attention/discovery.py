@@ -472,6 +472,12 @@ def _breadth_for_day(src_store: str, symbol: str, as_of: date) -> int:
     return scoring_settings.union_breadth(sketches, as_of)
 
 
+def too_small(least: float, by_day: Mapping[date, float], day: date) -> bool:
+    """The median of the last 30 days is below `min_daily_median` of the source (owner 31-12-26, plan B4)."""
+    recent = [v for d, v in by_day.items() if day - timedelta(days=30) < d <= day] if least else []
+    return bool(recent) and median(recent) < least
+
+
 def source_day_state(
     src: str,
     symbol: str,
@@ -482,6 +488,7 @@ def source_day_state(
     by_day: Mapping[date, float],
     min_days: int,
     floor: int,
+    least: float = 0.0,
     end_date: date | None = None,
     breadth=None,
     applicable=None,
@@ -507,6 +514,8 @@ def source_day_state(
     have = bisect.bisect_right(sorted_dates, day)
     if have < min_days:
         return "young", None
+    if too_small(least, by_day, day):
+        return "low-breadth", None
     if floor > 0:
         breadth_cb = breadth if breadth is not None else _breadth_for_day
         b = breadth_cb(impl_store, symbol, day)
@@ -568,6 +577,7 @@ def ok_values_by_day(
             by_day=by_day,
             min_days=min_days,
             floor=floor,
+            least=scfg.least_on(d),
             end_date=end_date,
             breadth=breadth,
             applicable=applicable,
@@ -577,6 +587,18 @@ def ok_values_by_day(
         if state == "ok" and val is not None:
             out[d] = val
     return out
+
+
+def below_floor(src: str, symbol: str, impl_store: str, s: DiscoverySource, end: date, settings: scoring_settings.SourceSettings, breadth,
+                points=()) -> bool:
+    """Too few voices, trades or dollars behind the change `s`: it is shown and does not count. The score and the coverage table both ask
+    here."""
+    if breadth is None or (settings.breadth_floor <= 0 and settings.least_on(end) <= 0):
+        return False
+    anchor = min(end, date.fromisoformat(s.as_of)) if s.as_of else end
+    state, _ = source_day_state(src, symbol, anchor, impl_store=impl_store, sorted_dates=[], by_day=dict(points), min_days=0,
+                                floor=settings.breadth_floor, least=settings.least_on(end), breadth=breadth, require_day_point=False)
+    return state == "low-breadth"
 
 
 def _gather(symbol, cfg, data, end, recent, window, max_lag, frozen=None, *,
@@ -613,26 +635,10 @@ def _gather(symbol, cfg, data, end, recent, window, max_lag, frozen=None, *,
             else:
                 impl_store, s = picked
         if s is not None:
-            floor = day_settings[src].breadth_floor if (has_settings and src in day_settings) else 0
-            if floor > 0 and breadth is not None:
-                anchor = min(end, date.fromisoformat(s.as_of)) if s.as_of else end
-                sr_pts = data.get((impl_store, symbol))
-                s_dates = sorted(d for d, _ in (sr_pts.points if sr_pts else ()))
-                state, _ = source_day_state(
-                    src,
-                    symbol,
-                    anchor,
-                    impl_store=impl_store,
-                    sorted_dates=s_dates,
-                    by_day={},
-                    min_days=0,
-                    floor=floor,
-                    end_date=day_settings[src].end_date if (has_settings and src in day_settings) else None,
-                    breadth=breadth,
-                    require_day_point=False,
-                )
-                if state == "low-breadth":
-                    s = s.model_copy(update={"state": "low-breadth"})
+            settings = day_settings[src] if (has_settings and src in day_settings) else scoring_settings.DEFAULTS
+            series = data.get((impl_store, symbol))
+            if below_floor(src, symbol, impl_store, s, end, settings, breadth, series.points if series else ()):
+                s = s.model_copy(update={"state": "low-breadth"})
             found.append((src, w, s))
     return found, not_applicable, wv
 

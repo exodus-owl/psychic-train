@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parents[3]
 DEPLOY = REPO / "deploy"
 # Pin move (P5 step 9): P5 adds `calibration` last after `shadow_signals`.
 SOURCE_SETS = {"default", "categories", "xsearch", "exchange_volume", "hyperliquid_volume", "trends",
-               "classify,resolve_wiki,resolve_trends", "venue_lists", "enrichment", "pit", "close_archive",
+               "classify,resolve_wiki,resolve_trends,company_pages", "venue_lists", "enrichment", "pit", "close_archive",
                "perp_oi", "dex_activity", "reddit", "shadow_signals", "calibration"}
 
 
@@ -331,7 +331,8 @@ def test_mysite_collector_off_does_not_block_perp_oi_when_its_gate_is_on(tmp_pat
     assert "dex_activity" not in ran_sources
     assert "reddit" not in ran_sources
     perp_call = next(c for c in calls if "perp_oi" in c["args"] and "refresh_attention.py" in " ".join(c["args"]))
-    assert perp_call["env"]["PAIR_TRADING_COINGECKO_DEMO_KEY"] is None
+    assert perp_call["env"]["PAIR_TRADING_COINGECKO_DEMO_KEY"] == "dummy-cg-demo-not-real"           # its own, and nobody else's
+    assert [c for c in calls if c["env"]["PAIR_TRADING_COINGECKO_DEMO_KEY"] and not {"perp_oi", "dex_activity", "enrichment"} & set(c["args"])] == []
     assert perp_call["env"]["X_BEARER_TOKEN"] is None
 
 
@@ -367,10 +368,10 @@ def test_dry_run_prints_set_or_not_set_for_the_demo_key_never_the_value(tmp_path
     assert "Demo key variable = not set" in proc_unset.stdout
 
 
-def test_demo_key_static_plumbing_is_enrichment_only_never_logged_and_cleared():
+def test_demo_key_static_plumbing_is_for_three_steps_only_never_logged_and_cleared():
     code = _code("run-attention-refresh.ps1")
     step_env_hits = [ln for ln in code.splitlines() if "$stepEnv" in ln and "PAIR_TRADING_COINGECKO_DEMO_KEY" in ln]
-    assert len(step_env_hits) == 1
+    assert len(step_env_hits) == 2 and code.index(step_env_hits[0].strip()) > code.index("if ($s.Gate -in 'perp_oi', 'dex_activity')")
     assert re.search(r"elseif\s*\(\$s\.Name\s*-eq\s*'enrichment'[^)]*\$demoKey", code)
     for ln in code.splitlines():
         if "Write-Host" in ln or "Write-MySiteLog" in ln:

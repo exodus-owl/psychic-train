@@ -13,6 +13,7 @@ PROBE_IDS = {"coingecko-coin-detail", "binance-spot-instruments", "binance-usdm-
 UNLOCK_STAGE1_IDS = {"coingecko-supply", "coingecko-coin-profile", "curated-unlock-schedules", "unlock-page-watch",
                      "xrpl-escrow"}
 PHASE04_APPROVED_IDS = {"coingecko-tickers", "coingecko-derivatives"}        # Phase 04 CG1 (shared entry R-1)
+NARRATIVE_FUTURES_IDS = {"coingecko-derivatives-exchanges"}  # one value a day, encrypted (owner 2026-12-31)
 PHASE08_APPROVED_IDS = {"coingecko-market-chart", "coingecko-global", "coingecko-categories"}   # Phase 08 CG1 (R-1)
 PHASE06_S2B_APPROVED_IDS = {"bybit-margin", "coingecko-treasury"}       # Phase 06 Stage 2b (R-1, CR-P06-2B)
 PHASE05A_APPROVED_IDS = {"bybit-announcements", "bybit-instrument-changes", "status-kraken", "status-coinbase",   # 05a
@@ -74,6 +75,8 @@ def test_real_file_rows_pending_except_probe_and_internal():
     approved -= NARRATIVE_V4_APPROVED_IDS
     for sid in NARRATIVE_V4_APPROVED_IDS:
         assert rows[sid].approval["scope"] == {"collect": True, "retain": False, "display": False, "retain_raw": False}
+    assert NARRATIVE_FUTURES_IDS <= approved                                # PR D (owner 2026-12-31)
+    approved -= NARRATIVE_FUTURES_IDS
     assert V0A_APPROVED_IDS <= approved                                     # Step V V-0a (owner 2026-12-25)
     approved -= V0A_APPROVED_IDS
     for sid in PHASE05B_APPROVED_IDS:                                       # Phase 05b (CR-P05-11)
