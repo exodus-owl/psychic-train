@@ -63,10 +63,11 @@ Abbreviations for sources: **RECOVERY** = `process/general-plans/completed/maste
 | D-51 | Pages that answer first, and checks that run | 23-12-26 | active |
 | D-53 | One session builds a big upgrade step; fresh sessions check it | 24-12-26 | active |
 | D-54 | Every session the owner opens works directly; strong models check; gates open on solved findings | 26-12-26 | active |
+| D-56 | BTC war room: one page with the cycles and the owner's own drawings | 30-12-26 | active (recorded by Step F F-3 PR 1) |
 
 D-32 and D-33 were each given out twice. Next to D-2, "D-32" means the BTC markers (1) and "D-33" the Perp exception (2); in collector and proxy documents they mean the other one.
 
-**Approved, not in this file yet:** D-41, D-42, D-44, D-46, D-47, D-49 and D-52 (owner, 14-12-26 to 23-12-26), and D-55 (trading system) and D-56 (BTC war room) (owner, 30-12-26), for the big upgrade. D-57 is only a proposal. D-48 and D-50 were added by Step R phase R1; D-51 by Step Q E-1; D-39 by Step 1 PR 1; D-40 by Step 3 PR 1; D-43 and D-45 by the server's piece S1. Each is appended here, word for word, by the first PR of its step. Their text: `governance-d39-d42-draft.md`; which PR records which: `process/context/planning/big-upgrade-map.md`. Until then nothing in the code may rely on them. **The next free number is D-58.**
+**Approved, not in this file yet:** D-41, D-42, D-44, D-46, D-47, D-49 and D-52 (owner, 14-12-26 to 23-12-26), and D-55 (trading system) (owner, 30-12-26), for the big upgrade. D-57 is only a proposal. D-48 and D-50 were added by Step R phase R1; D-51 by Step Q E-1; D-39 by Step 1 PR 1; D-40 by Step 3 PR 1; D-43 and D-45 by the server's piece S1; D-56 by Step F F-3 PR 1. Each is appended here, word for word, by the first PR of its step. Their text: `governance-d39-d42-draft.md`; which PR records which: `process/context/planning/big-upgrade-map.md`. Until then nothing in the code may rely on them. **The next free number is D-58.**
 
 ## Entries
 
@@ -543,3 +544,18 @@ research routers registered with a domain and `chart_health` like any page (no `
 `BANNED_COPY_RE`: unchanged (dataset metadata stays verdict-free). `freshness-coverage-guard.test.ts`: no exemption;
 research pages mount `<FreshnessStrip />`, research charts mount `<ChartStatus />`. New at that step: a guard that no
 monitoring-page module imports research/backtest modules; every backtest data reader registered in the causal canary.
+
+### D-56 BTC war room: one page with the cycles and the owner's own drawings (APPROVED 30-12-26 by the owner; specified in `step-F-finder-btc-war-room-spec.md`)
+
+- **Decision:** (owner, 30-12-26)
+  1. The page `/btc-war-room` may exist. **This is an exception to the North Star non-goal "A standalone charts/indicators page", for this one page.** It shows Bitcoin since 2015 with the last three cycles and the time since the last high, the RSI, Bitcoin against the other coins, and background series.
+  2. It is a monitoring page: D-2 holds in full. No computed name of a phase or state, no score, count of agreeing signs, vote, exposure, entry, exit or expectation.
+  3. The owner may draw and write on it. His lines and words are shown as his notes, in his words. They are stored as points in time and value (price or RSI), outside the repository, never changed in place and never thrown away.
+  4. Neutral marks for measured facts may be switched on ("RSI closed above its falling line"), from a closed list, all in one look, off by default.
+  5. Phases worked out by the computer, how often a rule fires and later its results stand only on `/research/btc-cycles` (D-40).
+  6. Nothing on this page feeds the direction model (D-34, D-52), the Perp hand-over (D-33) or the order program. A drawing becomes a rule only by the road of Step F: a card, the owner's confirmation, a counted test.
+- **Stays as it is:** D-2, D-14, D-32, D-33, D-34, D-35, D-40, D-51, D-52. The old BTC legs chart stays off, and its code stays protected (Step C, K12) unless the owner decides otherwise.
+- **Reason:** the owner studies Bitcoin by cycles, legs and distributions and does that today on another site, where his lines are pictures that nothing can calculate with.
+- **Alternatives:** the page under `/research` (rejected: it is for daily looking, not for results of tests); computed phase names on the page (rejected by the owner, 30-12-26); uploading pictures only (rejected by the owner, 30-12-26: drawing on the own chart; uploading stays possible).
+- **Consequences:** one new route in the lists and guards; Step 3 gets a drawing layer; one new store for owner data, in the backup.
+- **Status:** **APPROVED 30-12-26 by the owner** (same words as D-55). Recorded in `decisions.md` and the North Star with the first PR of Step F that adds the store or the page.
