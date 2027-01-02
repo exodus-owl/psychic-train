@@ -1,7 +1,7 @@
 """The book of every try (Step 6, plan PR 1): what was going to be tried, every look at what really happened, what came of it, and what was
 said about it. Four tables in the file of the research queue, and every one only grows: a row is never changed and never removed.
 
-- A **campaign** is written before anybody sees a result: its question, its descriptions word for word with the role of each, the candidate.
+- A **campaign** is written before anybody sees a result: its question, its descriptions word for word with the role of each.
 - A **look** is written and on the disk before a job reads its first number. A look without a result counts as a try that was lost.
 - A **trial** is what came of a look: its state, and the series of days in whole millionths of a dollar.
 - A **report** is what the proof said about a campaign.
@@ -37,7 +37,7 @@ _CREATE = (
       seq INTEGER PRIMARY KEY, campaign_id TEXT NOT NULL UNIQUE, created_utc TEXT NOT NULL, name TEXT NOT NULL,
       hypothesis TEXT NOT NULL CHECK (length(hypothesis) BETWEEN 1 AND 2000), stage INTEGER NOT NULL CHECK (stage IN (1, 2)),
       period_start TEXT NOT NULL, period_end TEXT NOT NULL, ingest_cutoff INTEGER NOT NULL, human_prior_cutoff TEXT, carried_from TEXT,
-      candidate_sha256 TEXT NOT NULL, specs_json TEXT NOT NULL, prev_digest TEXT NOT NULL, digest TEXT NOT NULL UNIQUE)""",
+      specs_json TEXT NOT NULL, prev_digest TEXT NOT NULL, digest TEXT NOT NULL UNIQUE)""",
     """CREATE TABLE IF NOT EXISTS looks (
       seq INTEGER PRIMARY KEY, look_id TEXT NOT NULL UNIQUE, campaign_id TEXT NOT NULL, job_id TEXT NOT NULL UNIQUE, spec_sha256 TEXT NOT NULL,
       begun_utc TEXT NOT NULL, prev_digest TEXT NOT NULL, digest TEXT NOT NULL UNIQUE)""",
@@ -194,7 +194,6 @@ class Campaign:
     ingest_cutoff: int
     human_prior_cutoff: str | None
     carried_from: str | None
-    candidate: str
     specs: tuple[Registered, ...]
 
     def role(self, sha256: str) -> str:
@@ -205,8 +204,7 @@ def register(con: sqlite3.Connection, *, now: str, name: str, hypothesis: str, s
              specs: Sequence[Registered], human_prior_cutoff: date | None = None, carried_from: str | None = None) -> str:
     """A campaign, closed from the moment it is written: what is not in it now can never be tried in it."""
     digests = [s.sha256 for s in specs]
-    candidates = [s.sha256 for s in specs if s.role == "candidate"]
-    if len(candidates) != 1:
+    if sum(s.role == "candidate" for s in specs) != 1:
         raise Refused("one-candidate-needed")
     if len(set(digests)) != len(digests):
         raise Refused("duplicate-spec")
@@ -224,7 +222,7 @@ def register(con: sqlite3.Connection, *, now: str, name: str, hypothesis: str, s
     _append(con, "campaigns", {
         "campaign_id": campaign_id, "created_utc": now, "name": name, "hypothesis": hypothesis, "stage": stage, "period_start": period[0].isoformat(),
         "period_end": period[1].isoformat(), "ingest_cutoff": ingest_cutoff, "human_prior_cutoff": human_prior_cutoff and human_prior_cutoff.isoformat(),
-        "carried_from": carried_from, "candidate_sha256": candidates[0], "specs_json": _text([asdict(s) for s in specs])})
+        "carried_from": carried_from, "specs_json": _text([asdict(s) for s in specs])})
     return campaign_id
 
 
@@ -276,7 +274,7 @@ def campaign(con: sqlite3.Connection, campaign_id: str) -> Campaign | None:
     r = con.execute("SELECT * FROM campaigns WHERE campaign_id = ?", (campaign_id,)).fetchone()
     return None if r is None else Campaign(
         r["campaign_id"], r["name"], r["hypothesis"], r["stage"], (r["period_start"], r["period_end"]), r["ingest_cutoff"], r["human_prior_cutoff"], r["carried_from"],
-        r["candidate_sha256"], tuple(Registered(**s) for s in json.loads(r["specs_json"])))
+        tuple(Registered(**s) for s in json.loads(r["specs_json"])))
 
 
 def look_of(con: sqlite3.Connection, job_id: str) -> tuple[str, str | None] | None:

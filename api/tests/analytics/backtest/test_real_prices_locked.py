@@ -9,7 +9,7 @@ import sqlite3
 import pandas as pd
 import pytest
 
-from api.analytics.backtest import campaigns, data, run, spec as specs
+from api.analytics.backtest import campaigns, costs, data, run, spec as specs
 from api.analytics.backtest.spec import SpecError
 from api.data import cache, catalog_store as cs, experiments_queue as queue, trial_ledger
 from api.scripts import backtest_parity, made_up_store, research_worker
@@ -188,10 +188,24 @@ def test_an_explanation_gives_no_number_anywhere(real, caplog):
     assert tried(campaign)[0].numbers["results"]["taker-1x"]["account_end"] > 0
 
 
-def test_several_strategies_together_wait_for_step_9(real):
+def test_a_book_waits_until_its_spreads_are_measured(real, monkeypatch):
+    book, asked_ = a_book(1, order=["trend_legs"], strong_weak=None, spot_season=None), []
+    with pytest.raises(SpecError, match="prior-not-measured"):
+        a_campaign(mine=("candidate", book))
+    monkeypatch.setattr(cs, "_read", lambda *a, **k: asked_.append(a))
+    monkeypatch.setattr(trial_ledger, "admitted", lambda *a: True)                           # also with a token that is right
+    with pytest.raises(SpecError, match="prior-not-measured"):
+        run.run(book, cache.data_root() / "x", token="t")
+    assert asked_ == []
+    monkeypatch.setitem(costs.PRIOR, "frozen", True)
+    assert a_campaign(mine=("candidate", book))
+
+
+def test_several_strategies_together_wait_for_step_9(real, monkeypatch):
     """U10: each of the four ways is refused before there is a look; each strategy alone may be tried."""
     alone = {"trend_legs": dict(order=["trend_legs"], strong_weak=None, spot_season=None), "strong_weak": dict(order=["strong_weak"], trend_legs=None, spot_season=None),
              "spot_season": dict(order=[], trend_legs=None, strong_weak=None, room=None, selection=None, select_by=None)}
+    monkeypatch.setitem(costs.PRIOR, "frozen", True)
     for change in alone.values():
         campaigns.may_be_tried(a_book(1, **change))
     for change in ({}, dict(spot_season=None), dict(order=["trend_legs"], strong_weak=None), dict(order=["strong_weak"], trend_legs=None)):

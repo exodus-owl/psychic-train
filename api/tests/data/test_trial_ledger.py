@@ -70,7 +70,7 @@ def test_what_is_written_comes_back(clock):
     assert trials(campaign)[0].series == {}                                                  # only what is asked for is unpacked
     with q.read_ledger() as con:
         found = tl.campaign(con, campaign)
-        assert (found.period, found.candidate, found.human_prior_cutoff, len(found.specs)) == (("2021-01-01", "2025-12-31"), A, "2026-12-30", 3)
+        assert (found.period, found.role(A), found.human_prior_cutoff, len(found.specs)) == (("2021-01-01", "2025-12-31"), "candidate", "2026-12-30", 3)
         assert tl.verify(con) == {"campaigns": 1, "looks": 1, "trials": 1, "validation_reports": 0}
 
 

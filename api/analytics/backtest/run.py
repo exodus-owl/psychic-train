@@ -82,6 +82,8 @@ def run(spec: specs.AnySpec, folder: Path, *, walk: type[compass.Compass] = comp
     `between` is called between the parts of the work and may stop it by raising. `record` is called before anything is written: when it fails,
     nothing of the result stands anywhere."""
     data.may_look(token, specs.digest(spec))                         # before anything is read
+    if not costs.measured(spec.kind) and not data.made_up():
+        raise specs.SpecError("prior-not-measured", "the spreads it would pay on older days are still a guess")
     if spec.ingest_cutoff > (newest := data.newest_run()):
         raise specs.SpecError("ingest-cutoff-required", f"the newest load is {newest}")
     book = margin.TierBook.load()

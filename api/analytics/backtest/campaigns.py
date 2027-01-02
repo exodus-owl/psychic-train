@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from api.analytics.backtest import spec as specs
+from api.analytics.backtest import costs, spec as specs
 from api.data import trial_ledger
 
 
@@ -35,6 +35,8 @@ def may_be_tried(spec: specs.AnySpec) -> None:
     """Several strategies on one account are not calculated before Step 9 decides about them."""
     if spec.kind == "strategy_book" and sum(part is not None for part in (spec.trend_legs, spec.strong_weak, spec.spot_season)) > 1:
         raise specs.SpecError("not-before-step-9", "one strategy at a time")
+    if not costs.measured(spec.kind):
+        raise specs.SpecError("prior-not-measured", "the spreads it would pay on older days are still a guess")
 
 
 def read(raw: str | bytes) -> dict[str, Any]:
