@@ -109,6 +109,22 @@ Round 2 on `9547b972` (Gemini, 01-01-27): CHANGES NEEDED, five findings, all rig
 
 Round 3 on `c53c04d6` (Gemini, 01-01-27): CHANGES NEEDED, two findings, both right, both repaired: in a week in which everything rises two controls are one, and the test of the same coins could not fail.
 
+## Result of the first part (calculated once, 02-01-27, 07:08)
+
+Commit `4f0d9646`, data `efe673bd82db`, 208 Sundays, 76 coins a week; the digest of `first.json` is `58b893a3dc6a982f`.
+
+| Sign | Next week wilder: effect, p after Holm | A hard fall more often: effect, p after Holm |
+|---|---|---|
+| S1 many small trades | -0.006, 1.00 | -0.014, 1.00 |
+| S2 more money traded | +0.011, 0.21 | +0.005, 0.13 |
+| **S3 more open futures** | **+0.022, 0.0008: passes** | +0.007, 0.08 |
+| S4 buyers pay more | +0.008, 0.13 | +0.002, 0.93 |
+| S5 the public more bullish than the large traders | -0.008, 1.00 | -0.005, 1.00 |
+
+**One of ten questions passes the first part, and none about falls.** S3 goes to the second part (2025 and 2026, from 4 January). Said beforehand, so that nobody is surprised: +0.022 makes the most crowded tenth 3.9 % wilder (`exp(0.0218 x 1.755)`); the line for "large enough" is 5 %. If the second part finds the same size, the answer is "real, and too small to use".
+
+Wikipedia, shown apart and without a verdict: nothing (p 0.59 and 0.79).
+
 ## Validate Contract
 
 Gate: (waits for the reviewer)
