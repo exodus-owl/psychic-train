@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import ast
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+import re
 import sqlite3
 import time
 
@@ -58,7 +60,7 @@ def code(answer) -> tuple[int, str]:
 
 def test_from_an_empty_desk_to_a_decision(client):
     empty = client.get("/api/backtest").json()
-    assert (empty["ledger"]["state"], empty["campaigns"], empty["worker"]["on"], empty["chart_health"]["state"]) == ("empty", [], True, "current")
+    assert (empty["ledger"]["state"], empty["campaigns"], empty["worker"]["ready"], empty["chart_health"]["state"]) == ("empty", [], True, "current")
     campaign = made(client)
     assert client.get("/api/backtest").json()["campaigns"][0] | {"created_utc": ""} == dict(
         campaign_id=campaign, name="Mine", question="Does it hold?", stage=1, created_utc="", period_start="2026-06-10", period_end="2026-06-24", tries=2, looked=0, decided=False)
@@ -80,6 +82,60 @@ def test_from_an_empty_desk_to_a_decision(client):
         assert code(client.post(f"/api/backtest/campaigns/{campaign}/{ask}", json={})) == (409, "campaign-decided")
 
 
+def states(client, campaign) -> dict:
+    return {t["name"]: (t["state"], t["error_code"]) for t in client.get(f"/api/backtest/campaigns/{campaign}").json()["tries"]}
+
+
+def test_two_who_ask_at_once_get_one_job(client):
+    campaign = made(client)
+    with ThreadPoolExecutor(6) as pool:
+        got = list(pool.map(lambda _: client.post(f"/api/backtest/campaigns/{campaign}/run", json={}).json()["jobs"], range(6)))
+    assert sorted(map(len, got)) == [0, 0, 0, 0, 0, 2]
+    ready(campaign)
+    with ThreadPoolExecutor(6) as pool:
+        got = [a.status_code for a in pool.map(lambda _: client.post(f"/api/backtest/campaigns/{campaign}/prove", json={}), range(6))]
+    assert sorted(got) == [200, 409, 409, 409, 409, 409]
+    assert code(client.post(f"/api/backtest/campaigns/{campaign}/run", json={})) == (409, "still-running")      # the proof waits: nothing new beside it
+
+
+def test_closing_tries_that_never_ran_is_asked_aloud(client):
+    campaign = made(client)
+    assert code(client.post(f"/api/backtest/campaigns/{campaign}/prove", json={})) == (409, "tries-never-run")
+    [job] = client.post(f"/api/backtest/campaigns/{campaign}/prove", json={"also_unrun": True}).json()["jobs"]
+    assert queue.get(job).params == {"campaign_id": campaign, "also_unrun": True}
+
+
+def test_what_was_refused_before_it_could_look_is_told_and_may_be_asked_again(client):
+    campaign = made(client, ("btc", "candidate", BTC))
+    client.post(f"/api/backtest/campaigns/{campaign}/run", json={})
+    queue.finish(queue.claim("w").job_id, "w", error_code="ledger-broken")
+    assert states(client, campaign) == {"btc": ("failed", "ledger-broken")}
+    assert client.get(f"/api/backtest/campaigns/{campaign}").json()["tries"][0]["trial_id"] is None
+    assert len(client.post(f"/api/backtest/campaigns/{campaign}/run", json={}).json()["jobs"]) == 1              # nobody looked, so it costs nothing
+    assert states(client, campaign) == {"btc": ("waiting", None)}
+    ready(campaign)
+    client.post(f"/api/backtest/campaigns/{campaign}/prove", json={})
+    queue.finish(queue.claim("w").job_id, "w", error_code="ledger-moved")
+    got = client.get(f"/api/backtest/campaigns/{campaign}").json()
+    assert (got["proving"], got["proof_refused"], got["reports"]) == (False, "ledger-moved", [])
+
+
+def test_a_lost_look_and_the_one_that_takes_its_place(client):
+    campaign = made(client, ("btc", "candidate", BTC))
+    client.post(f"/api/backtest/campaigns/{campaign}/run", json={})
+    job = queue.claim("w")
+    with queue.looking(job, campaign, backtest_desk._digest(job)):
+        assert states(client, campaign) == {"btc": ("running", None)}
+        queue.finish(job.job_id, "w", error_code="funding-gap")
+    digest = backtest_desk._digest(job)
+    assert client.post(f"/api/backtest/campaigns/{campaign}/run", json={}).json()["jobs"] == []
+    for wrong in (["nothing"], [digest, "nothing"]):
+        assert code(client.post(f"/api/backtest/campaigns/{campaign}/run", json={"again": wrong})) == (409, "nothing-to-repeat")
+    assert len(client.post(f"/api/backtest/campaigns/{campaign}/run", json={"again": [digest]}).json()["jobs"]) == 1
+    now = queue.claim("w")
+    assert [(t["state"], t["job_id"]) for t in client.get(f"/api/backtest/campaigns/{campaign}").json()["tries"]] == [("failed", job.job_id), ("running", now.job_id)]
+
+
 def test_a_sealed_trial_gives_no_number(client):
     campaign = made(client)
     client.post(f"/api/backtest/campaigns/{campaign}/run", json={})
@@ -90,20 +146,20 @@ def test_a_sealed_trial_gives_no_number(client):
     assert got["spec"]["instrument"] == "BTC" and not got["sealed"]
     answer = client.get(f"/api/backtest/trials/{shut['trial_id']}?series=taker-1x")
     assert answer.json()["sealed"] and answer.json()["numbers"] is None and answer.json()["series"] == {}
+    assert answer.json()["runs"] == [] and answer.json()["state"] == "completed"
     everything = answer.text + client.get(f"/api/backtest/campaigns/{campaign}").text + client.get("/api/backtest").text
     assert "987654" not in everything
+    with queue.ledger() as con:
+        ledger.report(con, now=NOW, campaign_id=campaign, kind="decision", method={}, results={})
+    opened = client.get(f"/api/backtest/trials/{shut['trial_id']}?series=taker-1x").json()
+    assert opened["numbers"] == {"change": 0.987654} and opened["series"] and opened["runs"] == ["taker-1x"] and not opened["sealed"]
 
 
-def test_a_try_that_failed_is_not_done_again_by_itself(client):
+def test_a_sealed_one_is_sealed_from_the_beginning(client):
     campaign = made(client)
+    assert [t["sealed"] for t in client.get(f"/api/backtest/campaigns/{campaign}").json()["tries"]] == [False, True]
     client.post(f"/api/backtest/campaigns/{campaign}/run", json={})
-    job = queue.claim("w")
-    with queue.looking(job, campaign, backtest_desk._digest(job)):
-        queue.finish(job.job_id, "w", error_code="funding-gap")
-    queue.cancel(queue.of_campaign(campaign)[0].job_id), queue.cancel(queue.of_campaign(campaign)[1].job_id)
-    assert len(client.post(f"/api/backtest/campaigns/{campaign}/run", json={}).json()["jobs"]) == 1
-    states = {t["name"]: (t["state"], t["error_code"]) for t in client.get(f"/api/backtest/campaigns/{campaign}").json()["tries"]}
-    assert sorted(states.values(), key=str) == sorted([("failed", "funding-gap"), ("waiting", None)], key=str)
+    assert sorted(t["sealed"] for t in client.get(f"/api/backtest/campaigns/{campaign}").json()["tries"]) == [False, True]
 
 
 def test_stopping_a_job(client):
@@ -119,7 +175,8 @@ def test_stopping_a_job(client):
 
 @pytest.mark.parametrize("change, answer", [
     (dict(hypothesis=""), (400, "campaign-invalid")), (dict(tries=[]), (400, "campaign-invalid")), (dict(extra=1), (400, "campaign-invalid")),
-    (dict(carried_from="nobody"), (400, "unknown-campaign"))])
+    (dict(carried_from="nobody"), (400, "unknown-campaign")),
+    (dict(tries=[dict(name="n", role="candidate", spec=a_spec(1, decision_time="00:00:10").model_dump(mode="json"))]), (400, "clock-before-availability"))])
 def test_a_campaign_that_is_not_right_is_refused(client, change, answer):
     assert code(client.post("/api/backtest/campaigns", json=file(("btc", "candidate", BTC), **change))) == answer
     assert client.get("/api/backtest").json()["ledger"]["campaigns"] == 0
@@ -143,8 +200,9 @@ def test_without_a_worker_nothing_is_asked(client, monkeypatch):
     monkeypatch.setattr(backtest_desk.jobs, "worker_problem", lambda: "research_worker_off")
     for ask in ("run", "prove"):
         got = client.post(f"/api/backtest/campaigns/{campaign}/{ask}", json={})
-        assert code(got) == (503, "worker-offline") and got.json()["detail"]["message"] == "research_worker_off"
-    assert queue.of_campaign(campaign) == [] and not client.get("/api/backtest").json()["worker"]["on"]
+        assert code(got) == (503, "worker-offline") and got.json()["detail"]["message"] == "The program that calculates is switched off."
+    got = client.get("/api/backtest").json()
+    assert sum(queue.counts().values()) == 0 and not got["worker"]["ready"] and got["chart_health"]["state"] == "unavailable"
 
 
 def test_who_may_ask(client):
@@ -155,17 +213,27 @@ def test_who_may_ask(client):
     assert client.post("/api/backtest/campaigns", content=b" " * (router.MOST_BYTES + 1), headers=JSON).status_code == 413
     for path in ("campaigns/nothing", "trials/nothing"):
         assert client.get(f"/api/backtest/{path}").status_code == 404
+    for path in ("run", "prove"):
+        assert code(client.post(f"/api/backtest/campaigns/nothing/{path}", json={})) == (404, "unknown-campaign")
 
 
 def test_a_broken_ledger_is_said_aloud(client):
-    made(client)
+    campaign = made(client)
+    client.post(f"/api/backtest/campaigns/{campaign}/run", json={})
+    ready(campaign)
+    trial = client.get(f"/api/backtest/campaigns/{campaign}").json()["tries"][0]["trial_id"]
     with sqlite3.connect(queue.db_path()) as db:
+        db.execute("DROP TRIGGER trial_series_no_update")
+        db.execute("UPDATE trial_series SET data = x'00'")
         db.execute("DROP TRIGGER campaigns_no_update")
         db.execute("UPDATE campaigns SET hypothesis = 'another'")
     db.close()
     got = client.get("/api/backtest").json()
     assert got["ledger"]["state"] == "broken" and got["chart_health"]["state"] == "unavailable" and len(got["campaigns"]) == 1
     assert code(client.post("/api/backtest/campaigns", json=file(("btc", "candidate", ETH)))) == (503, "ledger-broken")
+    assert code(client.get(f"/api/backtest/trials/{trial}?series=taker-1x")) == (503, "ledger-broken")
+    for ask in ("run", "prove"):
+        assert code(client.post(f"/api/backtest/campaigns/{campaign}/{ask}", json={})) == (503, "ledger-broken")
 
 
 def test_nobody_can_sort_by_a_number_of_the_test():
@@ -188,5 +256,22 @@ def test_the_desk_stays_quick(client):
 
 
 def test_looking_makes_no_database_and_the_worker_is_off_by_itself(isolated_cache):
-    assert TestClient(app).get("/api/backtest").json()["worker"] == {"on": False, "offline_why": "research_worker_off", "last_seen_utc": None}
+    client = TestClient(app)
+    assert client.get("/api/backtest").json()["worker"] == {"ready": False, "why_not": "research_worker_off", "last_seen_utc": None}
+    assert [client.get(f"/api/backtest/{p}").status_code for p in ("campaigns/x", "trials/x")] == [404, 404]
     assert not queue.db_path().exists()
+
+
+def test_every_code_of_the_ledger_has_words():
+    codes = set(re.findall(r'Refused\("([a-z0-9-]+)"\)', open(ledger.__file__, encoding="utf-8").read()))
+    only_the_worker = {"unregistered-spec", "duplicate-trial", "another-look-is-open", "unknown-look"}
+    assert codes - only_the_worker <= set(backtest_desk.WORDS) and len(codes) > 10
+
+
+def test_the_desk_reads_no_price_and_writes_no_store():
+    """H13: metadata of the store only, and never the direction model."""
+    tree = ast.parse(open(backtest_desk.__file__, encoding="utf-8").read())
+    used = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "catalog_store"}
+    assert used == {"reader", "LakeBusy", "LakeUnavailable"}
+    names = {a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names} | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+    assert not {n for n in names if n and ("direction" in n or n.startswith(("scipy", "duckdb", "pandas")))}

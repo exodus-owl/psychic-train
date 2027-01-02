@@ -15,8 +15,9 @@ class Strict(BaseModel):
 
 
 class Worker(Strict):
-    on: bool
-    offline_why: str | None
+    """`ready`: what is asked now will be done. `why_not`: `research_worker_off` (its switch) or `research_worker_offline` (silent for a minute)."""
+    ready: bool
+    why_not: str | None
     last_seen_utc: str | None
 
 
@@ -49,7 +50,8 @@ class Desk(Strict):
 
 
 class Try(Strict):
-    """One look, or a registered description that nobody has run. `sealed`: it only explains, and opens with the decision."""
+    """One look; or a job that has not looked yet, or was refused before it could (then without a trial, and it may be asked again); or a registered
+    description that nobody has run. `sealed`: it only explains, and opens with the decision."""
     name: str
     role: str
     spec_sha256: str
@@ -77,6 +79,7 @@ class CampaignDetail(Strict):
     tries: list[Try]
     reports: list[ReportRow]
     proving: bool
+    proof_refused: str | None                                        # why the last time the proof was asked gave neither a decision nor a note
     chart_health: ChartHealth
 
 
@@ -92,11 +95,24 @@ class TrialDetail(Strict):
     campaign_id: str
     name: str
     role: str
+    state: State
+    error_code: str | None
     sealed: bool
+    runs: list[str]                                                  # the names `series` may ask for
     numbers: dict[str, Any] | None
     spec: dict[str, Any]
     series: dict[str, TrialSeries]
     chart_health: ChartHealth
+
+
+class RunAsk(Strict):
+    """`again`: descriptions whose look failed, was stopped or was lost, and that may cost one more look."""
+    again: list[str] = Field(default_factory=list, max_length=200)
+
+
+class ProveAsk(Strict):
+    """`also_unrun`: decide although registered tries were never run. Each then counts as a lost one, and the campaign is closed for ever."""
+    also_unrun: bool = False
 
 
 class NewCampaign(Strict):

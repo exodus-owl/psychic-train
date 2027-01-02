@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 
 from api.analytics import backtest_desk as desk
-from api.models.backtest import Asked, CampaignDetail, Desk, NewCampaign, TrialDetail
+from api.models.backtest import Asked, CampaignDetail, Desk, NewCampaign, ProveAsk, RunAsk, TrialDetail
 from api.write_guard import bounded_body, check_origin, require_json
 
 router = APIRouter(prefix="/api/backtest", tags=["research"])
@@ -50,13 +50,13 @@ async def post_campaign(request: Request) -> NewCampaign:
 
 
 @router.post("/campaigns/{campaign_id}/run", dependencies=[Depends(_writes)])
-def post_run(campaign_id: str) -> Asked:
-    return _or_error(lambda: desk.run(campaign_id))
+def post_run(campaign_id: str, ask: RunAsk) -> Asked:
+    return _or_error(lambda: desk.run(campaign_id, ask))
 
 
 @router.post("/campaigns/{campaign_id}/prove", dependencies=[Depends(_writes)])
-def post_prove(campaign_id: str) -> Asked:
-    return _or_error(lambda: desk.prove(campaign_id))
+def post_prove(campaign_id: str, ask: ProveAsk) -> Asked:
+    return _or_error(lambda: desk.prove(campaign_id, ask))
 
 
 @router.post("/jobs/{job_id}/cancel", dependencies=[Depends(_writes)])
