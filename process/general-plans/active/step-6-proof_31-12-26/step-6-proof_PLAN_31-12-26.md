@@ -73,6 +73,18 @@ The running average is as good as the frozen one. It was tried with two years of
 
 **5. What this whole test can do.** A strategy with a true Sharpe of 1.0 beyond holding passes D2 of grade 1 in 55 of 100 cases and D2 of both grades in about 25, **when it is tried alone**. With more strategies together, and with (b) to (f) on top, it is less. So "no grade" means "not shown", never "shown to be bad", and the report uses those words. How much money follows from how much evidence is decided in Step 9; D20 (4) is made for that, and D21 keeps the way open.
 
+**6. More tries** (owner, 02-01-27: "more testing of strategies, combinations", "the heavy tester should be running a lot"). Calculated with the code of PR 2: two years of days with fat tails, 600 times, line 10 %. Three strategies, and the same three together as a fourth try:
+
+| True Sharpe of the three | Move together | One of the three passes | One of the four passes | The combination itself | The combination as the only try |
+|---|---|---|---|---|---|
+| 0, 0, 0 (nobody has skill) | 0.2 | 9.5 % | 9.5 % | 3.7 % | 9.2 % |
+| 1, 1, 1 | 0.2 | 71 % | 75 % | 68 % | 83 % |
+| 1, 1, 1 | 0.6 | 59 % | 60 % | 51 % | 65 % |
+| 1, 1, 0 | 0.2 | 57 % | 57 % | 39 % | 54 % |
+| 1, 0, 0 | 0.2 | 39 % | 39 % | 16 % | 29 % |
+
+So the fourth try lets no more luck through and costs nothing, and it helps a little when all three are good. "Until one passes" is refused: without the correction of D2, 22 tries without skill give a winner in 90 of 100 cases (1 - 0.9^22), and with it every try makes it harder for a good one.
+
 **Not taken over:** the bootstrap with weights, tests that may be looked at every day (they find far less within two years), the moved positions as a second verdict (no better than the running average, and worse against strategies that go against the trend: 14.6 %), a tested block length (it reacts to noise), and Treynor-Mazuy and Henriksson-Merton.
 
 ## Points decided here
@@ -98,7 +110,8 @@ The running average is as good as the frozen one. It was tried with two years of
 | D18 | Kinds of trials | `role` is one of `candidate`, `registered` (beside the candidate, counted), `explains` (sealed, counted), `robustness` (MF 9.3, not counted, from the generators only) and `look` (grade 2) | MF-5 has two |
 | D19 | What of MF-5 is built here | The fields, the named candidate, the rules for robustness rows and their route `POST .../robustness` (PR 1, 3 and 5). The generators and the daily job `xs_factor_snapshot` come with the momentum factor (MF-6): without its kind they have nothing to run | - |
 | D20 | **What stands beside the verdict and never decides** | (1) the same question with another method, the fixed-b test with cosines (Lazarus and others 2018; no drawing of lots); for the candidate only and with the same sharing of the line (its p-value times the number of versions); when it and D2 fall on different sides, the report says "borderline", which changes no verdict; (2) the result per block of two months, as many whole blocks as the tested days hold (6 in a year, 12 in two), the interval from those blocks (Ibragimov and Mueller 2010), and the result without the best block; (3) the slope against BTC; (4) **what to expect:** the measured Sharpe ratio **beyond the yardstick** times `0.36 Y / (1 + 0.36 Y)`, with Y the years that were tested (2 years: 0.42). It is calculated for the candidate that was named beforehand, never for the best of several | New. A strategy that passes looks better than it is: with a true Sharpe of 1.0 the ones that pass show 1.5 |
-| D21 | **The strategies together** | **Not calculated in Step 6, and the code refuses it:** a description of kind `strategy_book` in which **more than one** of the three fields `trend_legs`, `strong_weak` and `spot_season` is filled gives `not-before-step-9`, whatever its role. A `strategy_book` with exactly one of them is one strategy, and is what D5, D8 and D15 mean by "a book"; `direction_single` and `basket` are not touched. The ledger keeps the daily series of every strategy (point 7), so nothing is lost. When the owner decides in the plan of Step 9 that such an account may get a grade, it is a campaign of its own, registered before it is calculated, which carries the looks of the campaigns it is made of (D11). So nobody looks first and decides afterwards | New. Three good strategies that differ make about 1.5 times the Sharpe of one, and a Sharpe of 1.5 passes in 80 % where 1.0 passes in 55 %: worth a decision, not a peek |
+| D21 | **The strategies together** (changed 02-01-27, see "More tries") | A description of kind `strategy_book` in which more than one of `trend_legs`, `strong_weak` and `spot_season` is filled is one try more, and is allowed **only when nobody has seen its parts yet**: (1) in the same campaign stands, for each part, a try that is the same description with the other parts empty; (2) no part has a look in any campaign; (3) the shares of the parts are in the registered description, and not chosen from results. Else `combination-after-the-look`. It shares the line of D5 (a) with its parts. It gets a grade of its own, and the parts keep theirs; a grade of the combination says nothing about a part by itself. Step 9 decides how much money an account of several strategies may get | Owner, 02-01-27: he wants combinations tested. The reason for the old rule (do not look first and decide afterwards) is kept by the order |
+| D22 | **The practice half** | The days are cut once for all: up to 31-12-2023 is for practice, from 01-01-2024 is the exam. **Practice:** a search may replay as many rules, settings and combinations as it likes, and nothing of it is evidence. Its token opens `outcome_frame` only for days up to the cut; a wish for one day more is refused before anything is read. A search writes beforehand what it will try and how it chooses; the number of its replays is kept and shown, and never counts as looks. **Exam:** at most five tries of a search go to one campaign, registered before the exam half is opened for them. Every later campaign of the same search names the one before in `carried_from`, so all its looks count (D4, D11). The days from 01-01-2024 wear out with every campaign; the report says how often they were used, and grade 2, on new days only, stays the real proof | Owner, 02-01-27: the server must work on this all day. This is how it can without making every later yes worthless |
 | D17 | A rule from a drawing or a note | `human_prior_cutoff` on the campaign: days before it can only reject (SF 4.6). An unproven rule of the owner never gets a grade; its results stand in a list of their own | SF 4.6, TS 12 |
 
 ## The six PRs
@@ -111,6 +124,7 @@ The running average is as good as the frozen one. It was tried with two years of
 | 4 Diagnostics | `validation/{diagnostics,barriers,regimes}.py` | H9, H10, H11 | PR 2 |
 | 5 API | `api/routers/backtest.py`, `api/models/backtest.py` | H13, H14, H16, H17 (without the sweep) | PR 3 |
 | 6 Page | `/backtest`, one question: "Does this rule hold after costs, and after counting every try?" Built by Antigravity with the charts of Step 3 | H15, budget file of the page | PR 5, Step 3 merged |
+| 7 The practice half | `practice.py` (the cut, the token, the search and its choice), a worker job that gives way to everything else and stops between 01:00 and 07:00 | U11 | PR 3 |
 
 One branch per PR from the newest `main`: `claude/step6-pr<n>`.
 
@@ -144,6 +158,8 @@ Changed: `api/data/experiments_queue.py`, `api/scripts/research_worker.py`, `api
 15. The report names: the question, how many tries, how many lost, what was looked at before, the two halves with their dates, and the chance that this test finds an edge of 1.0 with so many days.
 16. The addendum MF-5: named candidate, robustness rows from the generators only, MinTRL, `E_xs`.
 
+17. D21: `campaigns.read` checks the parts; the ledger answers whether a description has a look in any campaign.
+
 **PR 4 Diagnostics**
 17. As S6 (b), with D15.
 
@@ -164,7 +180,8 @@ Gates H1 to H20 are those of S6 (e), with these changes: H1 and H1b run on D2 (l
 | U5 | The table "Measured for this plan" is made again by the code of PR 2 and lies within its margins | 2 |
 | U9 | **The yardstick looks at nothing later:** changing any position or price from day t on changes no weight of the yardstick up to and including day t, and no result and no cost of it before day t. Made-up prices without any skill, drift 40 % a year, a strategy that follows the last 30 days and one that goes against them: at the line of 10 % between 6 and 15 % pass | 1 and 2 |
 | U6 | Each of the conditions (a) to (f) just met and just missed, by hand; a candidate with one series that may not be traded on gets no grade | 3 |
-| U10 | (1) Each of the four ways to fill two or three of `trend_legs`, `strong_weak` and `spot_season` is refused with `not-before-step-9` before a look is written; each of the three alone passes. (2) A report refuses a trial of such a description, also when its row was written into the ledger by hand | (1) in 1, (2) in 3 |
+| U10 | (1) Each of the four ways to fill two or three of the parts is refused with `combination-after-the-look` when a part is missing in the campaign, or differs in one number, or has a look already, and passes when all stand in it unseen. (2) A report refuses a combination whose parts are not in its campaign, also when its row was written by hand | 3 |
+| U11 | The practice half: with its token no row of 2024 or later comes out of the store, for every way to `outcome_frame`, also when a position is open at the cut; a planted rule that only works in 2024 shows nothing in practice. A sixth try, or a second campaign without `carried_from`, is refused | 7 |
 | U7 | Grade 2: a look one day early, a third look and a look at days before the lock are refused | 3 |
 | U8 | One strategy gives the same answer alone and in a group of one; two strategies with the same series share the line | 3 |
 
@@ -211,3 +228,5 @@ Round 4 on `abbdcc1c` (Gemini, 01-01-27): seven of eight solved; D21 was against
 Round 5 on `d35a3e63` (Gemini, 01-01-27): what the code refuses was not said exactly. D21 and U10 now name the kind and the fields, and U10 stands at PR 1 and PR 3.
 
 Gate: (waits for round 6)
+
+**Change of 02-01-27 (D21, D22, points 6 and 17, U10, U11, PR 7):** wished by the owner. Gate of this change: open
