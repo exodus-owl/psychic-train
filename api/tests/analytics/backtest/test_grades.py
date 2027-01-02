@@ -13,7 +13,7 @@ from api.data.trial_ledger import STRATEGIES, Campaign, Days, Registered, Trial
 
 START, DAYS = date(2021, 1, 1), 1_600                                # the second half: 800 days from 12 March 2023
 HALF = DAYS // 2
-FAST = dict(draws=1_000)
+FAST, FIXED = dict(draws=1_000), {"mode": "fixed_notional"}
 
 
 def noise(seed: int, mean: float, spread: float = 100.0, days: int = DAYS) -> np.ndarray:
@@ -25,7 +25,7 @@ def noise(seed: int, mean: float, spread: float = 100.0, days: int = DAYS) -> np
 
 
 def spec(name="a", kind="direction_single", lane="ltf", config=None, **more) -> str:
-    return json.dumps({"kind": kind, "name": name, "signal_lane": lane, "direction_config": config} | more)
+    return json.dumps({"kind": kind, "name": name, "signal_lane": lane, "direction_config": config, "sizing": FIXED} | more)
 
 
 def days(x: np.ndarray, first=START) -> Days:
@@ -168,7 +168,7 @@ def test_several_candidates_each_with_a_verdict_of_its_own():
 
 
 def book(*strategies, **more) -> str:
-    return json.dumps({"kind": "strategy_book", **{s: {"rule": {"n": 1}} if s in strategies else None for s in STRATEGIES}} | more)
+    return json.dumps({"kind": "strategy_book", **{s: {"rule": {"n": 1}} if s in strategies else None for s in STRATEGIES}, "sizing": FIXED} | more)
 
 
 def test_a_combination_stands_beside_its_best_part():
@@ -181,6 +181,9 @@ def test_a_combination_stands_beside_its_best_part():
     assert of(g.grade_1(campaign(*specs), [*parts, trial(both, noise(3, 20.0))], carried=0, **FAST))["better_than_the_best"]
     v = g.grade_1(campaign(*specs), [parts[0], trial(both, noise(3, 20.0))], carried=0, **FAST)
     assert (v.grades[1].beside["its_parts"]["parts_without_a_result"], v.grades[2].passed, v.lost) == (1, False, 1)
+    assert v.grades[1].beside["its_parts"]["better_than_the_best"] is None                   # the part that is missing might have been better
+    alone = g.grade_1(campaign(*specs), [trial(both, noise(3, 20.0))], carried=0, **FAST).grades[0].beside["its_parts"]
+    assert alone == {"best": None, "better_than_the_best": None, "parts_without_a_result": 2}
     assert [c.code for c in v.grades[2].conditions] == ["has-a-result"] and "expect" not in v.grades[0].beside     # one of three came through: still chosen from three
     for wrong in ([specs[0], specs[2]], [(a, "candidate"), (b, "candidate"), (book("trend_legs", "strong_weak").replace('"n": 1', '"n": 2'), "candidate")]):
         assert answer_of(wrong, [trial(t, good) for t, _ in wrong]) == "combination-after-the-look"
@@ -222,6 +225,16 @@ def test_when_there_is_no_answer():
     assert answer_of([mine], [replace(good, series={k: v for k, v in good.series.items() if k != "slow-mix"})]) == "yardstick-not-possible"
     assert answer_of([mine], [replace(good, series={k: v for k, v in good.series.items() if k != "taker-2x"})]) == "series-missing"
     assert answer_of([mine, (spec("b"), "registered")], [good, trial(spec("b"), noise(1, 0.0, days=DAYS - 1), role="registered")]) == "series-do-not-fit"
+
+
+def test_a_size_that_moves_along_gets_no_grade():
+    grows = spec(sizing={"mode": "compounding"})
+    assert answer_of([(grows, "candidate")], [trial(grows, noise(1, 12.0))]) == "fixed-size-required"
+    assert answer_of([(spec(), "candidate"), (grows, "explains")], [trial(spec(), noise(1, 12.0))]) == "fixed-size-required"
+    g.grade_1(campaign((spec(), "candidate"), (grows, "robustness")), [trial(spec(), noise(1, 12.0))], carried=0, **FAST)
+    e = entry("a", 1, 20.0)
+    with pytest.raises(g.NotApplicable, match="fixed-size"):
+        second(replace(e, campaign=replace(e.campaign, specs=(Registered(grows, "candidate", "n"),))))
 
 
 def config(year=2.0, day=1.0, cycle=0.5, year_boundary=0.3, day_boundary=0.3):

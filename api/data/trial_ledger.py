@@ -255,7 +255,7 @@ def candidates_fit(specs: Sequence[Registered]) -> None:
     chosen = [s for s in candidates if len(s.strategies) > 1]
     others = [s for s in specs if len(s.strategies) > 1 and s.role != "candidate"]
     if (len(chosen) > 1 or any(s.role == "registered" for s in others) or others and not chosen
-            or any(set(s.strategies) != set(alone) for s in chosen)
+            or any(set(s.strategies) != set(alone) for s in (*chosen, *others))
             or any(s.rule(name) is None or s.rule(name) != chosen[0].rule(name) for name, s in alone.items() if chosen)):
         raise Refused("combination-after-the-look")
 

@@ -16,7 +16,7 @@ from api.analytics.trading_policy import trading_allowed
 from api.data import cache, catalog_store as cs, experiments_queue as queue, trial_ledger
 from api.scripts import backtest_parity, made_up_store, research_worker
 from api.tests.analytics.backtest.conftest import copy_of
-from api.tests.analytics.backtest.test_fast_path import a_spec
+from api.tests.analytics.backtest.test_fast_path import a_spec as any_spec
 from api.tests.analytics.backtest.test_basket import a_basket
 from api.tests.analytics.backtest.test_strategy_book import a_book
 from api.tests.data.test_catalog_store import CLOSE, T0, put, rows
@@ -25,6 +25,11 @@ from api.tests.tooling_guards._common import API_DIR, walk_py
 MADE = "ohlcv:hyperliquid-perp-all:BTC:1h:close"
 WINDOW = (made_up_store.LIVE - pd.Timedelta(days=2), made_up_store.LIVE)
 MONEY = {"engine", "ledger", "costs", "funding", "margin", "market", "report", "run", "direction_single", "strategy_book", "book_report"}
+
+
+def a_spec(cutoff, **change):
+    """With the fixed size that the proof asks for."""
+    return any_spec(cutoff, **(dict(sizing=dict(gross_exposure=1.5, mode="fixed_notional")) | change))
 
 
 def refused(monkeypatch, series_id):
@@ -227,7 +232,8 @@ def test_the_proof_of_a_campaign_through_the_worker(real, monkeypatch):
 
 
 @pytest.mark.parametrize("change, code", [
-    (dict(decision_time="00:00:30"), "clock-before-availability"), (dict(sizing=dict(gross_exposure=3.0, mode="compounding")), "gross-above-leverage"),
+    (dict(decision_time="00:00:30"), "clock-before-availability"), (dict(sizing=dict(gross_exposure=3.0, mode="fixed_notional")), "gross-above-leverage"),
+    (dict(sizing=dict(gross_exposure=1.0, mode="compounding")), "fixed-size-required"),
     (dict(margin=dict(mode="isolated", leverage=500)), "leverage-exceeds-tier")])
 def test_what_can_be_known_beforehand_costs_no_look(real, change, code):
     with pytest.raises(SpecError) as e:
