@@ -1343,7 +1343,7 @@ On Linux: `deploy/systemd/mysite-research-worker.service`.
 **The ledger of the tests.** A replay on real prices runs only for a try that was registered before anybody saw a result, and every look is counted,
 also one that failed. `register <file.json>` writes a campaign: `name`, `hypothesis`, `stage`, `human_prior_cutoff`, `carried_from` and `tries`, each
 with `name`, `role` (`candidate` once, `registered`, `explains`, `robustness`) and `spec`. Then `enqueue backtest_run --campaign <name> --spec <file>`
-per try. `ledger` walks the whole ledger. Nothing in it can be changed or taken out; what a try of role `explains` found stays closed until the decision
+per try. `enqueue validation_run --campaign <name>` calculates the proof, once: after it the campaign is closed. `ledger` walks the whole ledger. Nothing in it can be changed or taken out; what a try of role `explains` found stays closed until the decision
 of its campaign is written. The ledger is in `state/research/experiments.sqlite3`, and so in the backup.
 
 ## Linux server

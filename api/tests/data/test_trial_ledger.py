@@ -154,6 +154,90 @@ def test_the_sign_goes_out_every_day(clock):
     assert len(told()) == 1 and "changed or damaged" in told()[0]
 
 
+# --- strategies together (D21, U10) --------------------------------------------------------------------------------------
+
+def book(role="candidate", cutoff=7, **rules) -> tl.Registered:
+    """`trend_legs=20`: that strategy is in it, with this number in its rule."""
+    parts = {s: {"share": 1 / len(rules), "rule": {"n": rules[s]}} if s in rules else None for s in tl.STRATEGIES}
+    return tl.Registered(json.dumps({"kind": "strategy_book", "ingest_cutoff": cutoff, **parts}), role, "x")
+
+
+TREND, WEAK, SPOT = book(trend_legs=1), book(strong_weak=2), book(spot_season=3)
+ALL = book(trend_legs=1, strong_weak=2, spot_season=3)
+
+
+def test_what_explains_a_combination_may_stand_beside_it(clock):
+    without = tl.Registered(ALL.text.replace('"ingest_cutoff": 7', '"ingest_cutoff": 7, "compass": null'), "explains", "without the compass")
+    assert register(specs=[TREND, WEAK, SPOT, ALL, without, tl.Registered(without.text.replace("null", "1"), "robustness", "y")])
+
+
+def test_a_book_that_is_no_book_is_refused(clock):
+    odd = tl.Registered(json.dumps({"kind": "strategy_book", "trend_legs": True, "strong_weak": True}), "candidate", "x")
+    with pytest.raises(tl.Refused, match="combination-after-the-look"):
+        register(specs=[TREND, WEAK, odd])
+
+
+@pytest.mark.parametrize("specs", [
+    [ALL], [TREND, WEAK, ALL], [TREND, WEAK, book(trend_legs=1, strong_weak=9)], [TREND, WEAK, book("explains", trend_legs=1, strong_weak=2)],
+    [TREND, WEAK, SPOT, book(trend_legs=1, strong_weak=2)], [TREND, WEAK, SPOT, ALL, book("explains", trend_legs=1, strong_weak=2)],
+    [TREND, WEAK, book(trend_legs=1, strong_weak=2), book("robustness", trend_legs=1, strong_weak=2, spot_season=3)], [TREND, tl.Registered(WEAK.text, "registered", "x"), book(trend_legs=1, strong_weak=2)]])
+def test_a_combination_without_its_parts_is_refused(clock, specs):
+    with pytest.raises(tl.Refused, match="combination-after-the-look"):
+        register(specs=specs)
+
+
+def test_three_strategies_and_the_three_together(clock):
+    campaign = register(specs=[TREND, WEAK, SPOT, ALL])
+    for spec in (TREND, ALL):
+        tried(campaign, spec.sha256)
+    for twice in ([TREND, book(trend_legs=8)], [TREND, WEAK, SPOT, ALL, book(trend_legs=8)], [book(trend_legs=8), TREND, WEAK, book(trend_legs=1, strong_weak=2)]):
+        with pytest.raises(tl.Refused, match="one-candidate-per-strategy"):                  # four versions of one strategy are not four strategies
+            register(specs=twice)
+    with pytest.raises(tl.Refused, match="one-candidate"):
+        register(specs=[TREND, tl.Registered("a", "candidate", "x")])
+
+
+@pytest.mark.parametrize("seen", [TREND, book(trend_legs=1, cutoff=8), book(trend_legs=55)])
+def test_who_has_seen_a_part_may_not_combine_it_any_more(clock, seen):
+    """Also with other numbers: who has seen one version of a strategy knows something about it."""
+    waiting = register(specs=[TREND, WEAK, book(trend_legs=1, strong_weak=2)])                # registered in time, but not run yet
+    other = register(specs=[seen])
+    register(specs=[TREND, WEAK, book(trend_legs=1, strong_weak=2)])                          # nobody has looked: still allowed
+    tried(other, seen.sha256)
+    with pytest.raises(tl.Refused, match="combination-after-the-look"):
+        register(specs=[TREND, WEAK, book(trend_legs=1, strong_weak=2)])
+    job = taken()
+    with pytest.raises(tl.Refused, match="combination-after-the-look"), q.looking(job, waiting, book(trend_legs=1, strong_weak=2).sha256):
+        pytest.fail("it may not look")
+    q.finish(job.job_id, "w", error_code="x")
+    tried(waiting, WEAK.sha256)                                                              # a part by itself stays open
+    assert register(stage=2, specs=[TREND, WEAK, book(trend_legs=1, strong_weak=2)])          # new days have been seen by nobody
+
+
+def test_no_decision_while_somebody_is_still_looking(clock):
+    campaign, job = register(), taken()
+    with q.looking(job, campaign, A):
+        with pytest.raises(tl.Refused, match="another-look-is-open"), q.ledger() as con:
+            tl.report(con, now=NOW, campaign_id=campaign, kind="decision", method={}, results={})
+        with q.ledger() as con:
+            tl.report(con, now=NOW, campaign_id=campaign, kind="note", method={}, results={})
+        q.finish(job.job_id, "w", error_code="x")
+    with q.ledger() as con:
+        tl.report(con, now=NOW, campaign_id=campaign, kind="decision", method={}, results={})
+
+
+def test_after_the_decision_a_campaign_is_closed(clock):
+    campaign = register()
+    tried(campaign, A)
+    with q.ledger() as con:
+        tl.report(con, now=NOW, campaign_id=campaign, kind="decision", method={}, results={})
+    job = taken()
+    with pytest.raises(tl.Refused, match="campaign-decided"), q.looking(job, campaign, B):
+        pytest.fail("it may not look")
+    with pytest.raises(tl.Refused, match="campaign-decided"), q.ledger() as con:
+        tl.report(con, now=NOW, campaign_id=campaign, kind="decision", method={}, results={})
+
+
 # --- who may look -------------------------------------------------------------------------------------------------------
 
 def test_the_look_is_on_the_disk_before_there_is_a_token(clock):
@@ -307,6 +391,8 @@ def test_an_explanation_is_closed_until_the_decision(clock):
     other = register()
     with q.ledger() as con:
         tl.report(con, now=NOW, campaign_id=other, kind="decision", method={}, results={})
+    with q.read_ledger() as con:                                                             # the proof itself counts with it
+        assert tl.trials(con, campaign, names=["taker-1x"], for_the_proof=True)[0].series == {"taker-1x": DAYS}
     assert trials(campaign)[0].sealed                                                        # the decision of another one opens nothing
     with q.ledger() as con:
         tl.report(con, now=NOW, campaign_id=campaign, kind="decision", method={}, results={})

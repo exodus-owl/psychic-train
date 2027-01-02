@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 from functools import partial
 import json
 import sqlite3
@@ -9,12 +10,14 @@ import sqlite3
 import pandas as pd
 import pytest
 
-from api.analytics.backtest import campaigns, costs, data, run, spec as specs
+from api.analytics.backtest import campaigns, costs, data, grades, run, spec as specs
 from api.analytics.backtest.spec import SpecError
+from api.analytics.trading_policy import trading_allowed
 from api.data import cache, catalog_store as cs, experiments_queue as queue, trial_ledger
 from api.scripts import backtest_parity, made_up_store, research_worker
 from api.tests.analytics.backtest.conftest import copy_of
-from api.tests.analytics.backtest.test_fast_path import a_spec
+from api.tests.analytics.backtest.test_fast_path import a_spec as any_spec
+from api.tests.analytics.backtest.test_basket import a_basket
 from api.tests.analytics.backtest.test_strategy_book import a_book
 from api.tests.data.test_catalog_store import CLOSE, T0, put, rows
 from api.tests.tooling_guards._common import API_DIR, walk_py
@@ -22,6 +25,11 @@ from api.tests.tooling_guards._common import API_DIR, walk_py
 MADE = "ohlcv:hyperliquid-perp-all:BTC:1h:close"
 WINDOW = (made_up_store.LIVE - pd.Timedelta(days=2), made_up_store.LIVE)
 MONEY = {"engine", "ledger", "costs", "funding", "margin", "market", "report", "run", "direction_single", "strategy_book", "book_report"}
+
+
+def a_spec(cutoff, **change):
+    """With the fixed size that the proof asks for."""
+    return any_spec(cutoff, **(dict(sizing=dict(gross_exposure=1.5, mode="fixed_notional")) | change))
 
 
 def refused(monkeypatch, series_id):
@@ -201,22 +209,38 @@ def test_a_book_waits_until_its_spreads_are_measured(real, monkeypatch):
     assert a_campaign(mine=("candidate", book))
 
 
-def test_several_strategies_together_wait_for_step_9(real, monkeypatch):
-    """U10: each of the four ways is refused before there is a look; each strategy alone may be tried."""
-    alone = {"trend_legs": dict(order=["trend_legs"], strong_weak=None, spot_season=None), "strong_weak": dict(order=["strong_weak"], trend_legs=None, spot_season=None),
-             "spot_season": dict(order=[], trend_legs=None, strong_weak=None, room=None, selection=None, select_by=None)}
-    monkeypatch.setitem(costs.PRIOR, "frozen", True)
-    for change in alone.values():
-        campaigns.may_be_tried(a_book(1, **change))
-    for change in ({}, dict(spot_season=None), dict(order=["trend_legs"], strong_weak=None), dict(order=["strong_weak"], trend_legs=None)):
-        for role in ("candidate", "explains"):
-            with pytest.raises(SpecError) as e:
-                a_campaign(mine=("candidate", a_spec(1)), together=(role, a_book(1, **change))) if role == "explains" else a_campaign(together=(role, a_book(1, **change)))
-            assert e.value.code == "not-before-step-9"
-        job = asked("anything", a_book(1, **change))
-        assert job.error_code == "not-before-step-9"
+def test_the_proof_of_a_campaign_through_the_worker(real, monkeypatch):
+    """Too short a history: a note, and nothing opens. Then a year and more by hand: the decision, once, and the sealed one opens."""
+    campaign = a_campaign(mine=("candidate", a_spec(1)), why=("explains", a_spec(1, instrument="ETH")))
+    asked(campaign, a_spec(1))
+
+    def prove(**more):
+        job = queue.enqueue(queue.VALIDATION, {"campaign_id": campaign, **more})
+        assert research_worker.work_once(research_worker.Heart("w"))
+        return queue.get(job)
+
+    assert prove().error_code == "tries-never-run" and prove(also_unrun=True).result == {"no_answer": "not-applicable-short-history"}
+    asked(campaign, a_spec(1, instrument="ETH"))
+    assert prove().result == {"no_answer": "not-applicable-short-history"} and tried(campaign)[1].sealed
+    real_days, handed = grades.grade_1, []
+    monkeypatch.setattr(grades, "grade_1", lambda c, t, **k: handed.append(t) or real_days(c, [replace(x, series={
+        n: trial_ledger.Days(d.first, d.start_micro, d.micro * 60) for n, d in x.series.items()}) for x in t], draws=500, **k))
+    done = prove()
+    assert done.status == "done" and done.result["tries"] == 2 and len(done.result["grades"]) == 1
+    assert all(t.series for t in handed[0]) and {"btc.1d.close", "ohlcv:hyperliquid-perp-all:BTC:1h:"} & set(handed[0][0].numbers["inputs"])
+    assert not tried(campaign)[1].sealed and prove().error_code == "campaign-decided"
+
+
+@pytest.mark.parametrize("change, code", [
+    (dict(decision_time="00:00:30"), "clock-before-availability"), (dict(sizing=dict(gross_exposure=3.0, mode="fixed_notional")), "gross-above-leverage"),
+    (dict(sizing=dict(gross_exposure=1.0, mode="compounding")), "fixed-size-required"),
+    (dict(margin=dict(mode="isolated", leverage=500)), "leverage-exceeds-tier")])
+def test_what_can_be_known_beforehand_costs_no_look(real, change, code):
+    with pytest.raises(SpecError) as e:
+        a_campaign(mine=("candidate", a_spec(1, **change)))
+    assert e.value.code == code
     with queue.read_ledger() as con:
-        assert trial_ledger.verify(con)["looks"] == 0
+        assert trial_ledger.verify(con)["campaigns"] == 0
 
 
 def test_a_campaign_is_about_the_same_days(real):
@@ -326,6 +350,25 @@ def test_only_the_job_of_the_worker_asks_for_a_token():
     with open(trial_ledger.__file__, encoding="utf-8") as f:
         source = f.read()
     assert not calls(source, "connect") and not [m for m in imported(source) if m.startswith("api.")]
+
+
+def test_only_the_proof_counts_with_what_is_sealed():
+    """Nobody else may ask the ledger for the numbers of an explanation before the decision."""
+    def asks(source: str) -> bool:
+        return any(isinstance(n, ast.keyword) and n.arg == "for_the_proof" or isinstance(n, ast.keyword) and n.arg is None and "proof" in ast.unparse(n) for n in ast.walk(ast.parse(source)))
+
+    assert [p.relative_to(API_DIR).as_posix() for p in walk_py(API_DIR)
+            if "tests" not in p.relative_to(API_DIR).parts and asks(p.read_text(encoding="utf-8"))] == ["scripts/research_worker.py"]
+    assert asks("ledger.trials(con, x, for_the_proof=True)") and asks("ledger.trials(con, x, **{'for_the_proof': True})") and not asks("ledger.trials(con, x)")
+
+
+def test_what_a_basket_follows_is_written_down():
+    """Every series of every step, so a source that may not be traded on can not hide in the second one (D5 (f))."""
+    signal = dict(series="ohlcv:binance-usdm:BTCUSDT:1d:close", steps=[dict(op="spread", params={}, inputs={"y": "onchain:coinmetrics:BTC:1d:x"})], max_age_hours=48)
+    found = run._signal(a_basket(1, direction_config=None, signal=signal))
+    assert {"ohlcv:binance-usdm:BTCUSDT:1d:close", "onchain:coinmetrics:BTC:1d:x"} <= found and not all(map(trading_allowed, found))
+    book = run._signal(a_book(1, compass=dict(coin="DOGE", short=5, long=20), direction_config=None))
+    assert {"ohlcv:hyperliquid-perp-all:DOGE:1d:", "ohlcv:binance-usdm:ETHUSDT:1d:", "funding:hyperliquid-perp-all:SOL:1h:rate"} <= book and all(map(trading_allowed, book))
 
 
 def test_the_parity_command_knows_no_money():

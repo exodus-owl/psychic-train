@@ -1,4 +1,4 @@
-"""From a file to a campaign in the ledger (Step 6 plan, D11, D21): every description that will be tried, and the one that must prove itself, before
+"""From a file to a campaign in the ledger (Step 6 plan, D11): every description that will be tried, and the one that must prove itself, before
 anybody has seen a result."""
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from api.analytics.backtest import costs, spec as specs
+from api.analytics.backtest import costs, margin, spec as specs
 from api.data import trial_ledger
 
 
@@ -32,9 +32,7 @@ class CampaignFile(_Part):
 
 
 def may_be_tried(spec: specs.AnySpec) -> None:
-    """Several strategies on one account are not calculated before Step 9 decides about them."""
-    if spec.kind == "strategy_book" and sum(part is not None for part in (spec.trend_legs, spec.strong_weak, spec.spot_season)) > 1:
-        raise specs.SpecError("not-before-step-9", "one strategy at a time")
+    """Everything it would pay was measured."""
     if not costs.measured(spec.kind):
         raise specs.SpecError("prior-not-measured", "the spreads it would pay on older days are still a guess")
 
@@ -45,10 +43,13 @@ def read(raw: str | bytes) -> dict[str, Any]:
         file = CampaignFile.model_validate_json(raw)
     except ValidationError as e:
         raise specs.SpecError("campaign-invalid", "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()[:3])) from e
-    found = []
+    found, tiers = [], margin.TierBook.load()
     for one in file.tries:
         spec = specs.parse(json.dumps(one.spec))
         may_be_tried(spec)
+        if one.role != "robustness" and spec.sizing.mode != "fixed_notional":
+            raise specs.SpecError("fixed-size-required", f"{one.name}: the proof asks one fixed size for the whole period")
+        specs.check(spec, tiers.highest)                             # what can be known now must not cost a look later
         found.append((spec, trial_ledger.Registered(specs.text(spec), one.role, one.name)))
     same = {(s.period.start, s.period.end, s.ingest_cutoff) for s, _ in found}
     if len(same) != 1:

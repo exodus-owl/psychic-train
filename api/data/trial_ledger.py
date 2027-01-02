@@ -27,6 +27,7 @@ import zlib
 ROLES = ("candidate", "registered", "explains", "robustness", "look")
 STATES = ("completed", "failed", "cancelled", "interrupted")
 REPORTS = ("decision", "note")
+STRATEGIES = ("trend_legs", "strong_weak", "spot_season")
 CODEC = "zlib+i64le/v1"
 MOST_DAYS = 20_000
 TABLES = ("campaigns", "looks", "trials", "validation_reports")
@@ -183,6 +184,19 @@ class Registered:
     def sha256(self) -> str:
         return hashlib.sha256(self.text.encode()).hexdigest()
 
+    @property
+    def strategies(self) -> tuple[str, ...]:
+        """Of a strategy book: the strategies in it, read from the description itself."""
+        try:
+            spec = json.loads(self.text)
+        except ValueError:
+            return ()
+        return tuple(s for s in STRATEGIES if spec.get(s)) if isinstance(spec, dict) and spec.get("kind") == "strategy_book" else ()
+
+    def rule(self, strategy: str) -> Any:
+        part = json.loads(self.text).get(strategy)
+        return part.get("rule") if isinstance(part, dict) else None
+
 
 @dataclass(frozen=True)
 class Campaign:
@@ -195,6 +209,7 @@ class Campaign:
     human_prior_cutoff: str | None
     carried_from: str | None
     specs: tuple[Registered, ...]
+    digest: str
 
     def role(self, sha256: str) -> str:
         return next((s.role for s in self.specs if s.sha256 == sha256), "")
@@ -204,8 +219,7 @@ def register(con: sqlite3.Connection, *, now: str, name: str, hypothesis: str, s
              specs: Sequence[Registered], human_prior_cutoff: date | None = None, carried_from: str | None = None) -> str:
     """A campaign, closed from the moment it is written: what is not in it now can never be tried in it."""
     digests = [s.sha256 for s in specs]
-    if sum(s.role == "candidate" for s in specs) != 1:
-        raise Refused("one-candidate-needed")
+    candidates_fit(specs)
     if len(set(digests)) != len(digests):
         raise Refused("duplicate-spec")
     if any(s.role not in ROLES or s.role == "look" or not s.name.strip() for s in specs):
@@ -218,12 +232,47 @@ def register(con: sqlite3.Connection, *, now: str, name: str, hypothesis: str, s
         raise Refused("period-empty")
     if carried_from is not None and campaign(con, carried_from) is None:
         raise Refused("unknown-campaign")
+    if any(len(s.strategies) > 1 and _seen(con, s.strategies, stage) for s in specs):
+        raise Refused("combination-after-the-look")
     campaign_id = str(uuid.uuid4())
     _append(con, "campaigns", {
         "campaign_id": campaign_id, "created_utc": now, "name": name, "hypothesis": hypothesis, "stage": stage, "period_start": period[0].isoformat(),
         "period_end": period[1].isoformat(), "ingest_cutoff": ingest_cutoff, "human_prior_cutoff": human_prior_cutoff and human_prior_cutoff.isoformat(),
         "carried_from": carried_from, "specs_json": _text([asdict(s) for s in specs])})
     return campaign_id
+
+
+def candidates_fit(specs: Sequence[Registered]) -> None:
+    """One candidate; or strategy books, each strategy once, and beside them at most one combination of all of them (D21). What only explains a
+    combination, or tries its sturdiness, may stand beside it."""
+    candidates = [s for s in specs if s.role == "candidate"]
+    if not candidates or len(candidates) > 1 and not all(s.strategies for s in candidates):
+        raise Refused("one-candidate-needed")
+    single = [s for s in candidates if len(s.strategies) == 1]
+    alone = {s.strategies[0]: s for s in single}
+    if len(alone) != len(single):
+        raise Refused("one-candidate-per-strategy")
+    chosen = [s for s in candidates if len(s.strategies) > 1]
+    others = [s for s in specs if len(s.strategies) > 1 and s.role != "candidate"]
+    if (len(chosen) > 1 or any(s.role == "registered" for s in others) or others and not chosen
+            or any(set(s.strategies) != set(alone) for s in (*chosen, *others))
+            or any(s.rule(name) is None or s.rule(name) != chosen[0].rule(name) for name, s in alone.items() if chosen)):
+        raise Refused("combination-after-the-look")
+
+
+def _seen(con: sqlite3.Connection, strategies: Iterable[str], stage: int, *, but: str = "") -> bool:
+    """Has anybody looked at one of these strategies in another campaign of this stage, whatever its numbers were?"""
+    wanted = set(strategies)
+    for r in con.execute("SELECT campaign_id FROM campaigns WHERE stage = ? AND campaign_id <> ?", (stage, but)).fetchall():
+        other = campaign(con, r["campaign_id"])
+        looked = {x["spec_sha256"] for x in con.execute("SELECT spec_sha256 FROM looks WHERE campaign_id = ?", (r["campaign_id"],))}
+        if any(s.sha256 in looked and wanted & set(s.strategies) for s in other.specs):
+            return True
+    return False
+
+
+def decided(con: sqlite3.Connection, campaign_id: str) -> bool:
+    return con.execute("SELECT 1 FROM validation_reports WHERE campaign_id = ? AND kind = 'decision'", (campaign_id,)).fetchone() is not None
 
 
 def begin(con: sqlite3.Connection, *, now: str, campaign_id: str, job_id: str, spec_sha256: str) -> str:
@@ -233,6 +282,11 @@ def begin(con: sqlite3.Connection, *, now: str, campaign_id: str, job_id: str, s
         raise Refused("unknown-campaign")
     if not found.role(spec_sha256):
         raise Refused("unregistered-spec")
+    if decided(con, campaign_id):
+        raise Refused("campaign-decided")
+    together = next(s for s in found.specs if s.sha256 == spec_sha256).strategies
+    if len(together) > 1 and _seen(con, together, found.stage, but=campaign_id):
+        raise Refused("combination-after-the-look")
     if con.execute("SELECT 1 FROM looks l JOIN trials t USING (look_id) WHERE l.campaign_id = ? AND l.spec_sha256 = ? AND t.status = 'completed'",
                    (campaign_id, spec_sha256)).fetchone():
         raise Refused("duplicate-trial")
@@ -249,8 +303,11 @@ def record(con: sqlite3.Connection, *, now: str, look_id: str, status: str, erro
     """What came of a look. Once: a second one for the same look is refused by the table."""
     if status not in STATES or (status == "completed") != bool(series) or (status == "completed") != (error_code is None):
         raise ValueError("a completed trial has its series, and every other one a reason")
-    if con.execute("SELECT 1 FROM looks WHERE look_id = ?", (look_id,)).fetchone() is None:
+    look = con.execute("SELECT campaign_id FROM looks WHERE look_id = ?", (look_id,)).fetchone()
+    if look is None:
         raise Refused("unknown-look")
+    if status == "completed" and decided(con, look["campaign_id"]):
+        raise Refused("campaign-decided")
     trial_id, series = str(uuid.uuid4()), dict(series or {})
     _append(con, "trials", {
         "trial_id": trial_id, "look_id": look_id, "recorded_utc": now, "status": status, "error_code": error_code, "run_digest": run_digest, "code_commit": code_commit,
@@ -262,6 +319,11 @@ def record(con: sqlite3.Connection, *, now: str, look_id: str, status: str, erro
 def report(con: sqlite3.Connection, *, now: str, campaign_id: str, kind: str, method: Mapping[str, Any], results: Mapping[str, Any]) -> str:
     if campaign(con, campaign_id) is None:
         raise Refused("unknown-campaign")
+    if kind == "decision":
+        if decided(con, campaign_id):
+            raise Refused("campaign-decided")
+        if con.execute("SELECT 1 FROM looks l LEFT JOIN trials t USING (look_id) WHERE l.campaign_id = ? AND t.look_id IS NULL", (campaign_id,)).fetchone():
+            raise Refused("another-look-is-open")
     report_id = str(uuid.uuid4())
     _append(con, "validation_reports", {"report_id": report_id, "campaign_id": campaign_id, "kind": kind, "created_utc": now,
                                         "method_json": _text(dict(method)), "results_json": _text(dict(results))})
@@ -274,7 +336,7 @@ def campaign(con: sqlite3.Connection, campaign_id: str) -> Campaign | None:
     r = con.execute("SELECT * FROM campaigns WHERE campaign_id = ?", (campaign_id,)).fetchone()
     return None if r is None else Campaign(
         r["campaign_id"], r["name"], r["hypothesis"], r["stage"], (r["period_start"], r["period_end"]), r["ingest_cutoff"], r["human_prior_cutoff"], r["carried_from"],
-        tuple(Registered(**s) for s in json.loads(r["specs_json"])))
+        tuple(Registered(**s) for s in json.loads(r["specs_json"])), r["digest"])
 
 
 def look_of(con: sqlite3.Connection, job_id: str) -> tuple[str, str | None] | None:
@@ -298,17 +360,17 @@ class Trial:
     digest: str
 
 
-def trials(con: sqlite3.Connection, campaign_id: str, *, names: Iterable[str] = ()) -> list[Trial]:
+def trials(con: sqlite3.Connection, campaign_id: str, *, names: Iterable[str] = (), for_the_proof: bool = False) -> list[Trial]:
     """Every look of a campaign with what came of it, oldest first; one that is still open or was lost has the status `interrupted` and no digest.
-    `names`: which series to unpack. What is sealed comes without any number."""
+    `names`: which series to unpack. What is sealed comes without any number; only the proof itself may count with it (`for_the_proof`)."""
     found = campaign(con, campaign_id)
     if found is None:
         raise Refused("unknown-campaign")
-    decided = con.execute("SELECT 1 FROM validation_reports WHERE campaign_id = ? AND kind = 'decision'", (campaign_id,)).fetchone() is not None
+    opened = decided(con, campaign_id)
     out, known, wanted = [], {s.sha256: s for s in found.specs}, set(names)
     for r in con.execute("SELECT l.job_id, l.spec_sha256, t.* FROM looks l LEFT JOIN trials t USING (look_id) WHERE l.campaign_id = ? ORDER BY l.seq", (campaign_id,)).fetchall():
         spec = known[r["spec_sha256"]]
-        sealed = spec.role == "explains" and not decided
+        sealed = spec.role == "explains" and not opened and not for_the_proof
         series = None
         if r["status"] == "completed" and not sealed:
             about = json.loads(r["series_json"])
