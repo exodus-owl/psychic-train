@@ -86,10 +86,12 @@ class Days:
     def returns(self, reference_micro: int | None = None) -> list[float]:
         """The change of every day as a part of the money: of the fixed size `reference_micro`, or of the account at the end of the day before.
         An account with nothing left earns nothing more."""
+        if reference_micro is not None and (type(reference_micro) is not int or reference_micro <= 0):
+            raise ValueError("the fixed size is a whole number above zero")
         out, account = [], self.start_micro
         for gain in self.micro:
             out.append(gain / (reference_micro or account) if account > 0 else 0.0)
-            account += gain
+            account += gain if account > 0 else 0
         return out
 
     def about(self) -> dict[str, Any]:

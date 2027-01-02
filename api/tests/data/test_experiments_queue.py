@@ -63,6 +63,20 @@ def test_the_connection_that_stays_can_write(clock, monkeypatch):
         pass
 
 
+def test_a_write_that_came_in_at_that_moment_opens_another_connection(clock, monkeypatch):
+    q.enqueue("canary_selftest")                                                             # the file has today's version
+    real, failed = q._patiently, []
+
+    def once(con, sql):
+        if sql == "BEGIN IMMEDIATE" and not failed:
+            failed.append(con)
+            raise sqlite3.OperationalError("attempt to write a readonly database")
+        real(con, sql)
+
+    monkeypatch.setattr(q, "_patiently", once)
+    assert q.enqueue("lake_probe") and len(failed) == 1
+
+
 @pytest.mark.parametrize("kind, params", [("something_else", {}), ("lake_probe", {"x": float("nan")}), (q.DIAGNOSTIC, {})])
 def test_a_job_that_cannot_be_stored_is_refused(clock, kind, params):
     with pytest.raises(ValueError):

@@ -328,9 +328,12 @@ def test_a_thousand_series_come_back_to_the_bit():
 
 
 def test_the_change_of_a_day():
-    days = tl.Days(date(2021, 1, 1), 1_000, (100, -550, -550, 0, 300))
+    days = tl.Days(date(2021, 1, 1), 1_000, (100, -550, -550, 300, 300))
     assert days.returns() == [0.1, -0.5, -1.0, 0.0, 0.0]                                     # nothing left: nothing more is earned
     assert days.returns(1_000) == [0.1, -0.55, -0.55, 0.0, 0.0]
+    for bad in (0, -5, True, 1.5):
+        with pytest.raises(ValueError):
+            days.returns(bad)
 
 
 @pytest.mark.parametrize("micro", [(), (1.5,), (True,), (2**63,)])

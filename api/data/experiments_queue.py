@@ -200,7 +200,7 @@ def kept_open() -> Iterator[None]:
 
 @contextmanager
 def _write(synchronous: str = "NORMAL") -> Iterator[sqlite3.Connection]:
-    with _connection(synchronous) as con:
+    with _connection(synchronous, writable=True) as con:
         _patiently(con, "BEGIN IMMEDIATE")
         yield con
         con.execute("COMMIT")
