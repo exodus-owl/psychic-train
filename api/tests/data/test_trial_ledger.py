@@ -167,10 +167,10 @@ def test_a_look_that_was_not_written_gives_no_token(clock, monkeypatch):
     for spec, code in (("z", "unregistered-spec"), ("a", "unknown-campaign")):
         with pytest.raises(tl.Refused, match=code), q.looking(job, campaign if spec == "z" else "nobody", spec):
             pytest.fail("it may not look")
-    monkeypatch.setattr(tl, "_digest", lambda *_: (_ for _ in ()).throw(RuntimeError("the power failed")))
-    with pytest.raises(RuntimeError), q.looking(job, campaign, "a"):
-        pytest.fail("it may not look")
-    monkeypatch.undo()
+    with monkeypatch.context() as mp:
+        mp.setattr(tl, "_append", lambda *_: (_ for _ in ()).throw(RuntimeError("the power failed")))
+        with pytest.raises(RuntimeError), q.looking(job, campaign, "a"):
+            pytest.fail("it may not look")
     assert made == [] and trials_raw("looks") == 0
 
 
