@@ -407,7 +407,7 @@ def trials(con: sqlite3.Connection, campaign_id: str, *, names: Iterable[str] = 
         if r["status"] == "completed" and not sealed:
             about = json.loads(r["series_json"])
             runs = tuple(about)
-            series = {s["name"]: unpack(about[s["name"]], s["codec"], s["data"]) for s in con.execute("SELECT * FROM trial_series WHERE trial_id = ?", (r["trial_id"],)) if s["name"] in wanted}
+            series = {s["name"]: unpack(about[s["name"]], s["codec"], s["data"]) for s in con.execute("SELECT * FROM trial_series WHERE trial_id = ?", (r["trial_id"],)) if s["name"] in wanted} if wanted else {}
         out.append(Trial(r["trial_id"] or "", r["job_id"], r["spec_sha256"], spec.role, spec.name, r["status"] or "interrupted", r["error_code"], sealed,
                          None if sealed or r["numbers_json"] is None else json.loads(r["numbers_json"]), series, r["digest"] or "", runs))
     return out

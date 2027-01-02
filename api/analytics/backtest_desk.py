@@ -24,6 +24,7 @@ WORDS = {
     "combination-after-the-look": "A combination must be registered together with each of its parts, before anybody has looked at one of them.",
     "duplicate-spec": "The same description stands in it twice.",
     "unknown-campaign": "There is no such campaign.",
+    "unknown-trial": "There is no such trial.",
     "unknown-role": "A role is candidate, registered, explains or robustness, and every try has a name.",
     "question-needed": "Write the name and the question first.",
     "stage-or-cutoff-invalid": "The stage is 1 or 2, and the load of the store is a number above zero.",
@@ -58,7 +59,7 @@ def _ledger(missing: str) -> Iterator[sqlite3.Connection]:
 
 @contextmanager
 def _asking(campaign_id: str) -> Iterator[tuple[sqlite3.Connection, ledger.Campaign, list[queue.Job]]]:
-    """Look and ask in one transaction, so two who ask at once do not both get a job."""
+    """Look and ask in one transaction, so two who ask at once do not both get a job. Gives every job of the campaign, oldest first."""
     if why := jobs.worker_problem():
         raise Refused(503, "worker-offline", WORDS[why])
     if not queue.db_path().exists():
@@ -70,7 +71,7 @@ def _asking(campaign_id: str) -> Iterator[tuple[sqlite3.Connection, ledger.Campa
                 raise Refused(404, "unknown-campaign")
             if ledger.decided(con, campaign_id):
                 raise Refused(409, "campaign-decided")
-            yield con, found, [j for j in queue.of_campaign(con, campaign_id) if j.status in WAITING]
+            yield con, found, queue.of_campaign(con, campaign_id)
     except ledger.LedgerBroken as e:
         raise Refused(503, "ledger-broken") from e
 
@@ -109,15 +110,19 @@ def _digest(job: queue.Job) -> str:
     return ledger.Registered(text, "", "").sha256
 
 
+def _last(asked: list[queue.Job]) -> dict[str, queue.Job]:
+    """The newest job of every description."""
+    return {_digest(j): j for j in asked}
+
+
 def _tries(c: ledger.Campaign, trials: list[ledger.Trial], asked: list[queue.Job], decided: bool) -> list[Try]:
-    """Every look, then every job that has none (the last one per description), then what was never asked."""
+    """Every look, then the last job of a description when it waits or was refused before it could look, then what was never asked."""
     open_, looked = {j.job_id for j in asked if j.status in WAITING}, {t.job_id for t in trials}
     out = [Try(name=t.name, role=t.role, spec_sha256=t.spec_sha256, error_code=t.error_code, trial_id=t.trial_id or None, job_id=t.job_id, sealed=t.sealed,
                state="running" if t.job_id in open_ and not t.trial_id else t.status) for t in trials]
     known = {s.sha256: s for s in c.specs}
-    without = {_digest(j): j for j in asked if j.job_id not in looked and (j.status in WAITING or j.status == "failed")}
-    for digest, job in without.items():
-        if digest in known and (job.status in WAITING or not any(t.spec_sha256 == digest for t in out)):
+    for digest, job in _last(asked).items():
+        if digest in known and job.job_id not in looked and job.status in (*WAITING, "failed"):
             s = known[digest]
             out.append(Try(name=s.name, role=s.role, spec_sha256=digest, state=WAITING.get(job.status, "failed"), error_code=job.error_code, job_id=job.job_id,
                            sealed=s.role == "explains" and not decided))
@@ -144,7 +149,7 @@ def trial(trial_id: str, names: list[str]) -> TrialDetail:
     with _ledger("unknown-trial") as con:
         campaign_id = ledger.campaign_of(con, trial_id)
         if campaign_id is None:
-            raise Refused(404, "unknown-trial", "There is no such trial.")
+            raise Refused(404, "unknown-trial")
         [found] = ledger.trials(con, campaign_id, names=names, only=trial_id)
         text = next(s.text for s in ledger.campaign(con, campaign_id).specs if s.sha256 == found.spec_sha256)
     series = {n: TrialSeries(first_day=d.first.isoformat(), start=d.start_micro / 1e6, daily=[m / 1e6 for m in d.micro]) for n, d in (found.series or {}).items()}
@@ -175,20 +180,22 @@ def register(raw: bytes) -> NewCampaign:
 
 def run(campaign_id: str, ask: RunAsk) -> Asked:
     """Every registered try that nobody has looked at yet. One that failed costs another look, so it is done again only when it is named."""
-    with _asking(campaign_id) as (con, c, waiting):
+    with _asking(campaign_id) as (con, c, asked_before):
+        waiting = [j for j in asked_before if j.status in WAITING]
         if any(j.kind == queue.VALIDATION for j in waiting):
             raise Refused(409, "still-running")
         trials, asked = ledger.trials(con, campaign_id), {_digest(j) for j in waiting}
+        refused = {d for d, j in _last([j for j in asked_before if j.kind == queue.BACKTEST]).items() if j.status == "failed"}
         looked, done = {t.spec_sha256 for t in trials}, {t.spec_sha256 for t in trials if t.status == "completed"}
-        if not set(ask.again) <= looked - done - asked:
+        if not set(ask.again) <= (looked | refused) - done - asked:
             raise Refused(409, "nothing-to-repeat")
         return Asked(jobs=[queue.add(con, queue.BACKTEST, {"campaign_id": campaign_id, "spec": json.loads(s.text)}, c.ingest_cutoff)
                            for s in c.specs if s.sha256 not in asked and (s.sha256 not in looked or s.sha256 in ask.again)])
 
 
 def prove(campaign_id: str, ask: ProveAsk) -> Asked:
-    with _asking(campaign_id) as (con, c, waiting):
-        if waiting:
+    with _asking(campaign_id) as (con, c, asked_before):
+        if any(j.status in WAITING for j in asked_before):
             raise Refused(409, "still-running")
         looked = {t.spec_sha256 for t in ledger.trials(con, campaign_id)}
         if not ask.also_unrun and any(s.sha256 not in looked for s in c.specs if s.role != "robustness"):

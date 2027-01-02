@@ -16,7 +16,7 @@ from api.data import catalog_store as cs, experiments_queue as queue, trial_ledg
 from api.main import app
 from api.models import backtest as models
 from api.routers import backtest as router
-from api.tests.analytics.backtest.test_fast_path import a_spec
+from api.tests.analytics.backtest.test_real_prices_locked import a_spec
 from api.tests.data.test_catalog_store import CLOSE, put, rows
 
 NOW = "2027-01-02T03:00:00.000000Z"
@@ -111,7 +111,8 @@ def test_what_was_refused_before_it_could_look_is_told_and_may_be_asked_again(cl
     queue.finish(queue.claim("w").job_id, "w", error_code="ledger-broken")
     assert states(client, campaign) == {"btc": ("failed", "ledger-broken")}
     assert client.get(f"/api/backtest/campaigns/{campaign}").json()["tries"][0]["trial_id"] is None
-    assert len(client.post(f"/api/backtest/campaigns/{campaign}/run", json={}).json()["jobs"]) == 1              # nobody looked, so it costs nothing
+    digest = backtest_desk.ledger.Registered(backtest_desk.campaigns.specs.text(BTC), "", "").sha256
+    assert len(client.post(f"/api/backtest/campaigns/{campaign}/run", json={"again": [digest]}).json()["jobs"]) == 1      # named or not: nobody looked
     assert states(client, campaign) == {"btc": ("waiting", None)}
     ready(campaign)
     client.post(f"/api/backtest/campaigns/{campaign}/prove", json={})
@@ -131,6 +132,10 @@ def test_a_lost_look_and_the_one_that_takes_its_place(client):
     assert client.post(f"/api/backtest/campaigns/{campaign}/run", json={}).json()["jobs"] == []
     for wrong in (["nothing"], [digest, "nothing"]):
         assert code(client.post(f"/api/backtest/campaigns/{campaign}/run", json={"again": wrong})) == (409, "nothing-to-repeat")
+    assert len(client.post(f"/api/backtest/campaigns/{campaign}/run", json={"again": [digest]}).json()["jobs"]) == 1
+    queue.finish(queue.claim("w").job_id, "w", error_code="lake_busy")                       # refused before it could look: told, and free
+    assert [(t["state"], t["error_code"], bool(t["trial_id"])) for t in client.get(f"/api/backtest/campaigns/{campaign}").json()["tries"]] == [
+        ("failed", "funding-gap", True), ("failed", "lake_busy", False)]
     assert len(client.post(f"/api/backtest/campaigns/{campaign}/run", json={"again": [digest]}).json()["jobs"]) == 1
     now = queue.claim("w")
     assert [(t["state"], t["job_id"]) for t in client.get(f"/api/backtest/campaigns/{campaign}").json()["tries"]] == [("failed", job.job_id), ("running", now.job_id)]
@@ -258,7 +263,9 @@ def test_the_desk_stays_quick(client):
 def test_looking_makes_no_database_and_the_worker_is_off_by_itself(isolated_cache):
     client = TestClient(app)
     assert client.get("/api/backtest").json()["worker"] == {"ready": False, "why_not": "research_worker_off", "last_seen_utc": None}
-    assert [client.get(f"/api/backtest/{p}").status_code for p in ("campaigns/x", "trials/x")] == [404, 404]
+    for path in ("campaigns/x", "trials/x"):
+        got = client.get(f"/api/backtest/{path}")
+        assert got.status_code == 404 and got.json()["detail"]["message"] != got.json()["detail"]["code"]
     assert not queue.db_path().exists()
 
 
