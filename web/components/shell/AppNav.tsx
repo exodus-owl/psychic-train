@@ -11,6 +11,7 @@ const ROUTES = [
   { href: "/equities", label: "Equities" },
   { href: "/regime", label: "Regime" },
   { href: "/bitcoin-context", label: "Bitcoin Context" },
+  { href: "/btc-war-room", label: "BTC War Room" },
   { href: "/narrative", label: "Narrative" },
   { href: "/pairs", label: "Pairs" },
   { href: "/pair-trading", label: "Pair Trading" },

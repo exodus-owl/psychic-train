@@ -38,6 +38,7 @@ export function createRouteInventory(): AuditRoute[] {
     { name: "equities", path: "/equities", ready: '[data-testid="spaghetti-legend"]' },
     { name: "regime", path: "/regime", ready: '[data-testid="regime-chart-net_liquidity"] canvas' },
     { name: "bitcoin context", path: "/bitcoin-context", ready: '[data-testid="bitcoin-context"]' },
+    { name: "btc war room", path: "/btc-war-room", ready: '[data-testid^="quant-pane-status-"]' },
     { name: "narrative", path: "/narrative", ready: '[data-testid="attention-chart"]' },
     { name: "pairs table", path: "/pairs", ready: '[data-testid="pairs-table"]' },
     {

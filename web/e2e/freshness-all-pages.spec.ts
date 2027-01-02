@@ -102,6 +102,7 @@ test.describe("RFC-004 unified freshness strip and ChartStatus across all pages"
       "/equities": '[data-testid="spaghetti-chart-status"]',
       "/regime": '[data-testid="regime-status-net_liquidity"]',
       "/bitcoin-context": '[data-testid="bitcoin-context-chart-status"]',
+      "/btc-war-room": '[data-testid^="quant-pane-status-"]',
       "/narrative": '[data-testid="attention-chart-status"]',
       "/pairs": '[data-testid="pairs-chart-status"]',
       "/onchain": '[data-testid="onchain-comparison-chart-status"]',

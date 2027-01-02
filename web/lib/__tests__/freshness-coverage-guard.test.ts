@@ -27,6 +27,7 @@ const CHART_COMPONENT_FILES = [
   "components/pair-trading/timeline/TimelineCoMovementStrip.tsx",  // Timetable v2 Slice 2: L1b
   "components/pair-trading/conditions/MarketSeriesPanel.tsx",      // PT-UI-2a: Conditions tab market series
   "components/quant/SyncedStack.tsx",                              // Step 3 PR 3: synchronized chart stack
+  "components/war-room/CycleCompareChart.tsx",                     // Step F F-3 PR 5: BTC cycle comparison chart
 ];
 
 function walkFiles(dir: string, suffix: string): string[] {
