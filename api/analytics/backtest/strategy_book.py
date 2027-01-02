@@ -7,27 +7,31 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import fields, replace
+from functools import partial
 from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
 
 from api.analytics.backtest import compass as walker, funding, series
-from api.analytics.backtest.data import history, there
+from api.analytics.backtest.data import there
+from api.analytics.backtest.known import Table
 from api.analytics.backtest.ledger import Account
 from api.analytics.backtest.margin import TierBook
 from api.analytics.backtest.spec import Averages, LaneSignal, SpecError, StrategyBook
 from api.analytics.direction_state.state import UNKNOWN
 from api.analytics.strategies import book as books, selection, spot_season
-from api.analytics.strategies.book import Ask, Seen
+from api.analytics.strategies.book import Ask, Lazy, Seen
 from api.analytics.strategies.book_rules import Limits, Note
 from api.analytics.strategies.room import Compass, by_averages
 from api.analytics.strategies.rules import Bars
+from api.analytics.strategies.strong_weak import StrongWeak
 
-DAY = pd.Timedelta(days=1)
+DAY_MS = 86_400_000
 FIELDS = ("high", "low", "close", "volume")
 SPOT_VENUE = "binance"                                               # its futures bars stand in for spot prices (`spot-price-proxy`)
 NO_LIMITS = Limits(**{f.name: None for f in fields(Limits)})
+SHOWN = 10                                                           # places of each list in the table of decisions
 FUNDING_LATE = 25                                                    # hours: the payments of a live day are stored after it ended
 
 
@@ -39,74 +43,99 @@ def _days_back(spec: StrategyBook) -> int:
 
 
 def seen(spec: StrategyBook, times: Sequence[pd.Timestamp], states: Sequence[str | None], readings: Sequence[walker.Reading], tiers: TierBook) -> list[Seen]:
-    """`states`: the reading of the compass at each moment; not used with two averages in its place."""
+    """`states`: the reading of the compass at each moment; not used with two averages in its place. Bars and funding are made when they are asked for."""
     coins, back = tuple(spec.coins) if spec.order else (), _days_back(spec)
     spots = tuple(spec.spot_season.rule.weights) if spec.spot_season else ()
     also = (spec.compass.coin,) if isinstance(spec.compass, Averages) else ()
     perps, spot_days = series.DAYS[spec.venue], series.DAYS[SPOT_VENUE]
     daily = {perps.format(c) + f for c in {*coins, *also} for f in FIELDS} | {spot_days.format(c) + "close" for c in spots}
-    paid = {s.format(c) for c in coins for s in (series.OWN_FUNDING, *series.BINANCE_FUNDING.values())}
-    known = there(daily | paid)
-    if missing := sorted(s for s in daily - known if not s.endswith("volume")):
+    paid = {name: every for c in coins for name, every in _paid(c, spec.venue)}
+    there_is = there(daily | set(paid))
+    if missing := sorted(s for s in daily - there_is if not s.endswith("volume")):
         raise SpecError("series-not-in-lake", ", ".join(missing[:4]))
-    first, last = times[0].normalize(), times[-1]
-    bars = history(sorted(daily & known), last, ingest_cutoff=spec.ingest_cutoff, start=first - (back + 1) * DAY, availability="exchange_close")
+    at = np.array([int(t.value // 1_000_000) for t in times], "int64")
+    first_day = int(at[0]) // DAY_MS * DAY_MS - (back + 1) * DAY_MS
+    days = Table(sorted(daily & there_is), first_day, DAY_MS, at).read(ingest_cutoff=spec.ingest_cutoff)
     hours = max(spec.funding_hours, spec.trend_legs.rule.funding.hours if spec.trend_legs and spec.trend_legs.rule.funding else 0) + FUNDING_LATE
-    rates = history(sorted(paid & known), last, ingest_cutoff=spec.ingest_cutoff, start=first - pd.Timedelta(hours=hours + 24), availability="exchange_close")
-    out = []
+    rates = {every: Table(names, int(at[0]) - (hours + 24) * funding.HOUR, every * funding.HOUR, at).read(ingest_cutoff=spec.ingest_cutoff)
+             for every in sorted(set(paid.values())) if (names := sorted(n for n in there_is if paid.get(n) == every))}
+    axis, out = days.axis, []
     for k, (t, state) in enumerate(zip(times, states)):
-        today = t.normalize()
-        frame = bars.at(t, start=today - back * DAY)
-        table = _table(frame.rows, pd.date_range(today - back * DAY, periods=back, freq="D"))
-        t_ms = table.index.to_numpy("datetime64[ms]").astype("int64")
-        payments = rates.at(t, start=t.floor("h") - pd.Timedelta(hours=hours + 8))
+        last = (int(at[k]) // DAY_MS * DAY_MS - DAY_MS - first_day) // DAY_MS                     # yesterday
+        t_ms = axis[last - back + 1:last + 1]
+        bars = Lazy(coins, partial(_bars, days, perps, k, last, back, t_ms))
         read = None if state is None else Compass(state, 0.0)
         if isinstance(spec.compass, Averages):
-            line = _column(table, perps.format(spec.compass.coin) + "close")
+            line = days.window(perps.format(spec.compass.coin) + "close", k, last, back)
             state = by_averages(line, spec.compass.short, spec.compass.long)
             read = None if state is None else Compass(state, 0.0)
-        by_coin = {c: Bars(t_ms, *(_column(table, perps.format(c) + f) for f in ("high", "low", "close"))) for c in coins}
-        out.append(Seen(int(t_ms[-1]), by_coin, _rates(payments.rows, coins, t, hours), _lists(spec, by_coin, table, perps, t, tiers), read,
-                        {c: float(_column(table, spot_days.format(c) + "close")[-1]) for c in spots},
-                        max((int(at.value // 1_000_000) for at in (frame.known, payments.known, readings[k].known if readings else None) if at is not None), default=None)))
+        known = (days.known(k, last, back), *(table.known(k, *_back(table, k, hours)) for table in rates.values()),
+                 int(readings[k].known.value // 1_000_000) if readings and readings[k].known is not None else None)
+        out.append(Seen(int(t_ms[-1]), bars, Lazy(coins, partial(_rates, rates, spec.venue, k, hours)), _lists(spec, days, perps, k, last, back, t_ms, at[k], tiers), read,
+                        {c: float(days.window(spot_days.format(c) + "close", k, last, 1)[0]) for c in spots}, max((w for w in known if w is not None), default=None)))
     return out
 
 
-def _table(rows: pd.DataFrame, days: pd.DatetimeIndex) -> pd.DataFrame:
-    return rows.pivot(index="event_ts_utc", columns="series_id", values="value").reindex(days.rename(None))
+def _bars(days: Table, perps: str, k: int, last: int, back: int, t_ms: np.ndarray, coin: str) -> Bars:
+    return Bars(t_ms, *(days.window(perps.format(coin) + f, k, last, back) for f in ("high", "low", "close")))
 
 
-def _column(table: pd.DataFrame, name: str) -> np.ndarray:
-    return table[name].to_numpy("float64") if name in table else np.full(len(table), np.nan)
+def _paid(coin: str, venue: str) -> list[tuple[str, int]]:
+    """The series that say what holding cost, the coin's own exchange first, with the hours of one payment."""
+    own = [(series.OWN_FUNDING.format(coin), 1)] if venue == "hyperliquid" else []
+    return own + [(name.format(coin), every) for every, name in series.BINANCE_FUNDING.items()]
 
 
-def _rates(rows: pd.DataFrame, coins: Sequence[str], t: pd.Timestamp, hours: int) -> dict[str, list[float]]:
-    """Per coin what every hour cost, up to the newest payment that was known. The coin's own exchange, else Binance."""
-    end = int(t.floor("h").value // 1_000_000)
-    start = end - hours * funding.HOUR
-    ends = funding.hour_ends(start, end)
-    by_name = {sid: (g["event_ts_utc"].to_numpy("datetime64[ms]").astype("int64"), g["value"].to_numpy("float64")) for sid, g in rows.groupby("series_id", sort=False, observed=True)}
-    out = {}
-    for c in coins:
-        line = np.full(len(ends), np.nan)
-        for name, every in ((series.OWN_FUNDING.format(c), 1), *((s.format(c), h) for h, s in series.BINANCE_FUNDING.items())):
-            if name in by_name:
-                line = np.where(np.isnan(line), funding.from_periods(ends, *by_name[name], every), line)
-        there_is = np.flatnonzero(np.isfinite(line))
-        out[c] = line[:there_is[-1] + 1].tolist() if len(there_is) and there_is[-1] >= len(line) - FUNDING_LATE else []
-    return out
+def _back(table: Table, k: int, hours: int) -> tuple[int, int]:
+    """The newest place of this table, and how many reach over the last `hours`."""
+    return table.closed(k), (hours + 8) * funding.HOUR // table.step + 1
 
 
-def _lists(spec: StrategyBook, bars: Mapping[str, Bars], table: pd.DataFrame, perps: str, t: pd.Timestamp, tiers: TierBook) -> selection.Lists:
-    if not bars:
+def _rates(rates: Mapping[int, Table], venue: str, k: int, hours: int, coin: str) -> list[float]:
+    """What every hour cost, up to the newest payment that was known. The coin's own exchange, else Binance."""
+    line, ends = np.full(hours, np.nan), None
+    for name, every in _paid(coin, venue):
+        if every not in rates or name not in rates[every].names:
+            continue
+        table = rates[every]
+        if ends is None:
+            ends = int(table.times[k]) // funding.HOUR * funding.HOUR - funding.HOUR * np.arange(hours - 1, -1, -1, dtype="int64")
+        last, size = _back(table, k, hours)
+        opens = table.start + table.step * np.arange(last - size + 1, last + 1, dtype="int64")
+        value = table.window(name, k, last, size)
+        good = np.isfinite(value)
+        if good.any():
+            line = np.where(np.isnan(line), funding.from_periods(ends, opens[good], value[good], every), line)
+    there_is = np.flatnonzero(np.isfinite(line))
+    return line[:there_is[-1] + 1].tolist() if len(there_is) and there_is[-1] >= len(line) - FUNDING_LATE else []
+
+
+def _lists(spec: StrategyBook, days: Table, perps: str, k: int, last: int, back: int, t_ms: np.ndarray, at_ms: int, tiers: TierBook) -> selection.Lists:
+    if not spec.order:
         return selection.Lists((), (), {})
-    at_ms, coins = int(t.value // 1_000_000), {}
-    for c, b in bars.items():
-        good = np.isfinite(b.close)
-        usd = b.close * _column(table, perps.format(c) + "volume")
-        coins[c] = selection.Coin(b.t_ms[good], b.close[good], usd[good], [(0, tiers.at(c, at_ms)[0][0].leverage)], None, False)
-    got = selection.lists(spec.selection, coins, at_ms)
-    return selection.most_traded(got) if spec.select_by == "trade" else got
+    coins = {}
+    for c in spec.coins:
+        close = days.window(perps.format(c) + "close", k, last, back)
+        good = np.isfinite(close)
+        if good.any():
+            usd = close * days.window(perps.format(c) + "volume", k, last, back)
+            coins[c] = selection.Coin(t_ms[good], close[good], usd[good], [(0, tiers.at(c, int(at_ms))[0][0].leverage)], None, False)
+    got = selection.lists(spec.selection, coins, int(at_ms))
+    got = selection.most_traded(got) if spec.select_by == "trade" else got
+    most = max(SHOWN, _places(spec))                                 # no strategy looks further, and seven years of whole lists fill the memory
+    return selection.Lists(got.long[:most], got.short[:most], Counter(got.out.values()))
+
+
+def _places(spec: StrategyBook) -> int:
+    """How far down a list any strategy looks."""
+    return max((rule.each_side if isinstance(rule, StrongWeak) else rule.places for rule in spec.rules.values()), default=0)
+
+
+def taking_part(spec: StrategyBook, past: Sequence[Seen]) -> list[str]:
+    """The coins that stood high enough on a list at any decision to be traded: only what happened to those is read."""
+    most = _places(spec)
+    high = {p.coin for s in past for places in (s.lists.long, s.lists.short) for p in places[:most]}
+    return [c for c in spec.coins if c in high]
 
 
 def states(spec: StrategyBook, walked: walker.Compass | None, times: Sequence[pd.Timestamp], readings: Sequence[walker.Reading]) -> list[str | None]:
@@ -120,9 +149,9 @@ def states(spec: StrategyBook, walked: walker.Compass | None, times: Sequence[pd
 
 def decisions(past: Sequence[Seen], moments: Sequence[int]) -> pd.DataFrame:
     """What every decision knew, in short: the state, and the first places of both lists."""
-    first = lambda places: " ".join(p.coin for p in places[:10])                              # noqa: E731
+    first = lambda places: " ".join(p.coin for p in places[:SHOWN])                              # noqa: E731
     return pd.DataFrame({"t_ms": np.asarray(moments), "known_ms": pd.array([s.known_ms for s in past], "Int64"), "state": [s.compass.state if s.compass else None for s in past],
-                         "long": [first(s.lists.long) for s in past], "short": [first(s.lists.short) for s in past], "left_out": [len(s.lists.out) for s in past]})
+                         "long": [first(s.lists.long) for s in past], "short": [first(s.lists.short) for s in past], "left_out": [sum(s.lists.out.values()) for s in past]})
 
 
 # ---------------------------------------------------------------- what the decider remembers between two days of a replay

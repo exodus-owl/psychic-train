@@ -7,7 +7,7 @@ asked again at the next decision, and the rest of an entry that was filled in pa
 Perpetuals and spot are two accounts, and no money goes from one to the other."""
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 import math
 from typing import NamedTuple
@@ -21,6 +21,24 @@ from api.analytics.strategies.rules import Bars, check, yearly
 
 SPOT = "spot_season"
 SAME = 1e-9                                                          # sizes this close are one size
+
+
+class Lazy(Mapping):
+    """Something per coin that is made when it is asked for: a decision looks at a few of hundreds of coins."""
+
+    def __init__(self, names: Iterable[str], make: Callable) -> None:
+        self._names, self._make = dict.fromkeys(names), make
+
+    def __getitem__(self, name: str):
+        if name not in self._names:
+            raise KeyError(name)
+        return self._make(name)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._names)
+
+    def __len__(self) -> int:
+        return len(self._names)
 
 
 class Ask(NamedTuple):
@@ -145,7 +163,7 @@ def decide(book: Book, now: Seen, memory: Memory, held: Mapping[Key, float], equ
     dollars = {key: size * now.price(key[1]) for key, size in held.items()}
     wanted = {key: _wanted(book, memory.legs.get(key), wish.leg, dollars.get(key, 0.0), key[0], equity) for key, wish in wishes.items()}
     given = allowed(book.limits, dollars, wanted, book.order, equity=max(equity, 0.0), leverage=book.leverage,
-                    funding={coin: yearly(rates, book.funding_hours) for coin, rates in now.rates.items()})
+                    funding=Lazy(now.rates, lambda coin: yearly(now.rates[coin], book.funding_hours)))
     blocked = tuple(Blocked(n.strategy, n.coin, wishes[n.strategy, n.coin].leg, n.wanted) for n in given.notes
                     if n.code in ("blocked-opposite", "coin-taken") and (n.strategy, n.coin) not in memory.legs)
     orders, legs = _written(wishes, memory, held, dollars, wanted, given.book)
@@ -160,7 +178,7 @@ def _wishes(book: Book, strategy: str, now: Seen, memory: Memory, room: Room) ->
     rule, legs = book.rules[strategy], memory.of(strategy)
     if strategy == "trend_legs":
         last = {coin: side for (who, coin), side in memory.last.items() if who == strategy}
-        return trend_legs.decide(rule, {c: trend_legs.CoinNow(b, now.rates[c]) for c, b in now.bars.items()}, legs, last, now.lists, room)
+        return trend_legs.decide(rule, Lazy(now.bars, lambda c: trend_legs.CoinNow(now.bars[c], now.rates[c])), legs, last, now.lists, room)
     return strong_weak.decide(rule, now.bars, legs, now.lists, room, now.day_ms)
 
 

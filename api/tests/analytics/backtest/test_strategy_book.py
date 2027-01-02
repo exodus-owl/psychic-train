@@ -218,10 +218,10 @@ def test_the_day_before_nobody_knows(made_up):
         assert gone.price == got["GONE"].close[gone.hour - 1] and gone.worst[0] == np.nanmin(got["GONE"].low[gone.hour - 24:gone.hour])
         spec = a_book(cutoff, period=dict(start="2026-04-05", end="2026-04-14"))
         past = seen(spec)
-        assert not [p for p in past if "GONE" in p.lists.out and p.day_ms < int(pd.Timestamp("2026-04-09", tz="UTC").value // 10 ** 6)]
-        assert past[-1].lists.out["GONE"] == "old-data"
+        assert not [p for p in past if p.lists.out and p.day_ms < int(pd.Timestamp("2026-04-09", tz="UTC").value // 10 ** 6)]
+        assert past[-1].lists.out == {"old-data": 1}
         few = seen(spec.model_copy(update={"selection": replace(spec.selection, leverage_above=3.0)}))[0].lists.out
-        assert few == {"GONE": "low-leverage"}                       # it is in no table: 3 is assumed
+        assert few == {"low-leverage": 1}                       # it is in no table: 3 is assumed
 
 
 @pytest.mark.parametrize("oracle, price, mark", [(2.19, 2.19, "settlement-frozen-oracle"), (2.21, 2.0, "settlement-proxy"), (1.79, 2.0, "settlement-proxy"), (None, 2.0, "settlement-proxy")])
@@ -544,8 +544,46 @@ def test_later_rows_change_no_decision(made_up):
         short, long = (seen(a_book(cutoff, period=dict(start="2026-04-20", end=end))) for end in ("2026-05-10", "2026-05-31"))
 
     def told(s: books.Seen) -> str:
-        return repr([s.day_ms, {c: [part.tolist() for part in b] for c, b in s.bars.items()}, s.rates, s.lists, s.compass, s.spot, s.known_ms])
+        return repr([s.day_ms, {c: [part.tolist() for part in b] for c, b in s.bars.items()}, dict(s.rates), s.lists, s.compass, s.spot, s.known_ms])
     assert [told(s) for s in short] == [told(s) for s in long[:len(short)]]
+
+
+def test_the_tables_know_what_one_question_to_the_store_knows(made_up):
+    """Bars, funding, the last close of spot and the moment of knowing, held against `decision_frame`, over the change from a stored past to live rows,
+    a correction that came nine days later, and a coin that left."""
+    with reading(made_up):
+        spec = a_book(runs.data.newest_run(), period=dict(start="2026-04-01", end="2026-06-28"))
+        times = [pd.Timestamp(int(t), unit="ms", tz="UTC") for t in runs.clock.decisions(spec.period, spec.decision_time)]
+        past, back = books.seen(spec, times, [None] * len(times), [], runs.margin.TierBook.load()), books._days_back(spec)
+        for k in (0, 8, 9, 10, 40, *range(66, len(times), 2)):
+            t, now = times[k], past[k]
+            names = {c: [f"ohlcv:hyperliquid-perp-all:{c}:1d:{f}" for f in ("high", "low", "close")] for c in spec.coins}
+            spot = {c: f"ohlcv:binance-usdm:{c}USDT:1d:close" for c in spec.spot_season.rule.weights}
+            days = pd.date_range(t.normalize() - back * pd.Timedelta(days=1), periods=back, freq="D")
+            volume = [f"ohlcv:hyperliquid-perp-all:{c}:1d:volume" for c in spec.coins]
+            one = runs.data.decision_frame([*(n for part in names.values() for n in part), *spot.values(), *volume], t, ingest_cutoff=spec.ingest_cutoff, start=days[0], availability="exchange_close")
+            for c in spec.coins:
+                for name, got in zip(names[c], now.bars[c][1:]):
+                    np.testing.assert_array_equal(got, one.series(name).reindex(days).to_numpy(), err_msg=f"{t} {name}")
+            assert now.spot == {c: one.series(name).reindex(days).iloc[-1] for c, name in spot.items()}
+            hour = t.floor("h")
+            paid = runs.data.decision_frame([f"funding:hyperliquid-perp-all:{c}:1h:rate" for c in spec.coins], t, ingest_cutoff=spec.ingest_cutoff,
+                                            start=hour - pd.Timedelta(hours=spec.funding_hours + 33), availability="exchange_close")
+            for c in ("SOL", "GONE"):                                # only their own exchange
+                line = paid.series(f"funding:hyperliquid-perp-all:{c}:1h:rate")
+                want = [line.get(hour - pd.Timedelta(hours=h + 1)) for h in range(len(now.rates[c]) + 25)][::-1]
+                known = [x for x in want if x is not None]
+                assert now.rates[c] == [] or now.rates[c][-len(known):] == known[-len(now.rates[c]):], f"{t} {c}"
+            assert now.known_ms <= t.value // 1_000_000
+            assert now.known_ms >= one.known.value // 1_000_000
+
+
+def test_only_coins_that_could_be_traded_are_read(made_up):
+    with reading(made_up):
+        spec = a_book(runs.data.newest_run())
+        past = seen(spec)
+    top = [s._replace(lists=Lists(tuple(p for p in s.lists.long if p.coin != "SOL"), tuple(p for p in s.lists.short if p.coin != "SOL"), {})) for s in past]
+    assert "SOL" in books.taking_part(spec, past) and "SOL" not in books.taking_part(spec, top)
 
 
 @pytest.mark.parametrize("change", [

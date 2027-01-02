@@ -180,7 +180,7 @@ def _book(spec: specs.StrategyBook, folder: Path, moments: np.ndarray, times: Se
     past = strategy_book.seen(spec, times, states, readings, tiers)
     if all(s.known_ms is None for s in past):
         raise specs.SpecError("no-causal-history", "nothing was known yet at any decision of this period")
-    player = book_report.Player(spec, book_report.world(spec, start, end, token), past, moments.tolist(), tiers, between)
+    player = book_report.Player(spec, book_report.world(spec, start, end, token, past), past, moments.tolist(), tiers, between)
     parts, tables, marks, series = book_report.play(player, (end - start) // market.DAY)
     tables["decisions"] = strategy_book.decisions(past, moments)
     result = {**_head(spec, readings, len(times)), "without_a_reading": sum(s.compass is None for s in past), "marks": sorted({*MARKS, *marks}), **parts}

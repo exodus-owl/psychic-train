@@ -218,7 +218,7 @@ class StrategyBook(_Backtest):
     `order`: which strategy goes first when two want opposite sides, fixed beforehand."""
     kind: Literal["strategy_book"]
     sizing: BookSizing
-    coins: list[Name] = Field(min_length=1, max_length=60)
+    coins: list[Name] = Field(min_length=1, max_length=600)
     order: list[Literal["trend_legs", "strong_weak"]]
     trend_legs: TrendLegsPart | None
     strong_weak: StrongWeakPart | None

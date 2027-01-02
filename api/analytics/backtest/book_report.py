@@ -15,6 +15,7 @@ from api.analytics.backtest import costs, engine, market, report, slow_mix, stra
 from api.analytics.backtest.ledger import COSTS, FUNDING, MICRO, Account
 from api.analytics.backtest.margin import TierBook
 from api.analytics.backtest.spec import StrategyBook
+from api.analytics.strategies.book import Seen
 from api.analytics.strategies.book_rules import Note
 
 PART_OF_THE_HOUR = 0.01                                              # an order below it moves the price little (trading system, section 4)
@@ -33,11 +34,13 @@ class Played(NamedTuple):
     pocket: books.SpotPocket | None
 
 
-def world(spec: StrategyBook, start: int, end: int, token: str | None = None) -> World:
+def world(spec: StrategyBook, start: int, end: int, token: str | None = None, past: Sequence[Seen] | None = None) -> World:
+    """`past`: what was known at every decision; only coins that could be traded are read then."""
     perps = spot = None
     if spec.order:
-        perps = market.several(spec.coins, spec.venue, start, end, ingest_cutoff=spec.ingest_cutoff, token=token).named(
-            {f"{s}/{c}": c for s in spec.order for c in spec.coins})
+        coins = (books.taking_part(spec, past) if past else None) or spec.coins[:1]
+        perps = market.several(coins if past else spec.coins, spec.venue, start, end, ingest_cutoff=spec.ingest_cutoff, token=token).named(
+            {f"{s}/{c}": c for s in spec.order for c in (coins if past else spec.coins)})
     if spec.spot_season:
         spot = market.several(spec.spot_season.rule.weights, books.SPOT_VENUE, start, end, ingest_cutoff=spec.ingest_cutoff, token=token)
     return World(perps, spot)
@@ -76,12 +79,17 @@ class Player:
         return Played(perps, spot, book, pocket)
 
 
+def _evenly(there: market.Market | None, whole: float) -> dict[str, float]:
+    coins = sorted(set(there.coins.values())) if there else []
+    return dict.fromkeys(coins, whole / max(len(coins), 1))
+
+
 def _yardsticks(player: Player, held: Mapping[str, slow_mix.Positions], told: Any) -> dict[str, Any]:
-    """Always long: the largest total, in equal parts over the coins (spot: all the money by the weights). Constant mix: every day the
+    """Always long: the largest total, in equal parts over the coins that took part (spot: all the money by the weights). Constant mix: every day the
     same part per coin as the headline held on average. Slow mix: what it held on average on all days before. All pay what the strategies pay."""
     spec, out = player.spec, {}
     moving = spec.sizing.mode == "compounding"
-    long = {"perps": dict.fromkeys(spec.coins, (spec.limits.gross or 1.0) / len(spec.coins)), "spot": spec.spot_season.rule.weights if spec.spot_season else {}}
+    long = {"perps": _evenly(player.world.perps, spec.limits.gross or 1.0), "spot": spec.spot_season.rule.weights if spec.spot_season else {}}
     for name in ("always-long", "constant-mix", "slow-mix"):
         runs = {}
         for pocket, average in held.items():

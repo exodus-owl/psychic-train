@@ -9,7 +9,6 @@ needs and is not known, stops the replay: nothing is filled in.
 An entry in the ledger carries the moment at which its price was known, so nothing in it can depend on a later bar."""
 from __future__ import annotations
 
-from array import array
 from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple
 
@@ -267,16 +266,16 @@ def replay(market: Market, moments: Sequence[int], decide: Decide, account: Acco
     return Run(account, fills, frozenset(marks), held_hours, exposure / n, ruined)
 
 
-def _numbers(values: np.ndarray) -> array:
-    return array("d", np.asarray(values, "float64").tobytes())
+def _numbers(values: np.ndarray) -> memoryview:
+    return memoryview(np.ascontiguousarray(values, "float64"))
 
 
-def _flags(values: np.ndarray) -> bytes:
-    return np.asarray(values, "bool").tobytes()
+def _flags(values: np.ndarray) -> memoryview:
+    return memoryview(np.ascontiguousarray(values, "bool"))
 
 
 class _Leg:
-    """The hours of one coin in `array` and `bytes`: as fast to walk through as lists, at a fifth of their memory. Two hundred coins fit."""
+    """The hours of one coin, looked at in the arrays themselves: as fast to walk through as lists, and nothing is copied. Hundreds of coins fit."""
 
     def __init__(self, name: str, hours: Hours, start: int, coin: str) -> None:
         self.name, self.start, self.coin, self.gone = name, start, coin, hours.gone
