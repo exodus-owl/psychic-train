@@ -110,12 +110,16 @@ def funding_days(raw: bytes) -> dict[int, float]:
 
 
 def position(raw: bytes, sunday: date) -> tuple[float | None, ...]:
-    """Open interest in coins, public and large traders: of each the last reading of that day. The archive has an empty field or a 0 where it has
-    nothing, and for most of 2022 that is so for the large traders alone: then the open interest still counts."""
+    """Open interest in coins, and the public and the large traders: the last reading of that day. The archive has an empty field or a 0 where it
+    has nothing, and for most of 2022 that is so for the large traders alone: then the open interest still counts. The public and the large traders
+    are only used against each other, so those two come from one and the same moment."""
     head, *body = rows(raw)
     body = sorted((r for r in body if r[head.index("create_time")].startswith(sunday.isoformat())), key=lambda r: r[head.index("create_time")], reverse=True)
-    return tuple(next((float(r[c]) for r in body if r[c] and float(r[c]) > 0), None)
-                 for c in map(head.index, ("sum_open_interest", "count_long_short_ratio", "sum_toptrader_long_short_ratio")))
+
+    def last(*names: str) -> tuple[float | None, ...]:
+        at = [head.index(n) for n in names]
+        return next((tuple(float(r[c]) for c in at) for r in body if all(r[c] and float(r[c]) > 0 for c in at)), (None,) * len(at))
+    return *last("sum_open_interest"), *last("count_long_short_ratio", "sum_toptrader_long_short_ratio")
 
 
 def _months(until: date) -> list[str]:
