@@ -36,6 +36,11 @@ def by_day(rows: pd.DataFrame, start: int, days: int, first: int) -> pd.DataFram
     return out
 
 
+def gains(days: pd.DataFrame) -> np.ndarray:
+    """What every day brought, in whole micro-dollars, after all costs."""
+    return days[list(GROUPS)].to_numpy("int64").sum(axis=1)
+
+
 def deepest_fall(account: np.ndarray) -> float:
     """The largest loss from a high, as a share of that high."""
     high = np.maximum.accumulate(account)

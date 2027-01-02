@@ -27,17 +27,18 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from api.data import cache
+from api.data import cache, trial_ledger
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 WORKER_ID, WORKER_NAME = "mysite_research_worker", "research-worker"     # its switch, and its heartbeat
 DIAGNOSTIC = "diagnostic_transform"
 REPLAY = "direction_replay"
 BACKTEST = "backtest_run"
 KINDS = ("lake_probe", "canary_selftest", DIAGNOSTIC, REPLAY, BACKTEST)
-STATUSES = ("pending_input", "queued", "claimed", "done", "failed", "cancelled")
+STATUSES = ("pending_input", "queued", "claimed", "done", "failed", "cancelled", "interrupted")
 LEASE = timedelta(minutes=10)
 MAX_ATTEMPTS = 3
+STOPPED = "stopped"                                         # the error code of a job that was asked to stop
 BUSY_TRIES = 8
 MAX_FILE_BYTES = 8 * 1024 ** 2
 MAX_STORED_BYTES = 2 * 1024 ** 3
@@ -61,7 +62,8 @@ _SCHEMA = (
       started_utc TEXT,
       finished_utc TEXT,
       result_json TEXT,
-      error_code TEXT
+      error_code TEXT,
+      cancel_asked_utc TEXT
     )""",
     "CREATE INDEX IF NOT EXISTS jobs_open ON jobs (status, created_utc)",
     """CREATE TABLE IF NOT EXISTS worker_heartbeat (
@@ -81,6 +83,7 @@ _SCHEMA = (
     )""",
     f"""CREATE UNIQUE INDEX IF NOT EXISTS jobs_same_question ON jobs (params_sha256)
       WHERE kind = '{DIAGNOSTIC}' AND status IN ('pending_input', 'queued', 'claimed', 'done')""",
+    *trial_ledger.SCHEMA,
 )
 
 
@@ -114,6 +117,10 @@ def _stamp(t: datetime) -> str:
     return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def stamp() -> str:
+    return _stamp(_now())
+
+
 def db_path() -> Path:
     return cache.data_root() / "state" / "research" / "experiments.sqlite3"
 
@@ -130,7 +137,7 @@ def _patiently(con: sqlite3.Connection, sql: str) -> None:
 
 
 @contextmanager
-def _connection() -> Iterator[sqlite3.Connection]:
+def _connection(synchronous: str = "NORMAL") -> Iterator[sqlite3.Connection]:
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path, timeout=15.0, isolation_level=None)
@@ -144,17 +151,19 @@ def _connection() -> Iterator[sqlite3.Connection]:
             if version > SCHEMA_VERSION:
                 con.execute("ROLLBACK")
                 raise RuntimeError(f"queue_schema:{version}")
-            if version == 1:                                # one more status: SQLite cannot change a CHECK in place
-                con.execute("ALTER TABLE jobs RENAME TO jobs_1")
+            if version in (1, 2):                           # other statuses: SQLite cannot change a CHECK in place
+                con.execute("ALTER TABLE jobs RENAME TO jobs_before")
                 con.execute("DROP INDEX jobs_open")
+                con.execute("DROP INDEX IF EXISTS jobs_same_question")
             for statement in _SCHEMA:
                 con.execute(statement)
-            if version == 1:
-                con.execute("INSERT INTO jobs SELECT * FROM jobs_1")
-                con.execute("DROP TABLE jobs_1")
+            if version in (1, 2):
+                same = ", ".join(r["name"] for r in con.execute("PRAGMA table_info(jobs_before)"))
+                con.execute(f"INSERT INTO jobs ({same}) SELECT {same} FROM jobs_before")
+                con.execute("DROP TABLE jobs_before")
             con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             con.execute("COMMIT")
-        con.execute("PRAGMA synchronous=NORMAL")
+        con.execute(f"PRAGMA synchronous={synchronous}")
         yield con
     finally:
         con.close()                                         # an open transaction is rolled back
@@ -180,8 +189,8 @@ def kept_open() -> Iterator[None]:
 
 
 @contextmanager
-def _write() -> Iterator[sqlite3.Connection]:
-    with _connection() as con:
+def _write(synchronous: str = "NORMAL") -> Iterator[sqlite3.Connection]:
+    with _connection(synchronous) as con:
         _patiently(con, "BEGIN IMMEDIATE")
         yield con
         con.execute("COMMIT")
@@ -323,10 +332,16 @@ def newest(kind: str, name: str, value: str) -> Job | None:
 
 
 def cancel(job_id: str) -> bool:
-    """Only a job that nobody has taken yet."""
+    """A job that nobody has taken yet ends at once. One that runs is asked to stop, and does so between two parts of its work."""
+    now = _stamp(_now())
     with _write() as con:
-        return con.execute("UPDATE jobs SET status = 'cancelled', finished_utc = ? WHERE job_id = ? AND status = 'queued'",
-                           (_stamp(_now()), job_id)).rowcount == 1
+        return con.execute("UPDATE jobs SET status = 'cancelled', finished_utc = ? WHERE job_id = ? AND status = 'queued'", (now, job_id)).rowcount == 1 \
+            or con.execute("UPDATE jobs SET cancel_asked_utc = coalesce(cancel_asked_utc, ?) WHERE job_id = ? AND status = 'claimed'", (now, job_id)).rowcount == 1
+
+
+def asked_to_stop(job_id: str) -> bool:
+    with _connection() as con:
+        return con.execute("SELECT 1 FROM jobs WHERE job_id = ? AND cancel_asked_utc IS NOT NULL", (job_id,)).fetchone() is not None
 
 
 def counts() -> dict[str, int]:
@@ -346,9 +361,15 @@ def last_beat(worker_name: str) -> dict[str, Any] | None:
 # --- the worker -------------------------------------------------------------------------------------------------------
 
 def claim(owner: str) -> Job | None:
-    """The oldest job that waits or whose lease ran out."""
+    """The oldest job that waits or whose lease ran out. One that had begun to look is never done again: that look is lost, and counts."""
     now = _now()
     with _write() as con:
+        for row in con.execute("SELECT j.job_id, l.look_id, t.status FROM jobs j JOIN looks l USING (job_id) LEFT JOIN trials t USING (look_id) "
+                               "WHERE j.status = 'claimed' AND j.lease_expires_utc <= ?", (_stamp(now),)).fetchall():
+            if row["status"] is None:
+                _lost(con, row["look_id"], "interrupted", "lease_lost")
+            con.execute("UPDATE jobs SET status = 'interrupted', error_code = 'lease_lost', finished_utc = ?, lease_owner = NULL, lease_expires_utc = NULL "
+                        "WHERE job_id = ?", (_stamp(now), row["job_id"]))
         con.execute("UPDATE jobs SET status = 'failed', error_code = 'lease_lost', finished_utc = ?, lease_owner = NULL, "
                     "lease_expires_utc = NULL WHERE status = 'claimed' AND lease_expires_utc <= ? AND attempts >= ?",
                     (_stamp(now), _stamp(now), MAX_ATTEMPTS))
@@ -372,21 +393,95 @@ def finish(job_id: str, owner: str, *, result: Any = None, data: bytes | None = 
     """Done, or failed with `error_code`. False, and nothing changes, when the lease is no longer this owner's.
 
     `data` is the answer as a file. It is written while the queue is held, so a worker that lost its lease can never
-    write over the answer of the next one.
+    write over the answer of the next one. A job that looked at real prices has its trial in the ledger before its answer can be read: one that
+    failed or was stopped gets it here, in the same transaction.
     """
     if data is not None and len(data) > MAX_FILE_BYTES:
         data, error_code = None, "answer_too_large"
     text = None if error_code else json.dumps(result, sort_keys=True, allow_nan=False)
     now = _stamp(_now())
     with _write() as con:
-        if data is not None and error_code is None and con.execute(
-                "SELECT 1 FROM jobs WHERE job_id = ? AND lease_owner = ? AND status = 'claimed' AND lease_expires_utc > ?",
-                (job_id, owner, now)).fetchone():
+        if not _holds(con, job_id, owner, now):
+            return False
+        look = trial_ledger.look_of(con, job_id)
+        if look is not None and look[1] is None:
+            if error_code is None:
+                raise RuntimeError("a result without its trial")
+            _lost(con, look[0], "cancelled" if error_code == STOPPED else "failed", error_code)
+        if data is not None and error_code is None:
             con.execute(_ADD_FILE, _write_file(job_id, "out", data))
         return con.execute(
             "UPDATE jobs SET status = ?, result_json = ?, error_code = ?, finished_utc = ?, lease_owner = NULL, "
             "lease_expires_utc = NULL WHERE job_id = ? AND lease_owner = ? AND status = 'claimed' AND lease_expires_utc > ?",
-            ("failed" if error_code else "done", text, error_code, now, job_id, owner, now)).rowcount == 1
+            ("cancelled" if error_code == STOPPED else "failed" if error_code else "done", text, error_code, now, job_id, owner, now)).rowcount == 1
+
+
+def _lost(con: sqlite3.Connection, look_id: str, status: str, error_code: str) -> None:
+    """A look that gave nothing. Into a broken ledger nothing is written: a look without a trial counts as lost there too."""
+    try:
+        trial_ledger.verify(con)
+    except trial_ledger.LedgerBroken:
+        return
+    trial_ledger.record(con, now=_stamp(_now()), look_id=look_id, status=status, error_code=error_code)
+
+
+def _holds(con: sqlite3.Connection, job_id: str, owner: str, now: str) -> bool:
+    return con.execute("SELECT 1 FROM jobs WHERE job_id = ? AND lease_owner = ? AND status = 'claimed' AND lease_expires_utc > ?",
+                       (job_id, owner, now)).fetchone() is not None
+
+
+# --- the ledger -------------------------------------------------------------------------------------------------------
+
+@contextmanager
+def ledger() -> Iterator[sqlite3.Connection]:
+    """One transaction in the ledger, for the functions of `trial_ledger`. Its chains are walked first: nothing is added to a broken one. It is on
+    the disk itself when this ends, also when the power fails in the next second."""
+    with _write("FULL") as con:
+        trial_ledger.verify(con)
+        yield con
+
+
+@contextmanager
+def read_ledger() -> Iterator[sqlite3.Connection]:
+    with _connection() as con:
+        con.execute("BEGIN")                                # one moment for all that is read
+        yield con
+
+
+def ledger_line() -> str | None:
+    """For the daily message: the sign of the ledger leaves this machine every day, so nobody can write another history afterwards unseen."""
+    if not db_path().exists():
+        return None
+    with read_ledger() as con:
+        try:
+            rows = trial_ledger.verify(con)
+        except trial_ledger.LedgerBroken:
+            return "⚠️ Ledger of the tests: it was changed or damaged. No test is taken until this is looked at."
+        return f"Ledger of the tests: {rows['campaigns']} campaigns, {rows['looks']} looks, sign {trial_ledger.head(con)[:16]}" if rows["campaigns"] else None
+
+
+@contextmanager
+def looking(job: Job, campaign_id: str, spec_sha256: str) -> Iterator[str]:
+    """The only way to look at real prices: the look is written and on the disk, and only then there is a token, for as long as this lasts."""
+    now = _stamp(_now())
+    with ledger() as con:
+        if job.lease_owner is None or not _holds(con, job.job_id, job.lease_owner, now):
+            raise trial_ledger.Refused("lease-lost")
+        look_id = trial_ledger.begin(con, now=now, campaign_id=campaign_id, job_id=job.job_id, spec_sha256=spec_sha256)
+    token = trial_ledger.admit(look_id)
+    try:
+        yield token
+    finally:
+        trial_ledger.dismiss(token)
+
+
+def completed(job: Job, token: str, *, run_digest: str, code_commit: str | None, numbers: Mapping[str, Any], series: Mapping[str, trial_ledger.Days]) -> str:
+    """The trial of a look that gave a result. Before this, nobody can read that result."""
+    now = _stamp(_now())
+    with ledger() as con:
+        if job.lease_owner is None or not _holds(con, job.job_id, job.lease_owner, now):
+            raise trial_ledger.Refused("lease-lost")
+        return trial_ledger.record(con, now=now, look_id=token, status="completed", run_digest=run_digest, code_commit=code_commit, numbers=numbers, series=series)
 
 
 def beat(worker_name: str, *, pid: int, started: datetime, code_version: str | None) -> None:
@@ -402,7 +497,7 @@ def tidy() -> int:
     now = _now()
     with _write() as con:
         _drop_dead_inputs(con, now)
-        con.execute("DELETE FROM jobs WHERE status IN ('done', 'failed', 'cancelled') AND finished_utc <= ?", (_stamp(now - KEEP),))
+        con.execute("DELETE FROM jobs WHERE status IN ('done', 'failed', 'cancelled', 'interrupted') AND finished_utc <= ?", (_stamp(now - KEEP),))
         con.execute("DELETE FROM job_files WHERE job_id NOT IN (SELECT job_id FROM jobs WHERE status IN ('queued', 'claimed', 'done'))")
         alive = {r["job_id"] for r in con.execute("SELECT job_id FROM jobs WHERE status IN ('pending_input', 'queued', 'claimed', 'done')")}
     removed = 0

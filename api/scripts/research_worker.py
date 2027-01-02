@@ -13,7 +13,7 @@ Its jobs: `lake_probe` counts what the lake holds. `canary_selftest` proves on a
 the past gets the same answer after new data came in. `diagnostic_transform` calculates one of the five diagnostics of the
 catalog: numbers come in as a file, the answer goes out as a file, and it reads nothing else. `direction_replay` repeats the owner's direction rules every
 four hours since 2021 and counts how the market states occurred; the rules travel in the job. `backtest_run` replays a described
-strategy with costs, funding and margin; on real prices it is refused until Step 6 counts every look.
+strategy with costs, funding and margin; on real prices only a try of a registered campaign, and every one is counted in the ledger.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ from typing import Any
 
 import pandas as pd
 
-from api.data import cache, catalog_store, dataset_registry, experiments_queue as queue
+from api.data import cache, catalog_store, dataset_registry, experiments_queue as queue, trial_ledger
 from api.data.attention.collector_heartbeat import code_version
 from api.data.experiments_queue import WORKER_ID, WORKER_NAME
 
@@ -184,16 +184,53 @@ def direction_replay(job: queue.Job) -> dict[str, Any]:
 
 
 def backtest_run(job: queue.Job) -> dict[str, Any]:
-    """Its files stand in `research/backtests/<job>/`; the short answer is what `result.json` says there."""
+    """Its files stand in `research/backtests/<job>/`; the short answer is what `result.json` says there. With a campaign it may look at real
+    prices: first the look is in the ledger, then something is read, then the trial is in the ledger, and only then there is an answer."""
     from api.analytics.backtest import engine, run, spec
 
-    folder = cache.data_root() / "research" / "backtests" / job.job_id
-    shutil.rmtree(folder, ignore_errors=True)            # what an earlier attempt of this job left behind
+    campaign_id, asked = job.params.get("campaign_id"), job.params
     try:
-        return run.run(spec.parse(json.dumps(job.params)), folder)
+        if campaign_id is None:
+            folder = cache.data_root() / "research" / "backtests" / job.job_id
+            shutil.rmtree(folder, ignore_errors=True)    # what an earlier attempt of this job left behind
+            return run.run(spec.parse(json.dumps(asked)), folder, between=_stopper(job))
+        return _counted(job, campaign_id, spec.parse(json.dumps(asked["spec"])))
     except (spec.SpecError, engine.DataGap) as e:
         log.warning("replay %s refused: %s", job.job_id, e)
         raise JobError(e.code) from e
+    except trial_ledger.Refused as e:
+        raise JobError(str(e)) from e
+    except trial_ledger.LedgerBroken as e:
+        log.error("the ledger is broken: %s", e)
+        raise JobError("ledger-broken") from e
+
+
+def _stopper(job: queue.Job) -> Callable[[], None]:
+    def between() -> None:
+        if queue.asked_to_stop(job.job_id):
+            raise JobError(queue.STOPPED)
+    return between
+
+
+def _counted(job: queue.Job, campaign_id: str, asked: Any) -> dict[str, Any]:
+    from api.analytics.backtest import campaigns, run, spec
+
+    campaigns.may_be_tried(asked)
+    with queue.read_ledger() as con:
+        campaign = trial_ledger.campaign(con, campaign_id)
+    sealed = campaign is not None and campaign.role(spec.digest(asked)) == "explains"
+    folder = cache.data_root() / "research" / ("sealed" if sealed else "backtests") / job.job_id
+    with queue.looking(job, campaign_id, spec.digest(asked)) as token:
+        try:
+            result = run.run(asked, folder, token=token, between=_stopper(job))
+            table = pd.read_parquet(folder / "series.parquet")
+            series = {name: trial_ledger.Days(table["day"].iloc[0].date(), first, tuple(table[name].tolist())) for name, first in result["series_start_micro"].items()}
+            numbers = {k: v for k, v in result.items() if k not in ("spec", "series_start_micro")}
+            trial = queue.completed(job, token, run_digest=result["run_digest"], code_commit=result["commit"], numbers=numbers, series=series)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)    # numbers that are not in the ledger may not be read anywhere
+            raise
+    return {"trial_id": trial, "sealed": True} if sealed else {**result, "trial_id": trial}
 
 
 class JobError(RuntimeError):
@@ -265,6 +302,11 @@ def run(*, stop: threading.Event | None = None, poll: float = POLL_SECONDS, beat
     heart = Heart(f"{WORKER_NAME}-{os.getpid()}-{time.time_ns()}", beat)
     tidied = -math.inf
     with queue.kept_open():
+        with queue.read_ledger() as con:
+            try:
+                log.info("ledger: %s", trial_ledger.verify(con))
+            except trial_ledger.LedgerBroken as e:       # everything that does not look at real prices goes on
+                log.error("the ledger is broken, no try is taken: %s", e)
         heart.beat()
         heart.start()
         try:
@@ -286,6 +328,9 @@ def main(argv: list[str] | None = None) -> int:
     add = commands.add_parser("enqueue", help="add one job")
     add.add_argument("kind", choices=[k for k in queue.KINDS if k not in (queue.DIAGNOSTIC, queue.REPLAY)])
     add.add_argument("--spec", type=Path, help="the description of a replay, as JSON; only for backtest_run")
+    add.add_argument("--campaign", help="the campaign in which this try is registered; needed for real prices")
+    commands.add_parser("register", help="write a campaign in the ledger, from a JSON file; prints its name").add_argument("file", type=Path)
+    commands.add_parser("ledger", help="walk the whole ledger; prints its rows and its sign")
     commands.add_parser("status", help="heartbeat and number of jobs per state")
     commands.add_parser("selftest", help="what canary_selftest runs; needs an empty data root")
     args = parser.parse_args(argv)
@@ -308,7 +353,20 @@ def main(argv: list[str] | None = None) -> int:
                 asked = spec.parse(args.spec.read_bytes())
             except spec.SpecError as e:
                 parser.error(str(e))
-            print(queue.enqueue(args.kind, asked.model_dump(mode="json"), ingest_cutoff=asked.ingest_cutoff))
+            params = asked.model_dump(mode="json")
+            print(queue.enqueue(args.kind, {"campaign_id": args.campaign, "spec": params} if args.campaign else params, ingest_cutoff=asked.ingest_cutoff))
+    elif args.command == "register":
+        from api.analytics.backtest import campaigns, spec
+
+        try:
+            asked = campaigns.read(args.file.read_bytes())
+            with queue.ledger() as con:
+                print(trial_ledger.register(con, now=queue.stamp(), **asked))
+        except (spec.SpecError, trial_ledger.Refused) as e:
+            parser.error(str(e))
+    elif args.command == "ledger":
+        with queue.read_ledger() as con:
+            print(json.dumps({"rows": trial_ledger.verify(con), "head": trial_ledger.head(con)}))
     elif args.command == "status":
         print(json.dumps({"switched_on": switched_on(), "heartbeat": queue.last_beat(WORKER_NAME), "jobs": queue.counts()}))
     else:
