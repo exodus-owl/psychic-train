@@ -339,6 +339,35 @@ def campaign(con: sqlite3.Connection, campaign_id: str) -> Campaign | None:
         tuple(Registered(**s) for s in json.loads(r["specs_json"])), r["digest"])
 
 
+def overview(con: sqlite3.Connection, campaign_id: str | None = None) -> list[dict[str, Any]]:
+    """Every campaign, or one, newest first: how many descriptions it has, at how many of them somebody looked, and whether it is decided."""
+    return [dict(r) for r in con.execute("""
+        SELECT campaign_id, name, hypothesis, stage, created_utc, period_start, period_end, json_array_length(specs_json) AS tries,
+               (SELECT count(DISTINCT spec_sha256) FROM looks l WHERE l.campaign_id = c.campaign_id) AS looked,
+               EXISTS (SELECT 1 FROM validation_reports r WHERE r.campaign_id = c.campaign_id AND r.kind = 'decision') AS decided
+        FROM campaigns c WHERE ? IS NULL OR campaign_id = ? ORDER BY seq DESC""", (campaign_id, campaign_id))]
+
+
+@dataclass(frozen=True)
+class Report:
+    report_id: str
+    kind: str
+    created_utc: str
+    method: Mapping[str, Any]
+    results: Mapping[str, Any]
+
+
+def reports(con: sqlite3.Connection, campaign_id: str) -> list[Report]:
+    """What was said about a campaign, oldest first."""
+    return [Report(r["report_id"], r["kind"], r["created_utc"], json.loads(r["method_json"]), json.loads(r["results_json"]))
+            for r in con.execute("SELECT * FROM validation_reports WHERE campaign_id = ? ORDER BY seq", (campaign_id,))]
+
+
+def campaign_of(con: sqlite3.Connection, trial_id: str) -> str | None:
+    r = con.execute("SELECT l.campaign_id FROM trials t JOIN looks l USING (look_id) WHERE t.trial_id = ?", (trial_id,)).fetchone()
+    return None if r is None else r["campaign_id"]
+
+
 def look_of(con: sqlite3.Connection, job_id: str) -> tuple[str, str | None] | None:
     """The look of a job, and the state of its trial when there is one."""
     r = con.execute("SELECT l.look_id, t.status FROM looks l LEFT JOIN trials t USING (look_id) WHERE l.job_id = ?", (job_id,)).fetchone()
@@ -358,25 +387,29 @@ class Trial:
     numbers: Mapping[str, Any] | None
     series: Mapping[str, Days] | None
     digest: str
+    runs: tuple[str, ...] = ()                                       # the names of its series
 
 
-def trials(con: sqlite3.Connection, campaign_id: str, *, names: Iterable[str] = (), for_the_proof: bool = False) -> list[Trial]:
+def trials(con: sqlite3.Connection, campaign_id: str, *, names: Iterable[str] = (), for_the_proof: bool = False, only: str | None = None) -> list[Trial]:
     """Every look of a campaign with what came of it, oldest first; one that is still open or was lost has the status `interrupted` and no digest.
-    `names`: which series to unpack. What is sealed comes without any number; only the proof itself may count with it (`for_the_proof`)."""
+    `names`: which series to unpack. What is sealed comes without any number; only the proof itself may count with it (`for_the_proof`).
+    `only`: this one trial."""
     found = campaign(con, campaign_id)
     if found is None:
         raise Refused("unknown-campaign")
     opened = decided(con, campaign_id)
     out, known, wanted = [], {s.sha256: s for s in found.specs}, set(names)
-    for r in con.execute("SELECT l.job_id, l.spec_sha256, t.* FROM looks l LEFT JOIN trials t USING (look_id) WHERE l.campaign_id = ? ORDER BY l.seq", (campaign_id,)).fetchall():
+    for r in con.execute("SELECT l.job_id, l.spec_sha256, t.* FROM looks l LEFT JOIN trials t USING (look_id) WHERE l.campaign_id = ? AND (? IS NULL OR t.trial_id = ?) ORDER BY l.seq",
+                         (campaign_id, only, only)).fetchall():
         spec = known[r["spec_sha256"]]
         sealed = spec.role == "explains" and not opened and not for_the_proof
-        series = None
+        series, runs = None, ()
         if r["status"] == "completed" and not sealed:
             about = json.loads(r["series_json"])
-            series = {s["name"]: unpack(about[s["name"]], s["codec"], s["data"]) for s in con.execute("SELECT * FROM trial_series WHERE trial_id = ?", (r["trial_id"],)) if s["name"] in wanted}
+            runs = tuple(about)
+            series = {s["name"]: unpack(about[s["name"]], s["codec"], s["data"]) for s in con.execute("SELECT * FROM trial_series WHERE trial_id = ?", (r["trial_id"],)) if s["name"] in wanted} if wanted else {}
         out.append(Trial(r["trial_id"] or "", r["job_id"], r["spec_sha256"], spec.role, spec.name, r["status"] or "interrupted", r["error_code"], sealed,
-                         None if sealed or r["numbers_json"] is None else json.loads(r["numbers_json"]), series, r["digest"] or ""))
+                         None if sealed or r["numbers_json"] is None else json.loads(r["numbers_json"]), series, r["digest"] or "", runs))
     return out
 
 

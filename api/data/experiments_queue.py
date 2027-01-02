@@ -216,22 +216,25 @@ def _job(row: sqlite3.Row) -> Job:
 
 # --- anyone -----------------------------------------------------------------------------------------------------------
 
+def add(con: sqlite3.Connection, kind: str, params: Mapping[str, Any], ingest_cutoff: int | None = None) -> str:
+    """A new job inside a transaction that is open already, for who must look first and then ask."""
+    text, job_id = json.dumps(dict(params), sort_keys=True, separators=(",", ":"), allow_nan=False), str(uuid.uuid4())
+    con.execute("INSERT INTO jobs (job_id, kind, params_json, params_sha256, ingest_cutoff, status, created_utc) VALUES (?, ?, ?, ?, ?, 'queued', ?)",
+                (job_id, kind, text, hashlib.sha256(f"{kind}\n{text}".encode()).hexdigest(), ingest_cutoff, stamp()))
+    return job_id
+
+
 def enqueue(kind: str, params: Mapping[str, Any] | None = None, *, ingest_cutoff: int | None = None,
             unless_open: tuple[str, str] | None = None) -> str | None:
     """A new job. With `unless_open=(name, value)` there is none, and the answer is None, while a job of this kind with
     that parameter waits or runs."""
     if kind not in KINDS or kind == DIAGNOSTIC:
         raise ValueError(f"unknown job kind {kind!r}, or one that needs an input: use submit()")
-    text = json.dumps(dict(params or {}), sort_keys=True, separators=(",", ":"), allow_nan=False)
-    job_id = str(uuid.uuid4())
     with _write() as con:
         if unless_open and con.execute("SELECT 1 FROM jobs WHERE kind = ? AND status IN ('queued', 'claimed') AND json_extract(params_json, ?) = ?",
                                        (kind, f"$.{unless_open[0]}", unless_open[1])).fetchone():
             return None
-        con.execute("INSERT INTO jobs (job_id, kind, params_json, params_sha256, ingest_cutoff, status, created_utc) "
-                    "VALUES (?, ?, ?, ?, ?, 'queued', ?)",
-                    (job_id, kind, text, hashlib.sha256(f"{kind}\n{text}".encode()).hexdigest(), ingest_cutoff, _stamp(_now())))
-    return job_id
+        return add(con, kind, params or {}, ingest_cutoff)
 
 
 def blobs_root() -> Path:
@@ -350,6 +353,13 @@ def cancel(job_id: str) -> bool:
             or con.execute("UPDATE jobs SET cancel_asked_utc = coalesce(cancel_asked_utc, ?) WHERE job_id = ? AND status = 'claimed'", (now, job_id)).rowcount == 1
 
 
+def of_campaign(con: sqlite3.Connection, campaign_id: str) -> list[Job]:
+    """The jobs of a campaign that are still here (a week), oldest first. Without their answer: what they found stands in the ledger."""
+    return [_job(r) for r in con.execute(
+        "SELECT job_id, kind, params_json, ingest_cutoff, status, attempts, lease_owner, NULL AS result_json, error_code FROM jobs "
+        "WHERE kind IN (?, ?) AND json_extract(params_json, '$.campaign_id') = ? ORDER BY created_utc, rowid", (BACKTEST, VALIDATION, campaign_id))]
+
+
 def asked_to_stop(job_id: str) -> bool:
     with _connection() as con:
         return con.execute("SELECT 1 FROM jobs WHERE job_id = ? AND cancel_asked_utc IS NOT NULL", (job_id,)).fetchone() is not None
@@ -387,7 +397,7 @@ def claim(owner: str) -> Job | None:
         row = con.execute(
             "UPDATE jobs SET status = 'claimed', lease_owner = ?, lease_expires_utc = ?, attempts = attempts + 1, "
             "started_utc = ? WHERE job_id = (SELECT job_id FROM jobs WHERE status = 'queued' "
-            "OR (status = 'claimed' AND lease_expires_utc <= ?) ORDER BY created_utc, job_id LIMIT 1) RETURNING *",
+            "OR (status = 'claimed' AND lease_expires_utc <= ?) ORDER BY created_utc, rowid LIMIT 1) RETURNING *",
             (owner, _stamp(now + LEASE), _stamp(now), _stamp(now))).fetchone()
     return None if row is None else _job(row)
 
