@@ -14,13 +14,18 @@ REFUSED_WORDS = ("sentiment", "score", "rank", "signal", "verdict", "rating", "c
                "overhang", "resilien", "aggressiv", "passiv", "buying", "selling", "dumping", "accumulation")
 MONITORING_OPS = frozenset({
     "robust_z", "pct_rank", "kalman_beta", "fisher_corr", "vol_parkinson", "vol_garman_klass", "vol_yang_zhang",
-    "drawdown", "cusum", "page_hinkley", "adwin", "simple_return", "log_return"})
+    "drawdown", "cusum", "page_hinkley", "adwin", "simple_return", "log_return",
+    "rsi", "ema", "atr", "channel_mid", "high_close_atr_offset", "expanding_share_below", "rolling_sum"})
 # operation -> its name, and the names of its fields, in a monitoring answer
 ALIASES: dict[str, tuple[str, dict[str, str]]] = {
     "robust_z": ("standardized_robust", {"z": "standardized"}),
     "pct_rank": ("share_below", {"rank": "share_below"}),
 }
-LIMITS: dict[str, dict[str, Any]] = {"pct_rank": {"scale": "pct", "lower": False}}
+LIMITS: dict[str, dict[str, Any]] = {
+    "pct_rank": {"scale": "pct", "lower": False},
+    # In monitoring scope, rolling_sum sums flows only over complete windows (no missing day).
+    "rolling_sum": {"f": 1.0},
+}
 
 
 def check_scope(scope: str, series_ids: Iterable[str], chain: Iterable[tuple[str, Mapping[str, Any]]]) -> tuple[str, str] | None:

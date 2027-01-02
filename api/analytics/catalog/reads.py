@@ -35,9 +35,11 @@ def _instant(ms: int) -> pd.Timestamp:
 
 # --- the lake ---------------------------------------------------------------------------------------------------------
 
-def from_lake(ids: Iterable[str], from_ms: int, to_ms: int, *, as_of_ms: int | None, ingest_cutoff: int | None,
-              availability: str) -> dict[str, Rows]:
-    """`as_of_ms` None: the newest stored values. Else what was known at that moment."""
+DAY_MS = 86_400_000
+
+
+def _from_lake_raw(ids: Iterable[str], from_ms: int, to_ms: int, *, as_of_ms: int | None, ingest_cutoff: int | None,
+                   availability: str) -> dict[str, Rows]:
     if as_of_ms is None:
         table = catalog_store.latest(ids, start=_instant(from_ms), end=_instant(to_ms), output="arrow")
     else:
@@ -51,6 +53,78 @@ def from_lake(ids: Iterable[str], from_ms: int, to_ms: int, *, as_of_ms: int | N
     for a, b in zip(edges, edges[1:]):
         end = a + int(np.searchsorted(t[a:b], to_ms, side="right"))
         out[names[a]] = Rows(t[a:end], value[a:end], known[a:end])
+    return out
+
+
+def _kraken_btc_weekly(weekly_ids: list[str], from_ms: int, to_ms: int, *, as_of_ms: int | None,
+                       ingest_cutoff: int | None, availability: str) -> dict[str, Rows]:
+    """Derive Monday-00:00-UTC weekly Kraken BTC bars on read via Screener's one weekly bar rule."""
+    daily_ids = [f"{sources.KRAKEN_BTC_1D_GROUP}:{f}" for f in sources.BAR_FIELDS]
+    week_start = sources.week_open_ms(from_ms)
+    week_end = sources.week_open_ms(to_ms) + 6 * DAY_MS
+    daily = _from_lake_raw(daily_ids, week_start, week_end, as_of_ms=as_of_ms, ingest_cutoff=ingest_cutoff,
+                           availability=availability)
+    empty = Rows(np.empty(0, "int64"), np.empty(0), np.empty(0, "int64"))
+    if not all(sid in daily and len(daily[sid].t_ms) for sid in daily_ids):
+        return {sid: empty for sid in weekly_ids}
+
+    times = np.unique(np.concatenate([daily[sid].t_ms for sid in daily_ids]))
+    cols: dict[str, np.ndarray] = {}
+    known = np.zeros(len(times), dtype="int64")
+    for field, sid in zip(sources.BAR_FIELDS, daily_ids):
+        r = daily[sid]
+        at = np.searchsorted(times, r.t_ms)
+        arr = np.full(len(times), np.nan)
+        arr[at] = r.value
+        cols[field] = arr
+        if r.known_ms is not None:
+            known[at] = np.maximum(known[at], r.known_ms)
+
+    ok = (~np.isnan(cols["open"]) & ~np.isnan(cols["high"]) & ~np.isnan(cols["low"])
+          & ~np.isnan(cols["close"]) & ~np.isnan(cols["volume"]))
+    if not ok.any():
+        return {sid: empty for sid in weekly_ids}
+
+    ts = pd.to_datetime(times[ok], unit="ms", utc=True)
+    daily_df = pd.DataFrame({
+        "timestamp": ts,
+        **{f: cols[f][ok] for f in sources.BAR_FIELDS},
+        "source": "kraken-spot-history",
+    })
+    weekly_df = ccxt_adapter._derive_weekly_from_daily(daily_df, "kraken-spot-history")
+    if weekly_df.empty:
+        return {sid: empty for sid in weekly_ids}
+
+    # Each weekly bar is known once the latest daily bar inside that week became known.
+    week_known = (
+        pd.Series(known[ok], index=ts)
+        .resample(ccxt_adapter.WEEK_ANCHOR, closed=ccxt_adapter.WEEK_CLOSED, label=ccxt_adapter.WEEK_LABEL)
+        .max()
+        .reindex(weekly_df["timestamp"])
+        .to_numpy(dtype="int64")
+    )
+    week_t = _ms(weekly_df["timestamp"])
+    keep = (week_t >= from_ms) & (week_t <= to_ms)
+    week_t, week_known = week_t[keep], week_known[keep]
+    return {
+        sid: Rows(week_t, weekly_df[sid.rsplit(":", 1)[1]].to_numpy("float64")[keep], week_known)
+        for sid in weekly_ids
+    }
+
+
+def from_lake(ids: Iterable[str], from_ms: int, to_ms: int, *, as_of_ms: int | None, ingest_cutoff: int | None,
+              availability: str) -> dict[str, Rows]:
+    """`as_of_ms` None: the newest stored values. Else what was known at that moment."""
+    prefix = f"{sources.KRAKEN_BTC_1W_GROUP}:"
+    id_list = list(ids)
+    weekly = [sid for sid in id_list if sid.startswith(prefix) and sid.rsplit(":", 1)[1] in sources.BAR_FIELDS]
+    weekly_set = set(weekly)
+    direct = [sid for sid in id_list if sid not in weekly_set]
+    out = _from_lake_raw(direct, from_ms, to_ms, as_of_ms=as_of_ms, ingest_cutoff=ingest_cutoff,
+                         availability=availability) if direct else {}
+    if weekly:
+        out |= _kraken_btc_weekly(weekly, from_ms, to_ms, as_of_ms=as_of_ms, ingest_cutoff=ingest_cutoff,
+                                  availability=availability)
     return out
 
 
