@@ -49,7 +49,13 @@ export interface NotesDrawerProps {
   onClose: () => void;
   study: string;
   chartMaxDateSeen: string;
+  onDirtyChange?: (dirty: boolean) => void;
   api?: Partial<NotesApiClient>;
+}
+
+interface PendingPictureUpload {
+  readonly observationId: string;
+  readonly file: File;
 }
 
 function isAbortError(err: unknown): boolean {
@@ -60,7 +66,7 @@ function formatUtcDate(iso: string): string {
   return iso.slice(0, 16).replace("T", " ") + " UTC";
 }
 
-export function NotesDrawer({ open, onClose, study, chartMaxDateSeen, api: apiOverrides }: NotesDrawerProps) {
+export function NotesDrawer({ open, onClose, study, chartMaxDateSeen, onDirtyChange, api: apiOverrides }: NotesDrawerProps) {
   const api = useMemo<NotesApiClient>(() => ({ ...DEFAULT_API, ...apiOverrides }), [apiOverrides]);
 
   const [notebook, setNotebook] = useState<ObservationsResponse | null>(null);
@@ -72,16 +78,34 @@ export function NotesDrawer({ open, onClose, study, chartMaxDateSeen, api: apiOv
   const [seenDate, setSeenDate] = useState(chartMaxDateSeen);
   const [containsPrivate, setContainsPrivate] = useState(true);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [pendingPicture, setPendingPicture] = useState<PendingPictureUpload | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const wasOpenRef = useRef(open);
 
   useEffect(() => {
-    if (chartMaxDateSeen && !seenDate) setSeenDate(chartMaxDateSeen);
-  }, [chartMaxDateSeen, seenDate]);
+    if (open && !wasOpenRef.current) {
+      setSeenDate(chartMaxDateSeen);
+    }
+    wasOpenRef.current = open;
+  }, [open, chartMaxDateSeen]);
+
+  const editingDirty = useMemo(() => {
+    if (!editingId) return false;
+    const orig = (notebook?.observations ?? []).find((o) => o.observation_id === editingId);
+    return editingText.trim() !== (orig?.text ?? "").trim();
+  }, [editingId, editingText, notebook?.observations]);
+
+  const hasDirtyWork =
+    saving || pendingPicture !== null || noteText.trim().length > 0 || selectedFile !== null || editingDirty;
+  useEffect(() => {
+    onDirtyChange?.(hasDirtyWork);
+  }, [hasDirtyWork, onDirtyChange]);
+  useEffect(() => () => { onDirtyChange?.(false); }, [onDirtyChange]);
 
   const loadNotes = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -147,41 +171,89 @@ export function NotesDrawer({ open, onClose, study, chartMaxDateSeen, api: apiOv
     }
     setSaving(true);
     setError(null);
+    let createdObservationId: string | null = null;
+    const fileToUpload = selectedFile;
     try {
       const rev = notebook?.revision ?? 0;
       const created = await api.createObservation({
         revision: rev,
         pillar: "btc_war_room",
-        kind: selectedFile ? "picture" : "note",
+        kind: fileToUpload ? "picture" : "note",
         study,
         chart_max_date_seen: seenDate.trim() || null,
         text: cleaned,
         contains_private: containsPrivate,
       });
+      createdObservationId = created.observation.observation_id;
       let latest = created.observations;
-      if (selectedFile) {
-        const mime = selectedFile.type as PictureMime;
-        const uploaded = await api.uploadObservationPicture(
-          created.observation.observation_id,
-          latest.revision,
-          selectedFile,
-          mime,
-        );
-        latest = uploaded.observations;
-      }
       setNotebook(latest);
       setConflict(false);
       setNoteText("");
-      setSelectedFile(null);
       setFileError(null);
       setContainsPrivate(true);
+
+      if (fileToUpload) {
+        const mime = fileToUpload.type as PictureMime;
+        const uploaded = await api.uploadObservationPicture(
+          createdObservationId,
+          latest.revision,
+          fileToUpload,
+          mime,
+        );
+        latest = uploaded.observations;
+        setNotebook(latest);
+        setPendingPicture(null);
+      }
+      setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
+    } catch (err) {
+      if (createdObservationId && fileToUpload) {
+        setPendingPicture({ observationId: createdObservationId, file: fileToUpload });
+        setSelectedFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      }
+      if (err instanceof ObservationsApiError && err.isConflict) {
+        setConflict(true);
+        setError(
+          createdObservationId
+            ? "Your note was saved, but your notes changed in another tab before the picture uploaded. Reload, then try the picture again."
+            : "Your notes changed in another tab. Reload before saving again.",
+        );
+      } else if (createdObservationId) {
+        setError(
+          err instanceof Error
+            ? `Your note was saved, but the picture could not be uploaded (${err.message}).`
+            : "Your note was saved, but the picture could not be uploaded.",
+        );
+      } else {
+        setError(err instanceof Error ? err.message : "Could not save your note.");
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRetryPicture = async () => {
+    if (!pendingPicture) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const mime = pendingPicture.file.type as PictureMime;
+      const uploaded = await api.uploadObservationPicture(
+        pendingPicture.observationId,
+        notebook?.revision ?? 0,
+        pendingPicture.file,
+        mime,
+      );
+      setNotebook(uploaded.observations);
+      setConflict(false);
+      setPendingPicture(null);
     } catch (err) {
       if (err instanceof ObservationsApiError && err.isConflict) {
         setConflict(true);
-        setError("Your notes changed in another tab. Reload before saving again.");
+        setError("Your notes changed in another tab. Reload before uploading the picture again.");
       } else {
-        setError(err instanceof Error ? err.message : "Could not save your note.");
+        setError(err instanceof Error ? err.message : "Could not upload the picture.");
       }
     } finally {
       setSaving(false);
@@ -225,6 +297,7 @@ export function NotesDrawer({ open, onClose, study, chartMaxDateSeen, api: apiOv
       setNotebook(res.observations);
       setConflict(false);
       if (editingId === obs.observation_id) setEditingId(null);
+      if (pendingPicture?.observationId === obs.observation_id) setPendingPicture(null);
     } catch (err) {
       if (err instanceof ObservationsApiError && err.isConflict) {
         setConflict(true);
@@ -287,6 +360,39 @@ export function NotesDrawer({ open, onClose, study, chartMaxDateSeen, api: apiOv
         {error && (
           <div className="wr-notice wr-notice--warn" role="alert" data-testid="wr-notes-error">
             {error}
+          </div>
+        )}
+
+        {pendingPicture && (
+          <div className="wr-notice wr-notice--warn" role="status" data-testid="wr-notes-picture-retry-banner">
+            <span>
+              Picture not uploaded yet for your saved note (<span data-owner-note="true">{pendingPicture.file.name}</span>).
+            </span>
+            <div className="wr-note-card__actions">
+              <button
+                type="button"
+                className="wr-btn wr-btn--primary"
+                disabled={saving}
+                aria-label="Upload picture again"
+                data-testid="wr-notes-picture-retry"
+                onClick={() => void handleRetryPicture()}
+              >
+                Upload picture again
+              </button>
+              <button
+                type="button"
+                className="wr-btn"
+                disabled={saving}
+                aria-label="Discard failed picture"
+                data-testid="wr-notes-picture-discard"
+                onClick={() => {
+                  setPendingPicture(null);
+                  setError(null);
+                }}
+              >
+                Discard
+              </button>
+            </div>
           </div>
         )}
 

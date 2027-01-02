@@ -179,6 +179,8 @@ export function WarRoom({
   const [unfinishedWeek, setUnfinishedWeek] = useState<boolean>(false);
   const [liveFlowMeta, setLiveFlowMeta] = useState<WarRoomFlowsResponse | null>(null);
   const [flowError, setFlowError] = useState<string | null>(null);
+  const [drawingsDirty, setDrawingsDirty] = useState<boolean>(false);
+  const [notesDirty, setNotesDirty] = useState<boolean>(false);
 
   const [fromMs, setFromMs] = useState<number>(DEFAULT_FROM_MS);
   const [toMs, setToMs] = useState<number>(() => Math.floor(Date.now() / DAY_MS) * DAY_MS + DAY_MS);
@@ -190,6 +192,8 @@ export function WarRoom({
   catalogFetcherRef.current = catalogQueryFetcher;
   const timeframeRef = useRef(timeframe);
   timeframeRef.current = timeframe;
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -220,7 +224,7 @@ export function WarRoom({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || isTextInputFocused(e.target)) return;
+      if (viewRef.current !== "timeline" || e.metaKey || e.ctrlKey || e.altKey || isTextInputFocused(e.target)) return;
       if (e.key === "l" || e.key === "L") {
         e.preventDefault();
         setPriceScale((s) => (s === "log" ? "linear" : "log"));
@@ -229,6 +233,18 @@ export function WarRoom({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  // Browser leave confirmation only while something on the page is unsaved or still saving.
+  const hasUnsavedWork = drawingsDirty || notesDirty;
+  useEffect(() => {
+    if (!hasUnsavedWork || typeof window === "undefined") return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsavedWork]);
 
   const priceSource = config?.price_source ?? null;
   const weeklySupported = Boolean(priceSource?.ohlc_group_1w);
@@ -534,94 +550,97 @@ export function WarRoom({
         </div>
       )}
 
-      {view === "timeline" ? (
-        <>
-          <div className="wr-controls" data-testid="wr-timeline-controls">
-            <div className="wr-controls__group" role="group" aria-label="Timeframe">
-              <button
-                type="button"
-                className="wr-btn"
-                aria-label="Daily bars"
-                aria-pressed={effectiveTimeframe === "1d"}
-                data-testid="wr-tf-1d"
-                onClick={() => setTimeframe("1d")}
-              >
-                Daily
-              </button>
-              <button
-                type="button"
-                className="wr-btn"
-                aria-label="Weekly bars starting Monday 00:00 UTC"
-                aria-pressed={effectiveTimeframe === "1w"}
-                disabled={config !== null && !weeklySupported}
-                title={weeklySupported ? "Monday 00:00 UTC weekly bars" : "Weekly bars are not available for this fallback source"}
-                data-testid="wr-tf-1w"
-                onClick={() => setTimeframe("1w")}
-              >
-                Weekly
-              </button>
-            </div>
-
-            <div className="wr-controls__group" role="group" aria-label="Price scale">
-              <button
-                type="button"
-                className="wr-btn"
-                aria-label="Toggle log or linear price scale (press L)"
-                aria-pressed={priceScale === "log"}
-                data-testid="wr-scale-toggle"
-                onClick={() => setPriceScale((s) => (s === "log" ? "linear" : "log"))}
-              >
-                Scale: {priceScale === "log" ? "Log" : "Linear"} (L)
-              </button>
-            </div>
-
-            <div className="wr-controls__group" role="group" aria-label="Optional reference lines">
-              {OVERLAY_OPTIONS.map((opt) => (
-                <button
-                  key={opt.key}
-                  type="button"
-                  className="wr-btn"
-                  aria-label={opt.ariaLabel}
-                  aria-pressed={overlays[opt.key]}
-                  data-testid={`wr-overlay-${opt.key}`}
-                  onClick={() => setOverlays((prev) => ({ ...prev, [opt.key]: !prev[opt.key] }))}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="wr-controls__meta" data-testid="wr-source-meta">
-              {priceSource?.available ? (
-                <span data-testid="wr-exchange-label">
-                  Exchange: <strong>{priceSource.exchange}</strong>
-                  {priceSource.first_date ? ` (${priceSource.display_from_date ?? priceSource.first_date} – ${priceSource.last_date ?? "today"})` : ""}
-                  {priceSource.is_fallback ? " · one exchange" : ""}
-                </span>
-              ) : (
-                <span>Exchange: loading…</span>
-              )}
-              {effectiveTimeframe === "1w" && unfinishedWeek && (
-                <span className="wr-badge wr-badge--warn" data-testid="wr-unfinished-week">
-                  Unfinished week (Monday 00:00 UTC)
-                </span>
-              )}
-            </div>
+      <div className="wr-timeline-panel" hidden={view !== "timeline"} data-testid="wr-timeline-panel">
+        <div className="wr-controls" data-testid="wr-timeline-controls">
+          <div className="wr-controls__group" role="group" aria-label="Timeframe">
+            <button
+              type="button"
+              className="wr-btn"
+              aria-label="Daily bars"
+              aria-pressed={effectiveTimeframe === "1d"}
+              data-testid="wr-tf-1d"
+              onClick={() => setTimeframe("1d")}
+            >
+              Daily
+            </button>
+            <button
+              type="button"
+              className="wr-btn"
+              aria-label="Weekly bars starting Monday 00:00 UTC"
+              aria-pressed={effectiveTimeframe === "1w"}
+              disabled={config !== null && !weeklySupported}
+              title={weeklySupported ? "Monday 00:00 UTC weekly bars" : "Weekly bars are not available for this fallback source"}
+              data-testid="wr-tf-1w"
+              onClick={() => setTimeframe("1w")}
+            >
+              Weekly
+            </button>
           </div>
 
-          {/* Main synchronized chart stack (mounted inside DrawingLayer from frame 1 -> 0 px shift) */}
-          <div className="wr-stack-shell" data-testid="war-room-stack-shell">
-            <DrawingLayer
-              study={activeStudy}
-              onStudyChange={setActiveStudy}
-              instrument={priceSource?.instrument ?? "BTC"}
-              sourceId={priceSource?.source_id ?? "kraken-spot-history"}
-              chartMaxDateSeen={chartMaxDateSeen}
-              timeframe={effectiveTimeframe}
-              pricePaneId="price"
-              rsiPaneId="rsi14"
-              api={drawingApi}
+          <div className="wr-controls__group" role="group" aria-label="Price scale">
+            <button
+              type="button"
+              className="wr-btn"
+              aria-label="Toggle log or linear price scale (press L)"
+              aria-pressed={priceScale === "log"}
+              data-testid="wr-scale-toggle"
+              onClick={() => setPriceScale((s) => (s === "log" ? "linear" : "log"))}
             >
+              Scale: {priceScale === "log" ? "Log" : "Linear"} (L)
+            </button>
+          </div>
+
+          <div className="wr-controls__group" role="group" aria-label="Optional reference lines">
+            {OVERLAY_OPTIONS.map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                className="wr-btn"
+                aria-label={opt.ariaLabel}
+                aria-pressed={overlays[opt.key]}
+                data-testid={`wr-overlay-${opt.key}`}
+                onClick={() => setOverlays((prev) => ({ ...prev, [opt.key]: !prev[opt.key] }))}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="wr-controls__meta" data-testid="wr-source-meta">
+            {priceSource?.available ? (
+              <span data-testid="wr-exchange-label">
+                Exchange: <strong>{priceSource.exchange}</strong>
+                {priceSource.first_date ? ` (${priceSource.display_from_date ?? priceSource.first_date} – ${priceSource.last_date ?? "today"})` : ""}
+                {priceSource.is_fallback ? " · one exchange" : ""}
+              </span>
+            ) : config === null && !configError ? (
+              <span data-testid="wr-exchange-loading">Exchange: loading…</span>
+            ) : priceSource?.unavailable_reason ? (
+              <span data-testid="wr-exchange-unavailable">{priceSource.unavailable_reason}</span>
+            ) : null}
+            {effectiveTimeframe === "1w" && unfinishedWeek && (
+              <span className="wr-badge wr-badge--warn" data-testid="wr-unfinished-week">
+                Unfinished week (Monday 00:00 UTC)
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Main synchronized chart stack (mounted inside DrawingLayer from frame 1 -> 0 px shift) */}
+        <div className="wr-stack-shell" data-testid="war-room-stack-shell">
+          <DrawingLayer
+            study={activeStudy}
+            onStudyChange={setActiveStudy}
+            instrument={priceSource?.instrument ?? "BTC"}
+            sourceId={priceSource?.source_id ?? "kraken-spot-history"}
+            chartMaxDateSeen={chartMaxDateSeen}
+            timeframe={effectiveTimeframe}
+            pricePaneId="price"
+            rsiPaneId="rsi14"
+            active={view === "timeline" && !notesOpen}
+            onDirtyChange={setDrawingsDirty}
+            api={drawingApi}
+          >
               {({ paneSlots }) =>
                 config === null ? (
                   <div className="wr-stack-loading" style={{ height: `${stackHeight}px` }} data-testid="wr-stack-loading">
@@ -787,9 +806,10 @@ export function WarRoom({
                 </span>
               </div>
             )}
-          </div>
-        </>
-      ) : (
+        </div>
+      </div>
+
+      {view === "cycles" && (
         <div className="wr-stack-shell" data-testid="war-room-cycles-shell">
           <CycleCompareChart fetchCycles={fetchCycles} />
         </div>
@@ -818,6 +838,7 @@ export function WarRoom({
         onClose={() => setNotesOpen(false)}
         study={activeStudy}
         chartMaxDateSeen={chartMaxDateSeen}
+        onDirtyChange={setNotesDirty}
         api={notesApi}
       />
     </div>

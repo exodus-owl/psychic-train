@@ -52,6 +52,8 @@ export interface DrawingLayerProps {
   priceSnapBars?: readonly OhlcSnapBar[];
   rsiSnapPoints?: readonly LineSnapPoint[];
   readOnly?: boolean;
+  active?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   api?: Partial<DrawingApiClient>;
   children?: (ctx: { paneSlots: Readonly<Record<string, DrawingLayerSlot>>; study: string; hidden: boolean }) => React.ReactNode;
 }
@@ -66,7 +68,7 @@ interface SeriesLike {
 
 interface ActiveDrag {
   readonly target: DrawingTarget;
-  readonly localId: string;
+  readonly clientKey: string;
   readonly handleIndex: number | null;
   readonly startPx: number;
   readonly startPy: number;
@@ -288,16 +290,17 @@ function sanitizeNoteText(raw: string): string {
 export function DrawingLayer({
   study: initialStudy = "default", onStudyChange, instrument, sourceId, chartMaxDateSeen, timeframe,
   pricePaneId = "price", rsiPaneId = "rsi14", priceSnapBars, rsiSnapPoints, readOnly = false,
-  api: apiOverrides, children,
+  active = true, onDirtyChange, api: apiOverrides, children,
 }: DrawingLayerProps) {
   const api = useMemo<DrawingApiClient>(() => ({ ...DEFAULT_API, ...apiOverrides }), [apiOverrides]);
   const isReadOnly = readOnly || useIsPhone();
 
   const [activeStudy, setActiveStudy] = useState(initialStudy);
+  const [pendingSwitchStudy, setPendingSwitchStudy] = useState<string | null>(null);
   const [studies, setStudies] = useState<StudySummary[]>([]);
   const [editorState, setEditorState] = useState<DrawingEditorState>(() => createDrawingEditorState(initialStudy));
   const [activeTool, setActiveTool] = useState<DrawingTool>("select");
-  const [selectedLocalId, setSelectedLocalId] = useState<string | null>(null);
+  const [selectedClientKey, setSelectedClientKey] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pendingText, setPendingText] = useState<PendingTextPlacement | null>(null);
@@ -307,13 +310,18 @@ export function DrawingLayer({
 
   const stateRef = useRef(editorState); stateRef.current = editorState;
   const toolRef = useRef(activeTool); toolRef.current = activeTool;
-  const selectedRef = useRef(selectedLocalId); selectedRef.current = selectedLocalId;
+  const selectedKeyRef = useRef(selectedClientKey); selectedKeyRef.current = selectedClientKey;
   const hiddenRef = useRef(hidden); hiddenRef.current = hidden;
   const readOnlyRef = useRef(isReadOnly); readOnlyRef.current = isReadOnly;
+  const activeRef = useRef(active); activeRef.current = active;
   const themeRef = useRef<ChartTheme>(resolveChartTheme());
   const metaRef = useRef({ instrument, sourceId, chartMaxDateSeen, timeframe, priceSnapBars, rsiSnapPoints });
   metaRef.current = { instrument, sourceId, chartMaxDateSeen, timeframe, priceSnapBars, rsiSnapPoints };
   const pendingTextRef = useRef(pendingText); pendingTextRef.current = pendingText;
+
+  const inspectorTextRef = useRef<HTMLInputElement | null>(null);
+  const inspectorLegRef = useRef<HTMLInputElement | null>(null);
+  const lastInspectorKeyRef = useRef<string | null>(null);
 
   const slotsRef = useRef<Map<DrawingTarget, PaneSlotRuntime>>(new Map());
   const dragRef = useRef<ActiveDrag | null>(null);
@@ -332,8 +340,17 @@ export function DrawingLayer({
     for (const slot of slotsRef.current.values()) { slot.requestUpdate(); slot.redrawOverlay(); }
   }, []);
 
-  useEffect(() => { repaintAll(); }, [editorState, selectedLocalId, hidden, pendingText, isReadOnly, activeTool, repaintAll]);
-  useEffect(() => { if (initialStudy !== activeStudy) setActiveStudy(initialStudy); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [initialStudy]);
+  useEffect(() => { repaintAll(); }, [editorState, selectedClientKey, hidden, pendingText, isReadOnly, activeTool, repaintAll]);
+  useEffect(() => {
+    if (initialStudy !== activeStudy) {
+      if (stateRef.current.items.some((it) => it.syncStatus !== "saved")) {
+        setPendingSwitchStudy(initialStudy);
+      } else {
+        setActiveStudy(initialStudy);
+      }
+    }
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [initialStudy]);
 
   const loadStudy = useCallback(async (slug: string, signal?: AbortSignal) => {
     const epoch = ++studyEpochRef.current;
@@ -371,8 +388,9 @@ export function DrawingLayer({
             let res: DrawingMutationResponse | null = null;
             if (it.pendingOp === "delete") {
               if (!it.serverRecord) {
+                const targetKey = it.clientKey;
                 commitState((prev) => resolvePendingLocalDelete(prev, change.localId, change.changeSeq));
-                if (selectedRef.current === change.localId) setSelectedLocalId(null);
+                if (selectedKeyRef.current === targetKey) setSelectedClientKey(null);
                 return;
               }
               res = await api.deleteDrawing(targetStudy, it.serverRecord.drawing_id, stateRef.current.revision);
@@ -390,9 +408,11 @@ export function DrawingLayer({
             }
             if (!res || stateRef.current.study !== targetStudy) return;
             const updated = commitState((prev) => markSaveSucceeded(prev, change.localId, res, change.changeSeq));
-            if (selectedRef.current === change.localId) {
-              const kept = updated.items.find((x) => x.localId === res.drawing.drawing_id || x.localId === change.localId);
-              setSelectedLocalId(kept && !(kept.syncStatus === "saving" && kept.pendingOp === "delete") ? kept.localId : null);
+            if (
+              selectedKeyRef.current &&
+              !updated.items.some((x) => x.clientKey === selectedKeyRef.current && !(x.syncStatus === "saving" && x.pendingOp === "delete"))
+            ) {
+              setSelectedClientKey(null);
             }
           } catch (err) {
             if (isAbortError(err) || stateRef.current.study !== targetStudy) return;
@@ -416,7 +436,7 @@ export function DrawingLayer({
     const staged = stageCreate(stateRef.current, fields);
     stateRef.current = staged.state;
     setEditorState(staged.state);
-    setSelectedLocalId(staged.localId);
+    setSelectedClientKey(staged.localId);
     dispatchStagedChanges(staged.state.lastStagedChanges, staged.state.study);
   }, [dispatchStagedChanges]);
 
@@ -426,8 +446,9 @@ export function DrawingLayer({
   }, [commitState, dispatchStagedChanges]);
 
   const commitDelete = useCallback((localId: string) => {
+    const targetItem = stateRef.current.items.find((it) => it.localId === localId);
     const next = commitState((prev) => stageDelete(prev, localId));
-    if (selectedRef.current === localId) setSelectedLocalId(null);
+    if (targetItem && selectedKeyRef.current === targetItem.clientKey) setSelectedClientKey(null);
     dispatchStagedChanges(next.lastStagedChanges, next.study);
   }, [commitState, dispatchStagedChanges]);
 
@@ -437,22 +458,38 @@ export function DrawingLayer({
   }, [commitState, dispatchStagedChanges]);
 
   const handleDiscardUnsaved = useCallback((localId: string) => {
-    const prevItem = stateRef.current.items.find((it) => it.localId === localId);
     const next = commitState((prev) => discardUnsaved(prev, localId));
-    if (selectedRef.current === localId) {
-      const nextId = prevItem?.serverRecord?.drawing_id ?? null;
-      setSelectedLocalId(nextId && next.items.some((it) => it.localId === nextId) ? nextId : null);
+    if (
+      selectedKeyRef.current &&
+      !next.items.some((it) => it.clientKey === selectedKeyRef.current && !(it.syncStatus === "saving" && it.pendingOp === "delete"))
+    ) {
+      setSelectedClientKey(null);
     }
   }, [commitState]);
+
+  const retryAllUnsaved = useCallback(() => {
+    const ids = stateRef.current.items.filter((it) => it.syncStatus === "unsaved").map((it) => it.localId);
+    const staged: StagedChange[] = [];
+    for (const id of ids) {
+      const next = commitState((prev) => beginRetrySave(prev, id));
+      staged.push(...next.lastStagedChanges);
+    }
+    dispatchStagedChanges(staged, stateRef.current.study);
+  }, [commitState, dispatchStagedChanges]);
+
+  const discardAllUnsaved = useCallback(() => {
+    const ids = stateRef.current.items.filter((it) => it.syncStatus === "unsaved").map((it) => it.localId);
+    for (const id of ids) handleDiscardUnsaved(id);
+  }, [handleDiscardUnsaved]);
 
   const handleUndo = useCallback(() => {
     if (stateRef.current.past.length === 0) return;
     const after = commitState((prev) => undoDrawingState(prev));
     if (
-      selectedRef.current &&
-      !after.items.some((i) => i.localId === selectedRef.current && !(i.syncStatus === "saving" && i.pendingOp === "delete"))
+      selectedKeyRef.current &&
+      !after.items.some((i) => i.clientKey === selectedKeyRef.current && !(i.syncStatus === "saving" && i.pendingOp === "delete"))
     ) {
-      setSelectedLocalId(null);
+      setSelectedClientKey(null);
     }
     dispatchStagedChanges(after.lastStagedChanges, after.study);
   }, [commitState, dispatchStagedChanges]);
@@ -461,10 +498,10 @@ export function DrawingLayer({
     if (stateRef.current.future.length === 0) return;
     const after = commitState((prev) => redoDrawingState(prev));
     if (
-      selectedRef.current &&
-      !after.items.some((i) => i.localId === selectedRef.current && !(i.syncStatus === "saving" && i.pendingOp === "delete"))
+      selectedKeyRef.current &&
+      !after.items.some((i) => i.clientKey === selectedKeyRef.current && !(i.syncStatus === "saving" && i.pendingOp === "delete"))
     ) {
-      setSelectedLocalId(null);
+      setSelectedClientKey(null);
     }
     dispatchStagedChanges(after.lastStagedChanges, after.study);
   }, [commitState, dispatchStagedChanges]);
@@ -485,18 +522,26 @@ export function DrawingLayer({
   }, [repaintAll, unlockSlot]);
 
   useEffect(() => {
+    if (!active) cancelInProgress();
+    else repaintAll();
+  }, [active, cancelInProgress, repaintAll]);
+
+  useEffect(() => {
     if (typeof window === "undefined") return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (readOnlyRef.current) return;
+      if (readOnlyRef.current || !activeRef.current) return;
       if (e.key === "Escape") {
         if (dragRef.current || placeRef.current || pendingTextRef.current) { e.preventDefault(); cancelInProgress(); return; }
         if (toolRef.current !== "select") { e.preventDefault(); setActiveTool("select"); return; }
-        if (selectedRef.current !== null) { e.preventDefault(); setSelectedLocalId(null); }
+        if (selectedKeyRef.current !== null) { e.preventDefault(); setSelectedClientKey(null); }
         return;
       }
-      if (e.key === "Delete" && selectedRef.current !== null && !isTextInputFocused(e.target)) {
+      if (e.key === "Delete" && selectedKeyRef.current !== null && !isTextInputFocused(e.target)) {
         e.preventDefault();
-        commitDelete(selectedRef.current);
+        const live = stateRef.current.items.find(
+          (it) => it.clientKey === selectedKeyRef.current && !(it.syncStatus === "saving" && it.pendingOp === "delete"),
+        );
+        if (live) commitDelete(live.localId);
       }
     };
     const onBlur = () => {
@@ -617,14 +662,14 @@ export function DrawingLayer({
                   const theme = themeRef.current;
                   if (target === "rsi14") drawRsiGuides(ctx, mapper, theme);
                   if (hiddenRef.current) return;
-                  const draggingId = dragRef.current?.target === target ? dragRef.current.localId : null;
+                  const draggingKey = dragRef.current?.target === target ? dragRef.current.clientKey : null;
                   const itemById = new Map(stateRef.current.items.map((it) => [it.localId, it]));
                   for (const draft of filterDrawingsForPane(stateRef.current.items.map((it) => it.draft), target, resolvePaneTf())) {
-                    if (draft.drawing_id === draggingId) continue;
                     const item = itemById.get(draft.drawing_id);
-                    if (item?.syncStatus === "saving" && item.pendingOp === "delete") continue;
+                    if (!item || item.clientKey === draggingKey) continue;
+                    if (item.syncStatus === "saving" && item.pendingOp === "delete") continue;
                     const proj = projectDrawing(draft, mapper);
-                    if (proj) drawProjectedDrawing(ctx, proj, { theme, selected: draft.drawing_id === selectedRef.current, unsaved: item?.syncStatus === "unsaved", ownerText: draft.text, height: mediaSize.height });
+                    if (proj) drawProjectedDrawing(ctx, proj, { theme, selected: item.clientKey === selectedKeyRef.current, unsaved: item.syncStatus === "unsaved", ownerText: draft.text, height: mediaSize.height });
                   }
                 });
               },
@@ -698,7 +743,12 @@ export function DrawingLayer({
       if (drag && drag.target === target) {
         dragRef.current = null;
         unlockSlot(slotRuntime);
-        if (!cancelled && drag.moved) commitUpdate(drag.localId, { points: drag.draft.points });
+        if (!cancelled && drag.moved) {
+          const live = stateRef.current.items.find(
+            (it) => it.clientKey === drag.clientKey && !(it.syncStatus === "saving" && it.pendingOp === "delete"),
+          );
+          if (live) commitUpdate(live.localId, { points: drag.draft.points });
+        }
         slotRuntime.requestUpdate();
         redrawOverlay();
       }
@@ -735,14 +785,14 @@ export function DrawingLayer({
           target, resolvePaneTf(),
         );
         const hit = hitTestDrawings(selectable, mapper, px, py);
-        if (!hit) { if (selectedRef.current !== null) setSelectedLocalId(null); return; }
+        if (!hit) { if (selectedKeyRef.current !== null) setSelectedClientKey(null); return; }
         const item = stateRef.current.items.find((it) => it.localId === hit.drawingId);
         if (!item) return;
         e.preventDefault(); e.stopPropagation();
-        setSelectedLocalId(item.localId);
+        setSelectedClientKey(item.clientKey);
         lock();
         dragRef.current = {
-          target, localId: item.localId, handleIndex: hit.handleIndex, startPx: px, startPy: py,
+          target, clientKey: item.clientKey, handleIndex: hit.handleIndex, startPx: px, startPy: py,
           origPoints: item.draft.points.map((p) => ({ ...p })),
           draft: { ...item.draft, points: item.draft.points.map((p) => ({ ...p })) },
           moved: false, snapPoint: null,
@@ -798,9 +848,35 @@ export function DrawingLayer({
     [makeSlot, pricePaneId, rsiPaneId],
   );
 
-  const handleSwitchStudy = useCallback((nextStudy: string) => {
-    cancelInProgress(); setSelectedLocalId(null); setActiveStudy(nextStudy); onStudyChange?.(nextStudy);
+  const savingItems = useMemo(() => editorState.items.filter((it) => it.syncStatus === "saving"), [editorState.items]);
+  const unsavedItems = useMemo(() => editorState.items.filter((it) => it.syncStatus === "unsaved"), [editorState.items]);
+  const openCount = savingItems.length + unsavedItems.length;
+
+  const completeStudySwitch = useCallback((nextStudy: string) => {
+    setPendingSwitchStudy(null);
+    cancelInProgress();
+    setSelectedClientKey(null);
+    setActiveStudy(nextStudy);
+    onStudyChange?.(nextStudy);
   }, [cancelInProgress, onStudyChange]);
+
+  const handleSwitchStudy = useCallback((nextStudy: string) => {
+    if (nextStudy === activeStudy) {
+      setPendingSwitchStudy(null);
+      return;
+    }
+    if (stateRef.current.items.some((it) => it.syncStatus !== "saved")) {
+      cancelInProgress();
+      setPendingSwitchStudy(nextStudy);
+      return;
+    }
+    completeStudySwitch(nextStudy);
+  }, [activeStudy, cancelInProgress, completeStudySwitch]);
+
+  useEffect(() => {
+    if (!pendingSwitchStudy || openCount > 0) return;
+    completeStudySwitch(pendingSwitchStudy);
+  }, [pendingSwitchStudy, openCount, completeStudySwitch]);
 
   const handleConfirmPendingText = (e: React.FormEvent) => {
     e.preventDefault();
@@ -815,27 +891,66 @@ export function DrawingLayer({
     });
   };
 
-  const unsavedItems = useMemo(() => editorState.items.filter((it) => it.syncStatus === "unsaved"), [editorState.items]);
-  const selectedItem = useMemo(() => (selectedLocalId ? editorState.items.find((it) => it.localId === selectedLocalId) ?? null : null), [editorState.items, selectedLocalId]);
+  const selectedItem = useMemo(
+    () =>
+      selectedClientKey
+        ? editorState.items.find(
+            (it) => it.clientKey === selectedClientKey && !(it.syncStatus === "saving" && it.pendingOp === "delete"),
+          ) ?? null
+        : null,
+    [editorState.items, selectedClientKey],
+  );
 
   useEffect(() => {
-    setInspectorText(selectedItem?.draft.text ?? "");
-    setInspectorLeg(selectedItem?.draft.leg_number != null ? String(selectedItem.draft.leg_number) : "");
-  }, [selectedItem?.localId, selectedItem?.draft.text, selectedItem?.draft.leg_number]);
+    const nextKey = selectedItem?.clientKey ?? null;
+    const switched = nextKey !== lastInspectorKeyRef.current;
+    lastInspectorKeyRef.current = nextKey;
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+    if (switched || activeEl !== inspectorTextRef.current) {
+      setInspectorText(selectedItem?.draft.text ?? "");
+    }
+    if (switched || activeEl !== inspectorLegRef.current) {
+      setInspectorLeg(selectedItem?.draft.leg_number != null ? String(selectedItem.draft.leg_number) : "");
+    }
+  }, [selectedItem?.clientKey, selectedItem?.draft.text, selectedItem?.draft.leg_number]);
+
+  const inspectorDirty = useMemo(() => {
+    if (!selectedItem) return false;
+    if (sanitizeNoteText(inspectorText) !== selectedItem.draft.text) return true;
+    if (selectedItem.draft.role === "leg") {
+      const trimmed = inspectorLeg.trim();
+      const n = trimmed === "" ? null : Number.parseInt(trimmed, 10);
+      const nextLeg = n !== null && Number.isInteger(n) && n >= 1 && n <= 20 ? n : null;
+      if (nextLeg !== selectedItem.draft.leg_number) return true;
+    }
+    return false;
+  }, [inspectorLeg, inspectorText, selectedItem]);
+
+  const hasDirtyWork = openCount > 0 || Boolean(pendingText && pendingTextValue.trim()) || inspectorDirty;
+  useEffect(() => {
+    onDirtyChange?.(hasDirtyWork);
+  }, [hasDirtyWork, onDirtyChange]);
+  useEffect(() => () => { onDirtyChange?.(false); }, [onDirtyChange]);
 
   const flushInspectorText = useCallback(() => {
-    if (!selectedItem) return;
+    const key = selectedKeyRef.current;
+    if (!key) return;
+    const live = stateRef.current.items.find((it) => it.clientKey === key && !(it.syncStatus === "saving" && it.pendingOp === "delete"));
+    if (!live) return;
     const cleaned = sanitizeNoteText(inspectorText);
-    if (cleaned !== selectedItem.draft.text) commitUpdate(selectedItem.localId, { text: cleaned });
-  }, [commitUpdate, inspectorText, selectedItem]);
+    if (cleaned !== live.draft.text) commitUpdate(live.localId, { text: cleaned });
+  }, [commitUpdate, inspectorText]);
 
   const flushInspectorLeg = useCallback(() => {
-    if (!selectedItem || selectedItem.draft.role !== "leg") return;
+    const key = selectedKeyRef.current;
+    if (!key) return;
+    const live = stateRef.current.items.find((it) => it.clientKey === key && !(it.syncStatus === "saving" && it.pendingOp === "delete"));
+    if (!live || live.draft.role !== "leg") return;
     const trimmed = inspectorLeg.trim();
     const n = trimmed === "" ? null : Number.parseInt(trimmed, 10);
     const nextLeg = n !== null && Number.isInteger(n) && n >= 1 && n <= 20 ? n : null;
-    if (nextLeg !== selectedItem.draft.leg_number) commitUpdate(selectedItem.localId, { leg_number: nextLeg });
-  }, [commitUpdate, inspectorLeg, selectedItem]);
+    if (nextLeg !== live.draft.leg_number) commitUpdate(live.localId, { leg_number: nextLeg });
+  }, [commitUpdate, inspectorLeg]);
 
   return (
     <div className="wr-drawing-layer" data-testid="wr-drawing-layer" data-readonly={isReadOnly ? "true" : "false"}>
@@ -847,7 +962,12 @@ export function DrawingLayer({
           canUndo={editorState.past.length > 0} canRedo={editorState.future.length > 0}
           hasSelection={selectedItem !== null} hidden={hidden} unsavedCount={unsavedItems.length}
           onUndo={handleUndo} onRedo={handleRedo}
-          onDeleteSelected={() => { if (selectedLocalId) commitDelete(selectedLocalId); }}
+          onDeleteSelected={() => {
+            const live = selectedKeyRef.current
+              ? stateRef.current.items.find((it) => it.clientKey === selectedKeyRef.current && !(it.syncStatus === "saving" && it.pendingOp === "delete"))
+              : null;
+            if (live) commitDelete(live.localId);
+          }}
           onToggleHidden={() => setHidden((h) => !h)}
         />
       )}
@@ -876,7 +996,7 @@ export function DrawingLayer({
           {selectedItem.draft.role === "leg" && (
             <label className="wr-drawing-field">
               <span>Number</span>
-              <input type="number" min={1} max={20} className="wr-drawing-input wr-drawing-input--num" aria-label="Leg number" data-owner-note="true" data-testid="wr-inspector-leg-number" value={inspectorLeg} onChange={(e) => setInspectorLeg(e.target.value)} onBlur={flushInspectorLeg} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); flushInspectorLeg(); } }} />
+              <input ref={inspectorLegRef} type="number" min={1} max={20} className="wr-drawing-input wr-drawing-input--num" aria-label="Leg number" data-owner-note="true" data-testid="wr-inspector-leg-number" value={inspectorLeg} onChange={(e) => setInspectorLeg(e.target.value)} onBlur={flushInspectorLeg} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); flushInspectorLeg(); } }} />
             </label>
           )}
           {selectedItem.draft.kind === "line" && (
@@ -891,7 +1011,7 @@ export function DrawingLayer({
           </label>
           <label className="wr-drawing-field" style={{ flex: "1 1 200px" }}>
             <span>Your note</span>
-            <input type="text" className="wr-drawing-input wr-drawing-input--note" aria-label="Your note text" data-owner-note="true" data-testid="wr-inspector-text" maxLength={280} value={inspectorText} onChange={(e) => setInspectorText(sanitizeNoteText(e.target.value))} onBlur={flushInspectorText} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); flushInspectorText(); } else if (e.key === "Escape") { e.stopPropagation(); setInspectorText(selectedItem.draft.text); e.currentTarget.blur(); } }} />
+            <input ref={inspectorTextRef} type="text" className="wr-drawing-input wr-drawing-input--note" aria-label="Your note text" data-owner-note="true" data-testid="wr-inspector-text" maxLength={280} value={inspectorText} onChange={(e) => setInspectorText(sanitizeNoteText(e.target.value))} onBlur={flushInspectorText} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); flushInspectorText(); } else if (e.key === "Escape") { e.stopPropagation(); setInspectorText(selectedItem.draft.text); e.currentTarget.blur(); } }} />
           </label>
           {selectedItem.syncStatus === "unsaved" && (
             <span className="wr-drawing-banner__actions" data-testid="wr-inspector-unsaved">
@@ -904,8 +1024,28 @@ export function DrawingLayer({
         </div>
       )}
 
-      {(loadError || editorState.nearLimit || editorState.conflictDetected || unsavedItems.length > 0) && (
+      {(loadError || editorState.nearLimit || editorState.conflictDetected || unsavedItems.length > 0 || pendingSwitchStudy !== null) && (
         <div className="wr-drawing-banners" data-testid="wr-drawing-banners">
+          {!isReadOnly && pendingSwitchStudy !== null && (
+            <div className="wr-drawing-banner wr-drawing-banner--unsaved" role="status" data-testid="wr-study-switch-banner">
+              <span>
+                Waiting to switch to <span data-owner-note="true">{pendingSwitchStudy}</span>:{" "}
+                {[
+                  savingItems.length > 0 ? `${savingItems.length} saving` : null,
+                  unsavedItems.length > 0 ? `${unsavedItems.length} not saved` : null,
+                ].filter(Boolean).join(", ") || "finishing open changes"}.
+              </span>
+              <span className="wr-drawing-banner__actions">
+                {unsavedItems.length > 0 && (
+                  <>
+                    <button type="button" className="wr-drawing-btn" aria-label="Save open drawings again" data-testid="wr-switch-retry" onClick={retryAllUnsaved}>Save again</button>
+                    <button type="button" className="wr-drawing-btn" aria-label="Discard unsaved drawings" data-testid="wr-switch-discard" onClick={discardAllUnsaved}>Discard</button>
+                  </>
+                )}
+                <button type="button" className="wr-drawing-btn" aria-label="Cancel switching study" data-testid="wr-switch-cancel" onClick={() => setPendingSwitchStudy(null)}>Cancel</button>
+              </span>
+            </div>
+          )}
           {loadError && (
             <div className="wr-drawing-banner wr-drawing-banner--warn" role="alert" data-testid="wr-load-error">
               <span>{loadError}</span>

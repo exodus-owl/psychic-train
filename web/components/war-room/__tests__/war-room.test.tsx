@@ -687,4 +687,243 @@ describe("WarRoom & AppNav wiring", () => {
     fireEvent.click(screen.getByTestId("wr-phone-show-context"));
     await waitFor(() => expect(seenQueries.some((q) => q.panes.some((p) => p.pane_id === "context"))).toBe(true));
   });
+
+  it("Review #2 & #7: failed drawing save and undo history survive switching to Cycles and back, and beforeunload fires only while unsaved", async () => {
+    const cfg = makeConfig();
+    const tr = document.createElement("tr");
+    const leftTd = document.createElement("td");
+    const midTd = document.createElement("td");
+    const rightTd = document.createElement("td");
+    const plotDiv = document.createElement("div");
+    plotDiv.style.position = "relative";
+    plotDiv.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 800, bottom: 300, width: 800, height: 300, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    Object.defineProperty(plotDiv, "clientWidth", { value: 800, configurable: true });
+    Object.defineProperty(plotDiv, "clientHeight", { value: 300, configurable: true });
+    midTd.appendChild(plotDiv);
+    tr.append(leftTd, midTd, rightTd);
+    document.body.appendChild(tr);
+
+    const lwc = {
+      createChart: vi.fn(() => ({
+        addSeries: vi.fn(() => ({
+          setData: vi.fn(),
+          applyOptions: vi.fn(),
+          attachPrimitive: vi.fn((p: any) => p.attached?.({ requestUpdate: vi.fn() })),
+          detachPrimitive: vi.fn(),
+          priceToCoordinate: vi.fn(() => 100),
+          coordinateToPrice: vi.fn(() => 50_000),
+          data: vi.fn(() => []),
+        })),
+        removeSeries: vi.fn(),
+        clearCrosshairPosition: vi.fn(),
+        subscribeCrosshairMove: vi.fn(),
+        timeScale: vi.fn(() => ({
+          logicalToCoordinate: vi.fn((i: number) => 40 + i * 10),
+          subscribeVisibleLogicalRangeChange: vi.fn(),
+          fitContent: vi.fn(),
+          getVisibleRange: vi.fn(() => ({ from: BASE_MS / 1000, to: (BASE_MS + 10 * DAY_MS) / 1000 })),
+        })),
+        priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
+        panes: vi.fn(() => [{ setStretchFactor: vi.fn(), getHTMLElement: vi.fn(() => tr) }]),
+        applyOptions: vi.fn(),
+        remove: vi.fn(),
+      })),
+      CandlestickSeries: "CandlestickSeries",
+      LineSeries: "LineSeries",
+      AreaSeries: "AreaSeries",
+      ColorType: { Solid: "solid" },
+      CrosshairMode: { Normal: 0 },
+      LineType: { WithSteps: 1 },
+      PriceScaleMode: { Normal: 0, Logarithmic: 1 },
+    } as unknown as typeof import("lightweight-charts");
+
+    const catalogFetcher = vi.fn(async (q: CatalogQuery): Promise<CatalogQueryResponse> => ({
+      generated_at: "2027-01-02T00:00:00Z",
+      request_sha256: "0".repeat(64),
+      as_of_mode: "latest",
+      as_of_ms: null,
+      ingest_cutoff: null,
+      panes: q.panes.map((p) => ({
+        pane_id: p.pane_id,
+        series: p.series.map((s) => ({
+          ref_id: s.ref_id,
+          series_id: s.series_id ?? null,
+          ohlc_group: s.ohlc_group ?? null,
+          kind: s.kind,
+          state: "ok",
+          job_id: null,
+          cadence: "1d",
+          native_step_ms: DAY_MS,
+          timestamps_ms: [BASE_MS, BASE_MS + DAY_MS],
+          values: s.kind === "line" ? [50, 52] : null,
+          ohlc: s.kind === "ohlc" ? { open: [30_000, 31_000], high: [32_000, 33_000], low: [29_000, 30_000], close: [31_000, 32_000], volume: [10, 12] } : null,
+          gap_flags: [false, false],
+          as_of_dates: ["2024-01-01", "2024-01-02"],
+          transform_chain: [],
+          causal: true,
+          badge: null,
+          decimation: null,
+          extras: null,
+          anchor_ms: null,
+          chart_health: { state: "current", reasons: [] },
+        })),
+      })),
+      markers: [],
+      problems: {},
+    }));
+
+    const drawingApi: Partial<DrawingApiClient> = {
+      ...makeDrawingApi(),
+      createDrawing: vi.fn(async () => {
+        throw new ObservationsApiError("Disk busy", 503, "busy");
+      }),
+    };
+
+    try {
+      render(
+        <EpochSyncProvider>
+          <WarRoom
+            fetchConfig={async () => cfg}
+            fetchCycles={async () => makeCyclesResponse()}
+            fetchFlows={vi.fn()}
+            catalogQueryFetcher={catalogFetcher}
+            drawingApi={drawingApi}
+            notesApi={makeNotesApi().api}
+            loadCharts={async () => lwc}
+          />
+        </EpochSyncProvider>,
+      );
+
+      await waitFor(() => expect(tr.querySelector("canvas.wr-drawing-overlay")).toBeTruthy());
+
+      // Clean state -> beforeunload MUST NOT prevent closing
+      const cleanEv = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(cleanEv);
+      expect(cleanEv.defaultPrevented).toBe(false);
+
+      // Draw a vline whose save fails -> marked Not saved, undo enabled, beforeunload active
+      fireEvent.click(screen.getByTestId("wr-tool-vline"));
+      fireEvent(plotDiv, new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 120, clientY: 100, button: 0 }));
+      fireEvent(window, new MouseEvent("pointerup", { bubbles: true, cancelable: true, clientX: 120, clientY: 100, button: 0 }));
+
+      await waitFor(() => expect(screen.getByTestId("wr-toolbar-unsaved-count").textContent).toContain("Not saved: 1"));
+      expect((screen.getByTestId("wr-action-undo") as HTMLButtonElement).disabled).toBe(false);
+
+      const dirtyEv = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(dirtyEv);
+      expect(dirtyEv.defaultPrevented).toBe(true);
+
+      // Switch to Cycles beside each other -> timeline stays mounted (hidden), then switch back
+      fireEvent.click(screen.getByTestId("wr-view-cycles"));
+      await waitFor(() => expect(screen.getByTestId("wr-cycles-heading")).toBeTruthy());
+      expect(screen.getByTestId("wr-timeline-panel").hasAttribute("hidden")).toBe(true);
+
+      fireEvent.click(screen.getByTestId("wr-view-timeline"));
+      expect(screen.getByTestId("wr-timeline-panel").hasAttribute("hidden")).toBe(false);
+      expect(screen.getByTestId("wr-toolbar-unsaved-count").textContent).toContain("Not saved: 1");
+      expect((screen.getByTestId("wr-action-undo") as HTMLButtonElement).disabled).toBe(false);
+
+      // Discard unsaved drawing -> beforeunload stops preventing closing
+      fireEvent.click(screen.getByTestId("wr-inspector-discard"));
+      await waitFor(() => expect(screen.queryByTestId("wr-toolbar-unsaved-count")).toBeNull());
+      const afterDiscardEv = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(afterDiscardEv);
+      expect(afterDiscardEv.defaultPrevented).toBe(false);
+    } finally {
+      tr.remove();
+    }
+  });
+
+  it("Review #4 & #5: NotesDrawer keeps revision & clears text when picture fails (retries picture only), and keeps cleared seenDate blank", async () => {
+    const { api, created, uploaded } = makeNotesApi([]);
+    const realUpload = api.uploadObservationPicture;
+    let uploadAttempt = 0;
+    api.uploadObservationPicture = vi.fn(async (id, rev, bytes, mime) => {
+      uploadAttempt += 1;
+      if (uploadAttempt === 1) throw new ObservationsApiError("Storage full", 503, "busy");
+      return realUpload(id, rev, bytes, mime);
+    });
+
+    const onDirtyChange = vi.fn();
+    render(
+      <NotesDrawer
+        open={true}
+        onClose={vi.fn()}
+        study="bullrun-2022-2025"
+        chartMaxDateSeen="2027-01-01"
+        onDirtyChange={onDirtyChange}
+        api={api}
+      />,
+    );
+    await waitFor(() => expect(api.listObservations).toHaveBeenCalledTimes(1));
+
+    // Review #5: seenDate starts filled, and emptying it stays blank (never refilled immediately)
+    const dateInput = screen.getByTestId("wr-notes-date-input") as HTMLInputElement;
+    expect(dateInput.value).toBe("2027-01-01");
+    fireEvent.change(dateInput, { target: { value: "" } });
+    expect(dateInput.value).toBe("");
+
+    // Review #4: submit note + picture where note saves (rev 1 -> 2) and picture fails
+    fireEvent.change(screen.getByTestId("wr-notes-textarea"), { target: { value: "First half saved" } });
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" });
+    fireEvent.change(screen.getByTestId("wr-notes-file-input"), { target: { files: [pngFile] } });
+    fireEvent.click(screen.getByTestId("wr-notes-save"));
+
+    await waitFor(() => expect(screen.getByTestId("wr-notes-picture-retry-banner")).toBeTruthy());
+    // Text cleared, saved note visible, NO second create, NO conflict banner
+    expect((screen.getByTestId("wr-notes-textarea") as HTMLTextAreaElement).value).toBe("");
+    expect(screen.getByTestId("wr-note-text-obs-1").textContent).toBe("First half saved");
+    expect(screen.queryByTestId("wr-notes-conflict")).toBeNull();
+    expect(created).toHaveLength(1);
+    expect(created[0].chart_max_date_seen).toBeNull();
+
+    // Retry ONLY the picture for that note using the new revision (2)
+    fireEvent.click(screen.getByTestId("wr-notes-picture-retry"));
+    await waitFor(() => expect(screen.queryByTestId("wr-notes-picture-retry-banner")).toBeNull());
+    expect(created).toHaveLength(1);
+    expect(uploaded).toHaveLength(1);
+    expect(uploaded[0]).toMatchObject({ id: "obs-1", revision: 2 });
+  });
+
+  it("Review #6: shows API unavailable reason instead of 'Exchange: loading...' when no price source is available", async () => {
+    const cfg = makeConfig({
+      price_source: {
+        available: false,
+        exchange: null,
+        source_id: null,
+        instrument: "BTCUSD",
+        dataset_id: "lake_kraken_history",
+        source_kind: null,
+        ohlc_group_1d: null,
+        ohlc_group_1w: null,
+        display_from_date: null,
+        first_date: null,
+        last_date: null,
+        is_fallback: false,
+        note: null,
+        unavailable_reason: "No Bitcoin price archive found on disk",
+        chart_health: { state: "unavailable", reasons: ["missing"] },
+      },
+    });
+
+    render(
+      <EpochSyncProvider>
+        <WarRoom
+          fetchConfig={async () => cfg}
+          fetchCycles={async () => makeCyclesResponse()}
+          fetchFlows={vi.fn()}
+          catalogQueryFetcher={vi.fn()}
+          drawingApi={makeDrawingApi()}
+          notesApi={makeNotesApi().api}
+          loadCharts={async () => makeFakeLwc()}
+        />
+      </EpochSyncProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("wr-exchange-unavailable")).toBeTruthy());
+    expect(screen.getByTestId("wr-exchange-unavailable").textContent).toBe("No Bitcoin price archive found on disk");
+    expect(screen.queryByTestId("wr-exchange-loading")).toBeNull();
+    expect(screen.getByTestId("wr-source-meta").textContent).not.toContain("loading");
+  });
 });

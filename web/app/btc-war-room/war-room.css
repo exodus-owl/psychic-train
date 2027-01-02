@@ -223,6 +223,17 @@
   gap: 6px;
 }
 
+.wr-timeline-panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wr-timeline-panel[hidden] {
+  display: none;
+}
+
 .wr-stack-wrap {
   min-width: 0;
   border: 1px solid var(--sh-rule, #c9bbab);

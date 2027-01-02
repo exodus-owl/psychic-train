@@ -1145,4 +1145,277 @@ describe("DrawingLayer — Note N4 unsaved edits, 409 conflict, 80% cap, phone r
     dispose();
     priceSlot.cleanupDom();
   });
+
+  it("Review #1: switching study waits while two changes are queued, sends both, and handles Save again / Discard before switching", async () => {
+    const { api, calls } = makeMockApi(makeStudy([], { revision: 1 }), [
+      {
+        study: "bullrun-2022-2025",
+        revision: 1,
+        active_count: 0,
+        study_bytes: 0,
+        max_bytes: 2_097_152,
+        max_active: 500,
+        near_limit: false,
+        retrospective_reference: false,
+        integrity_ok: true,
+      },
+      {
+        study: "cycle-2026",
+        revision: 0,
+        active_count: 0,
+        study_bytes: 0,
+        max_bytes: 2_097_152,
+        max_active: 500,
+        near_limit: false,
+        retrospective_reference: false,
+        integrity_ok: true,
+      },
+    ]);
+
+    const realCreate = api.createDrawing;
+    let createAttempt = 0;
+    let resolveFirst!: (res: DrawingMutationResponse) => void;
+    let resolveSecond!: (res: DrawingMutationResponse) => void;
+    let rejectSecond!: (err: unknown) => void;
+
+    api.createDrawing = vi.fn(async (study, body) => {
+      createAttempt += 1;
+      if (createAttempt === 1) {
+        return await new Promise<DrawingMutationResponse>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      if (createAttempt === 2) {
+        return await new Promise<DrawingMutationResponse>((resolve, reject) => {
+          resolveSecond = resolve;
+          rejectSecond = reject;
+        });
+      }
+      return realCreate(study, body);
+    });
+
+    const onStudyChange = vi.fn();
+    let slots: Readonly<Record<string, DrawingLayerSlot>> = {};
+    render(
+      <DrawingLayer
+        study="bullrun-2022-2025"
+        onStudyChange={onStudyChange}
+        instrument="BTC"
+        sourceId="kraken-spot-history"
+        chartMaxDateSeen="2027-01-01"
+        timeframe="1d"
+        api={api}
+      >
+        {({ paneSlots }) => {
+          slots = paneSlots;
+          return null;
+        }}
+      </DrawingLayer>,
+    );
+    await waitFor(() => expect(api.getStudy).toHaveBeenCalledWith("bullrun-2022-2025", expect.any(Object)));
+
+    const priceSlot = makeFakeSlotHandle({ paneId: "price", paneIndex: 0, scaleMode: "log", timeframe: "1d", pMin: 10_000, pMax: 100_000 });
+    const dispose = slots.price(priceSlot.handle) as () => void;
+
+    // Queue TWO creates on the current study while the first is still in flight
+    fireEvent.click(screen.getByTestId("wr-tool-vline"));
+    dispatchPointer(priceSlot.plotDiv, "pointerdown", { clientX: 150, clientY: 120 });
+    dispatchPointer(window, "pointerup");
+    dispatchPointer(priceSlot.plotDiv, "pointerdown", { clientX: 250, clientY: 120 });
+    dispatchPointer(window, "pointerup");
+    await waitFor(() => expect(createAttempt).toBe(1));
+
+    // Request switching to cycle-2026 while both changes are open -> MUST WAIT, not switch yet
+    fireEvent.change(screen.getByTestId("wr-study-select"), { target: { value: "cycle-2026" } });
+    expect(screen.getByTestId("wr-study-switch-banner").textContent).toContain("2 saving");
+    expect(calls.getStudy).not.toContain("cycle-2026");
+    expect(onStudyChange).not.toHaveBeenCalled();
+
+    // First create finishes -> second queued create MUST now be sent to the OLD study
+    const rec1 = makeRecord({ drawing_id: "srv-q1", kind: "vline", points: [{ t_utc: new Date(BASE_MS + 15 * DAY_MS).toISOString(), v: 30_000 }] });
+    await act(async () => {
+      resolveFirst({ drawing: rec1, study: makeStudy([rec1], { revision: 2 }) });
+    });
+    await waitFor(() => expect(createAttempt).toBe(2));
+    expect((api.createDrawing as any).mock.calls[1][0]).toBe("bullrun-2022-2025");
+    expect(calls.getStudy).not.toContain("cycle-2026");
+
+    // Second create fails -> banner stays open with Save again and Discard; still does not switch
+    await act(async () => {
+      rejectSecond(new ObservationsApiError("Service busy", 503, "busy"));
+    });
+    await waitFor(() => expect(screen.getByTestId("wr-switch-retry")).toBeTruthy());
+    expect(screen.getByTestId("wr-switch-discard")).toBeTruthy();
+    expect(screen.getByTestId("wr-study-switch-banner").textContent).toContain("1 not saved");
+    expect(calls.getStudy).not.toContain("cycle-2026");
+
+    // Click Save again -> second create succeeds -> study switches cleanly once queue is empty
+    fireEvent.click(screen.getByTestId("wr-switch-retry"));
+    await waitFor(() => expect(calls.getStudy).toContain("cycle-2026"));
+    expect(onStudyChange).toHaveBeenCalledWith("cycle-2026");
+    expect(screen.queryByTestId("wr-study-switch-banner")).toBeNull();
+    // Silence unused variable lint
+    expect(typeof resolveSecond).toBe("function");
+
+    // Also verify Discard path unblocks a waiting switch when a save fails
+    (api.createDrawing as any).mockRejectedValueOnce(new ObservationsApiError("Offline", 503, "busy"));
+    fireEvent.click(screen.getByTestId("wr-tool-vline"));
+    dispatchPointer(priceSlot.plotDiv, "pointerdown", { clientX: 300, clientY: 120 });
+    dispatchPointer(window, "pointerup");
+    await waitFor(() => expect(screen.getByTestId("wr-toolbar-unsaved-count")).toBeTruthy());
+
+    fireEvent.change(screen.getByTestId("wr-study-select"), { target: { value: "bullrun-2022-2025" } });
+    expect(screen.getByTestId("wr-study-switch-banner")).toBeTruthy();
+    expect(onStudyChange).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("wr-switch-discard"));
+    await waitFor(() => expect(onStudyChange).toHaveBeenCalledWith("bullrun-2022-2025"));
+
+    dispose();
+    priceSlot.cleanupDom();
+  });
+
+  it("Review #3: typing a note and dragging a new drawing both survive server id swap in either order", async () => {
+    const { api, calls } = makeMockApi(makeStudy([], { revision: 1 }));
+    const realCreate = api.createDrawing;
+    const pendingResolvers: Array<(res: DrawingMutationResponse) => void> = [];
+    let holdCreate = true;
+
+    api.createDrawing = vi.fn(async (study, body) => {
+      if (holdCreate) {
+        return await new Promise<DrawingMutationResponse>((resolve) => {
+          pendingResolvers.push(resolve);
+        });
+      }
+      return realCreate(study, body);
+    });
+
+    let slots: Readonly<Record<string, DrawingLayerSlot>> = {};
+    render(
+      <DrawingLayer
+        study="bullrun-2022-2025"
+        instrument="BTC"
+        sourceId="kraken-spot-history"
+        chartMaxDateSeen="2027-01-01"
+        timeframe="1d"
+        api={api}
+      >
+        {({ paneSlots }) => {
+          slots = paneSlots;
+          return null;
+        }}
+      </DrawingLayer>,
+    );
+    await waitFor(() => expect(api.getStudy).toHaveBeenCalledTimes(1));
+
+    const priceSlot = makeFakeSlotHandle({ paneId: "price", paneIndex: 0, scaleMode: "log", timeframe: "1d", pMin: 10_000, pMax: 100_000 });
+    const dispose = slots.price(priceSlot.handle) as () => void;
+
+    // --- Note order A: create in flight -> type while focused -> server answers (local-1 -> srv-note-a) -> blur ---
+    fireEvent.click(screen.getByTestId("wr-tool-vline"));
+    dispatchPointer(priceSlot.plotDiv, "pointerdown", { clientX: 120, clientY: 120 });
+    dispatchPointer(window, "pointerup");
+    await waitFor(() => expect(pendingResolvers).toHaveLength(1));
+
+    const noteInputA = screen.getByTestId("wr-inspector-text") as HTMLInputElement;
+    noteInputA.focus();
+    fireEvent.change(noteInputA, { target: { value: "typed before server reply" } });
+
+    const srvNoteA = makeRecord({
+      drawing_id: "srv-note-a",
+      kind: "vline",
+      points: [{ t_utc: new Date(BASE_MS + 12 * DAY_MS).toISOString(), v: 30_000 }],
+      text: "",
+    });
+    await act(async () => {
+      pendingResolvers[0]({ drawing: srvNoteA, study: makeStudy([srvNoteA], { revision: 2 }) });
+    });
+
+    // Focused input MUST keep what was typed (never overwritten back to "")
+    expect((screen.getByTestId("wr-inspector-text") as HTMLInputElement).value).toBe("typed before server reply");
+    fireEvent.blur(noteInputA);
+    await waitFor(() =>
+      expect(calls.update.some((u) => u.drawingId === "srv-note-a" && u.body.text === "typed before server reply")).toBe(true),
+    );
+
+    // --- Note order B: create in flight -> type and blur BEFORE server answers ---
+    dispatchPointer(priceSlot.plotDiv, "pointerdown", { clientX: 180, clientY: 120 });
+    dispatchPointer(window, "pointerup");
+    await waitFor(() => expect(pendingResolvers).toHaveLength(2));
+
+    const noteInputB = screen.getByTestId("wr-inspector-text") as HTMLInputElement;
+    noteInputB.focus();
+    fireEvent.change(noteInputB, { target: { value: "blurred before reply" } });
+    fireEvent.blur(noteInputB);
+
+    const srvNoteB = makeRecord({
+      drawing_id: "srv-note-b",
+      kind: "vline",
+      points: [{ t_utc: new Date(BASE_MS + 18 * DAY_MS).toISOString(), v: 30_000 }],
+      text: "",
+    });
+    await act(async () => {
+      pendingResolvers[1]({ drawing: srvNoteB, study: makeStudy([srvNoteA, srvNoteB], { revision: 4 }) });
+    });
+    await waitFor(() =>
+      expect(calls.update.some((u) => u.drawingId === "srv-note-b" && u.body.text === "blurred before reply")).toBe(true),
+    );
+
+    // --- Drag order A: start dragging new drawing -> server answers mid-drag (local -> srv-drag-a) -> release ---
+    dispatchPointer(priceSlot.plotDiv, "pointerdown", { clientX: 220, clientY: 120 });
+    dispatchPointer(window, "pointerup");
+    await waitFor(() => expect(pendingResolvers).toHaveLength(3));
+
+    fireEvent.click(screen.getByTestId("wr-tool-select"));
+    dispatchPointer(priceSlot.plotDiv, "pointerdown", { clientX: 220, clientY: 120 });
+    dispatchPointer(window, "pointermove", { clientX: 270, clientY: 120 });
+
+    const srvDragA = makeRecord({
+      drawing_id: "srv-drag-a",
+      kind: "vline",
+      points: [{ t_utc: new Date(BASE_MS + 22 * DAY_MS).toISOString(), v: 30_000 }],
+    });
+    await act(async () => {
+      pendingResolvers[2]({ drawing: srvDragA, study: makeStudy([srvNoteA, srvNoteB, srvDragA], { revision: 6 }) });
+    });
+
+    // Release drag AFTER server id swap -> MUST update srv-drag-a to the moved x (day 27)
+    dispatchPointer(window, "pointerup", { clientX: 270, clientY: 120 });
+    const expectedDay27 = new Date(BASE_MS + 27 * DAY_MS).toISOString();
+    await waitFor(() =>
+      expect(calls.update.some((u) => u.drawingId === "srv-drag-a" && u.body.points[0].t_utc === expectedDay27)).toBe(true),
+    );
+
+    // --- Drag order B: start drag & release BEFORE server answers -> queued update applies to srv-drag-b ---
+    fireEvent.click(screen.getByTestId("wr-tool-vline"));
+    dispatchPointer(priceSlot.plotDiv, "pointerdown", { clientX: 320, clientY: 120 });
+    dispatchPointer(window, "pointerup");
+    await waitFor(() => expect(pendingResolvers).toHaveLength(4));
+
+    fireEvent.click(screen.getByTestId("wr-tool-select"));
+    dispatchPointer(priceSlot.plotDiv, "pointerdown", { clientX: 320, clientY: 120 });
+    dispatchPointer(window, "pointermove", { clientX: 360, clientY: 120 });
+    dispatchPointer(window, "pointerup", { clientX: 360, clientY: 120 });
+
+    const srvDragB = makeRecord({
+      drawing_id: "srv-drag-b",
+      kind: "vline",
+      points: [{ t_utc: new Date(BASE_MS + 32 * DAY_MS).toISOString(), v: 30_000 }],
+    });
+    await act(async () => {
+      pendingResolvers[3]({
+        drawing: srvDragB,
+        study: makeStudy([srvNoteA, srvNoteB, srvDragA, srvDragB], { revision: 8 }),
+      });
+    });
+
+    const expectedDay36 = new Date(BASE_MS + 36 * DAY_MS).toISOString();
+    await waitFor(() =>
+      expect(calls.update.some((u) => u.drawingId === "srv-drag-b" && u.body.points[0].t_utc === expectedDay36)).toBe(true),
+    );
+
+    holdCreate = false;
+    dispose();
+    priceSlot.cleanupDom();
+  });
 });
