@@ -15,7 +15,7 @@ import pandas as pd
 from api.analytics.backtest import funding
 from api.analytics.backtest.costs import day_spread_bps, prior_spread_bps
 from api.analytics.backtest.data import OutcomeFrame, outcome_frame, there
-from api.analytics.backtest.series import BARS, BINANCE_FUNDING, DAYS, OWN_FUNDING, Venue
+from api.analytics.backtest.series import BARS, BINANCE_FUNDING, DAYS, FOURS, OWN_FUNDING, Venue
 from api.analytics.backtest.spec import SpecError
 
 HOUR, DAY = 3_600_000, 86_400_000
@@ -50,6 +50,7 @@ class Hours:
     guessed: np.ndarray | None = None   # the spread is a guess
     gone: Gone | None = None            # the coin left the exchange inside the period
     days_only: bool = False             # some days have no hours: their whole bar stands in the first one
+    fours: int = 0                      # so many hours come from a bar of four hours
 
 
 @dataclass(frozen=True, eq=False)
@@ -86,15 +87,16 @@ def load(coins: Iterable[str], venue: Venue, start: int, end: int, *, ingest_cut
     return Market(start, {coin: _coin(frame, coin, venue, start, end) for coin in coins})
 
 
-def several(coins: Iterable[str], venue: Venue, start: int, end: int, *, ingest_cutoff: int, token: str | None = None) -> Market:
+def several(coins: Iterable[str], venue: Venue, start: int, end: int, *, ingest_cutoff: int, token: str | None = None, fours: bool = False) -> Market:
     """`load` for a book of many coins: with what was traded in every hour, days that have no hours, a guess of the spread by what was traded
-    where none was measured (`guessed`), and coins that leave the exchange."""
+    where none was measured (`guessed`), and coins that leave the exchange. `fours`: where hours are missing, a bar of four hours goes before the bar of the day."""
     coins = tuple(coins)
     first, last = (pd.Timestamp(t, unit="ms", tz="UTC") for t in (start - DAY, end))
-    known = there(set().union(*(_of(c, venue) for c in coins)))
+    asked = {c: _of(c, venue) | ({FOURS.format(c) + f for f in PRICES} if fours and venue == "hyperliquid" else set()) for c in coins}
+    known = there(set().union(*asked.values()))
     if missing := sorted(c for c in coins if not {DAYS[venue].format(c) + f for f in PRICES} <= known):
         raise SpecError("no-hl-perp" if venue == "hyperliquid" else "series-not-in-lake", ", ".join(missing[:4]))
-    return Market(start, {c: _with_days(outcome_frame(sorted(_of(c, venue) & known), first, last, ingest_cutoff=ingest_cutoff, token=token), c, venue, start, end)
+    return Market(start, {c: _with_days(outcome_frame(sorted(asked[c] & known), first, last, ingest_cutoff=ingest_cutoff, token=token), c, venue, start, end)
                           for c in coins})
 
 
@@ -113,6 +115,17 @@ def _with_days(frame: OutcomeFrame, coin: str, venue: Venue, start: int, end: in
     where = (volume.index.to_numpy("datetime64[ms]").astype("int64") - start) // HOUR
     traded, inside = np.full(n, np.nan), (where >= 0) & (where < n)
     traded[where[inside]] = volume.to_numpy()[inside]
+    # Four hours without a single one: their bar stands in the first, and the other three lie still at its close.
+    t4 = frame.series(FOURS.format(coin) + "close").index if venue == "hyperliquid" else pd.DatetimeIndex([])
+    filled = 0
+    if len(t4):
+        where4 = (t4.to_numpy("datetime64[ms]").astype("int64") - start) // HOUR
+        four = np.array([frame.series(FOURS.format(coin) + f).reindex(t4).to_numpy() for f in PRICES])
+        for i, bar in zip(where4.tolist(), four.T):
+            if 0 <= i <= n - 4 and np.isfinite(bar).all() and np.isnan(bars[:, i:i + 4]).all():
+                bars[:, i:i + 4] = bar[3]
+                bars[:, i] = bar
+                filled += 4
     # A day without a single hour: its bar stands in the first hour, and the rest of the day lies still at the close. So a decision of that day
     # is filled at its close, later than everything it knew, and a stop is held against the high and the low of the whole day.
     lonely = np.isnan(bars).all(axis=0).reshape(-1, 24).all(axis=1) & np.isfinite([day[f] for f in PRICES]).all(axis=0)
@@ -134,7 +147,7 @@ def _with_days(frame: OutcomeFrame, coin: str, venue: Venue, start: int, end: in
     guess = np.array([prior_spread_bps(float(v) if np.isfinite(v) else 0.0) for v in by_day.reindex(
         pd.date_range(pd.Timestamp(start - DAY, unit="ms", tz="UTC"), periods=n // 24 + 1, freq="D")).to_numpy()])
     guessed = np.isnan(hours.spread)
-    return replace(hours, open=bars[0], high=bars[1], low=bars[2], close=bars[3], usd=traded * bars[3], gone=gone, days_only=bool(lonely.any()),
+    return replace(hours, open=bars[0], high=bars[1], low=bars[2], close=bars[3], usd=traded * bars[3], gone=gone, days_only=bool(lonely.any()), fours=filled,
                    spread=np.where(guessed, guess[np.arange(n + 1) // 24], hours.spread), guessed=guessed)
 
 
