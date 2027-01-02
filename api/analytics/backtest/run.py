@@ -21,7 +21,9 @@ from api.analytics.backtest import basket, book_report, clock, compass, costs, d
 from api.analytics.backtest.ledger import Account
 from api.data import cache
 from api.data.attention.collector_heartbeat import code_version
+from api.data.trial_ledger import Days
 
+Record = Callable[[dict[str, Any], dict[str, Days]], None]           # the result, and of every run its days
 MARKS = ("mark-proxy", "oracle-proxy")                               # bars of trades stand in for the exchange's own two prices
 
 
@@ -75,10 +77,11 @@ def run_digest(spec: specs.AnySpec, commit: str | None) -> str:
 
 
 def run(spec: specs.AnySpec, folder: Path, *, walk: type[compass.Compass] = compass.QuickCompass, token: str | None = None,
-        between: Callable[[], None] = lambda: None) -> dict[str, Any]:
+        between: Callable[[], None] = lambda: None, record: Record = lambda result, series: None) -> dict[str, Any]:
     """Writes `result.json` and the tables into `folder`, which must not exist yet, and gives the result. `token`: of the ledger, for real prices.
-    `between` is called between the parts of the work and may stop it by raising."""
-    data.may_look(token)                                             # before anything is read
+    `between` is called between the parts of the work and may stop it by raising. `record` is called before anything is written: when it fails,
+    nothing of the result stands anywhere."""
+    data.may_look(token, specs.digest(spec))                         # before anything is read
     if spec.ingest_cutoff > (newest := data.newest_run()):
         raise specs.SpecError("ingest-cutoff-required", f"the newest load is {newest}")
     book = margin.TierBook.load()
@@ -96,7 +99,7 @@ def run(spec: specs.AnySpec, folder: Path, *, walk: type[compass.Compass] = comp
         readings = [seen.at(t) for t in times]
     between()
     if spec.kind == "strategy_book":
-        return _book(spec, folder, moments, times, readings, seen if spec.direction_config is not None else None, book, start, end, token, between)
+        return _book(spec, folder, moments, times, readings, seen if spec.direction_config is not None else None, book, start, end, token, between, record)
     plan = _single(spec, readings) if spec.kind == "direction_single" else _basket(spec, readings, times)
     if all(k is None for k in plan.known):
         raise specs.SpecError("no-causal-history", "nothing was known yet at any decision of this period")
@@ -135,7 +138,7 @@ def run(spec: specs.AnySpec, folder: Path, *, walk: type[compass.Compass] = comp
               "clamped_rates": {coin: hours.clamped for coin, hours in world.legs.items()}}
     if spec.kind == "basket":
         result["without_a_beta"] = int(pd.isna(plan.table["beta"]).sum())
-    return _write(folder, tables, result, series, start)
+    return _write(folder, tables, result, series, start, record)
 
 
 def _head(spec: specs.AnySpec, readings: Sequence[compass.Reading], decisions: int) -> dict[str, Any]:
@@ -147,7 +150,7 @@ def _head(spec: specs.AnySpec, readings: Sequence[compass.Reading], decisions: i
 
 def _book(spec: specs.StrategyBook, folder: Path, moments: np.ndarray, times: Sequence[pd.Timestamp], readings: Sequence[compass.Reading],
           walked: compass.Compass | None, tiers: margin.TierBook, start: int, end: int, token: str | None,
-          between: Callable[[], None]) -> dict[str, Any]:
+          between: Callable[[], None], record: Record) -> dict[str, Any]:
     """Several strategies on one account: everything that was known first, and only then what happened."""
     states = strategy_book.states(spec, walked, times, readings)
     past = strategy_book.seen(spec, times, states, readings, tiers)
@@ -157,12 +160,13 @@ def _book(spec: specs.StrategyBook, folder: Path, moments: np.ndarray, times: Se
     parts, tables, marks, series = book_report.play(player, (end - start) // market.DAY)
     tables["decisions"] = strategy_book.decisions(past, moments)
     result = {**_head(spec, readings, len(times)), "without_a_reading": sum(s.compass is None for s in past), "marks": sorted({*MARKS, *marks}), **parts}
-    return _write(folder, tables, result, series, start)
+    return _write(folder, tables, result, series, start, record)
 
 
-def _write(folder: Path, tables: dict[str, pd.DataFrame], result: dict[str, Any], series: Mapping[str, tuple[int, np.ndarray]], start: int) -> dict[str, Any]:
+def _write(folder: Path, tables: dict[str, pd.DataFrame], result: dict[str, Any], series: Mapping[str, tuple[int, np.ndarray]], start: int, record: Record) -> dict[str, Any]:
     """`series`: of every run the money it began with and what each day brought, in micro-dollars; what the proof is made of."""
-    days = len(next(iter(series.values()))[1])
+    first_day, days = pd.Timestamp(start, unit="ms").date(), len(next(iter(series.values()))[1])
+    record(result, {name: Days(first_day, int(first), tuple(gain.tolist())) for name, (first, gain) in series.items()})
     tables["series"] = pd.DataFrame({"day": pd.to_datetime(start + np.arange(days) * market.DAY, unit="ms"), **{name: gain for name, (_, gain) in series.items()}})
     result["series_start_micro"] = {name: int(first) for name, (first, _) in series.items()}
     folder.mkdir(parents=True)

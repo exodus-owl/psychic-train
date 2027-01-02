@@ -94,9 +94,10 @@ def interval(series_id: str) -> str:
     return cs.parse_series_id(series_id)["interval"]
 
 
-def may_look(token: str | None) -> None:
-    """The lock. `token`: of the job whose look stands in the ledger (`experiments_queue.looking`), for as long as that job runs."""
-    if not (trial_ledger.admitted(token) or made_up()):
+def may_look(token: str | None, spec_sha256: str | None = None) -> None:
+    """The lock. `token`: of the job whose look stands in the ledger (`experiments_queue.looking`), for as long as that job runs, in its own thread
+    and for its own description."""
+    if not (trial_ledger.admitted(token, spec_sha256) or made_up()):
         raise SpecError("needs-trial-ledger", "results on real prices open only for a try that is registered and counted")
 
 

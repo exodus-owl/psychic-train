@@ -221,16 +221,12 @@ def _counted(job: queue.Job, campaign_id: str, asked: Any) -> dict[str, Any]:
     sealed = campaign is not None and campaign.role(spec.digest(asked)) == "explains"
     folder = cache.data_root() / "research" / ("sealed" if sealed else "backtests") / job.job_id
     with queue.looking(job, campaign_id, spec.digest(asked)) as token:
-        try:
-            result = run.run(asked, folder, token=token, between=_stopper(job))
-            table = pd.read_parquet(folder / "series.parquet")
-            series = {name: trial_ledger.Days(table["day"].iloc[0].date(), first, tuple(table[name].tolist())) for name, first in result["series_start_micro"].items()}
-            numbers = {k: v for k, v in result.items() if k not in ("spec", "series_start_micro")}
-            trial = queue.completed(job, token, run_digest=result["run_digest"], code_commit=result["commit"], numbers=numbers, series=series)
-        except BaseException:
-            shutil.rmtree(folder, ignore_errors=True)    # numbers that are not in the ledger may not be read anywhere
-            raise
-    return {"trial_id": trial, "sealed": True} if sealed else {**result, "trial_id": trial}
+        def record(result: dict[str, Any], series: dict[str, trial_ledger.Days]) -> None:
+            result["trial_id"] = queue.completed(job, token, run_digest=result["run_digest"], code_commit=result["commit"], series=series,
+                                                 numbers={k: v for k, v in result.items() if k != "spec"})
+
+        result = run.run(asked, folder, token=token, between=_stopper(job), record=record)
+    return {"trial_id": result["trial_id"], "sealed": True} if sealed else result
 
 
 class JobError(RuntimeError):

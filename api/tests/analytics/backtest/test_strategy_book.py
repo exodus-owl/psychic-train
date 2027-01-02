@@ -445,6 +445,19 @@ def test_the_yardsticks_by_hand(monkeypatch):
     assert mix["average_exposure"] == pytest.approx(0.075 * 95 / 96, rel=1e-3) and long["average_exposure"] == pytest.approx(95 / 96, rel=2e-3)
 
 
+def test_a_later_price_changes_nothing_of_the_slow_mix_before(monkeypatch):
+    """U9: after the midnight that ends the second day everything is different; the first two days of the yardstick, costs too, are the same."""
+    def gains(after):
+        price = np.r_[np.linspace(100, 110, 49), np.full(47, after)]
+        bars = replace(flat(96), usd=np.full(96, 1e9), **{f: price for f in ("open", "high", "low", "close")})
+        s = Script([{"trend_legs": {"X": 0.4}}] * 4, {"X": bars})
+        s.play(monkeypatch)
+        return book_report.play(s.player, 4)[3]["slow-mix/perps"][1]
+
+    calm, wild = gains(110.0), gains(140.0)
+    assert calm[:2].tolist() == wild[:2].tolist() and calm[1] > 0 and calm[2] != wild[2]
+
+
 def test_up_to_which_size_it_may_be_read(monkeypatch):
     """Bought for 200 dollars in an hour with 50,000 of trade: 1% is 500, so two and a half times."""
     bars = replace(flat(30), usd=np.r_[1e9, 50_000.0, np.full(28, 1e9)])

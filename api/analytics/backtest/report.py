@@ -66,5 +66,6 @@ def summary(run: Run, rows: pd.DataFrame, days: pd.DataFrame, hours: int, *, exa
         "traded": traded, "turnover_a_year": traded / (first / MICRO) / years, "fills": len(run.fills),
         "time_in_market": run.held / hours, "average_exposure": run.exposure, "ruined": run.ruined,
         "breakeven_bps": even, "breakeven_is": "path-dependent" if closed else "exact" if exact else "first-order",
+        "liquidated_on": sorted({str(pd.Timestamp(t - 1, unit="ms").date()) for t in run.account.liquidated}),
         "counts": {k: int(v) for k, v in sorted(run.account.counts.items()) if v}, "marks": sorted(run.marks),
     }

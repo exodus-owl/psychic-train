@@ -47,7 +47,7 @@ def read(raw: str | bytes) -> dict[str, Any]:
     for one in file.tries:
         spec = specs.parse(json.dumps(one.spec))
         may_be_tried(spec)
-        found.append((spec, trial_ledger.Registered(specs.digest(spec), one.role, one.name)))
+        found.append((spec, trial_ledger.Registered(specs.text(spec), one.role, one.name)))
     same = {(s.period.start, s.period.end, s.ingest_cutoff) for s, _ in found}
     if len(same) != 1:
         raise specs.SpecError("campaign-mismatch", "every try has the same period and the same ingest_cutoff")

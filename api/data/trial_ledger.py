@@ -1,7 +1,7 @@
 """The book of every try (Step 6, plan PR 1): what was going to be tried, every look at what really happened, what came of it, and what was
 said about it. Four tables in the file of the research queue, and every one only grows: a row is never changed and never removed.
 
-- A **campaign** is written before anybody sees a result: its question, its descriptions by their digest with the role of each, the candidate.
+- A **campaign** is written before anybody sees a result: its question, its descriptions word for word with the role of each, the candidate.
 - A **look** is written and on the disk before a job reads its first number. A look without a result counts as a try that was lost.
 - A **trial** is what came of a look: its state, and the series of days in whole millionths of a dollar.
 - A **report** is what the proof said about a campaign.
@@ -12,12 +12,14 @@ from __future__ import annotations
 
 from array import array
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date
 import hashlib
 import json
+import secrets
 import sqlite3
 import sys
+import threading
 from typing import Any
 import uuid
 import zlib
@@ -81,13 +83,25 @@ class Days:
             out.byteswap()
         return zlib.compress(out.tobytes(), 9)
 
+    def returns(self, reference_micro: int | None = None) -> list[float]:
+        """The change of every day as a part of the money: of the fixed size `reference_micro`, or of the account at the end of the day before.
+        An account with nothing left earns nothing more."""
+        out, account = [], self.start_micro
+        for gain in self.micro:
+            out.append(gain / (reference_micro or account) if account > 0 else 0.0)
+            account += gain
+        return out
+
     def about(self) -> dict[str, Any]:
         raw = zlib.decompress(self.packed())
         return {"first": self.first.isoformat(), "days": len(self.micro), "start_micro": self.start_micro, "sha256": hashlib.sha256(raw).hexdigest()}
 
 
 def unpack(about: Mapping[str, Any], codec: str, data: bytes) -> Days:
-    raw = zlib.decompress(data) if codec == CODEC else b""
+    try:
+        raw = zlib.decompress(data) if codec == CODEC else b""
+    except (zlib.error, TypeError) as e:
+        raise LedgerBroken("a series cannot be read") from e
     if hashlib.sha256(raw).hexdigest() != about["sha256"] or len(raw) != 8 * about["days"]:
         raise LedgerBroken("a series is not what was written")
     out = array("q")
@@ -127,7 +141,13 @@ def verify(con: sqlite3.Connection) -> dict[str, int]:
                 raise LedgerBroken(f"{table}, row {row['seq']}")
             before = row["digest"]
         count[table] = n
-    campaigns = {r["campaign_id"]: {s["sha256"] for s in json.loads(r["specs_json"])} for r in con.execute("SELECT campaign_id, specs_json FROM campaigns")}
+    campaigns: dict[str, set[str]] = {}
+    for r in con.execute("SELECT campaign_id, carried_from, specs_json FROM campaigns ORDER BY seq"):
+        if r["carried_from"] is not None and r["carried_from"] not in campaigns:
+            raise LedgerBroken("a campaign goes on from one that is not there")
+        campaigns[r["campaign_id"]] = {Registered(**s).sha256 for s in json.loads(r["specs_json"])}
+    if any(r["campaign_id"] not in campaigns for r in con.execute("SELECT campaign_id FROM validation_reports")):
+        raise LedgerBroken("a report about a campaign that is not there")
     looks = {r["look_id"] for r in con.execute("SELECT look_id FROM looks")}
     if any(r["spec_sha256"] not in campaigns.get(r["campaign_id"], ()) for r in con.execute("SELECT campaign_id, spec_sha256 FROM looks")):
         raise LedgerBroken("a look at something that was not registered")
@@ -153,9 +173,13 @@ def head(con: sqlite3.Connection) -> str:
 
 @dataclass(frozen=True)
 class Registered:
-    sha256: str                                                      # digest of the description
+    text: str                                                        # the whole description, as `spec.text` writes it
     role: str
     name: str
+
+    @property
+    def sha256(self) -> str:
+        return hashlib.sha256(self.text.encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -188,6 +212,8 @@ def register(con: sqlite3.Connection, *, now: str, name: str, hypothesis: str, s
         raise Refused("unknown-role")
     if not hypothesis.strip() or not name.strip():
         raise Refused("question-needed")
+    if type(stage) is not int or stage not in (1, 2) or type(ingest_cutoff) is not int or ingest_cutoff < 1:
+        raise Refused("stage-or-cutoff-invalid")
     if period[0] >= period[1]:
         raise Refused("period-empty")
     if carried_from is not None and campaign(con, carried_from) is None:
@@ -196,7 +222,7 @@ def register(con: sqlite3.Connection, *, now: str, name: str, hypothesis: str, s
     _append(con, "campaigns", {
         "campaign_id": campaign_id, "created_utc": now, "name": name, "hypothesis": hypothesis, "stage": stage, "period_start": period[0].isoformat(),
         "period_end": period[1].isoformat(), "ingest_cutoff": ingest_cutoff, "human_prior_cutoff": human_prior_cutoff and human_prior_cutoff.isoformat(),
-        "carried_from": carried_from, "candidate_sha256": candidates[0], "specs_json": _text([{"sha256": s.sha256, "role": s.role, "name": s.name} for s in specs])})
+        "carried_from": carried_from, "candidate_sha256": candidates[0], "specs_json": _text([asdict(s) for s in specs])})
     return campaign_id
 
 
@@ -248,7 +274,7 @@ def campaign(con: sqlite3.Connection, campaign_id: str) -> Campaign | None:
     r = con.execute("SELECT * FROM campaigns WHERE campaign_id = ?", (campaign_id,)).fetchone()
     return None if r is None else Campaign(
         r["campaign_id"], r["name"], r["hypothesis"], r["stage"], (r["period_start"], r["period_end"]), r["ingest_cutoff"], r["human_prior_cutoff"], r["carried_from"],
-        r["candidate_sha256"], tuple(Registered(s["sha256"], s["role"], s["name"]) for s in json.loads(r["specs_json"])))
+        r["candidate_sha256"], tuple(Registered(**s) for s in json.loads(r["specs_json"])))
 
 
 def look_of(con: sqlite3.Connection, job_id: str) -> tuple[str, str | None] | None:
@@ -293,29 +319,46 @@ def trials(con: sqlite3.Connection, campaign_id: str, *, names: Iterable[str] = 
 
 
 def looks_before(con: sqlite3.Connection, campaign_id: str) -> int:
-    """`carried_looks`: every try of the campaigns this one goes on from, all the way back."""
+    """`carried_looks`: every try of the campaigns this one goes on from, all the way back. Tries of the role `robustness` are not counted (MF 9.3)."""
     n, seen, at = 0, {campaign_id}, campaign(con, campaign_id)
     while at is not None and at.carried_from is not None and at.carried_from not in seen:
         seen.add(at.carried_from)
-        n += con.execute("SELECT count(*) FROM looks WHERE campaign_id = ?", (at.carried_from,)).fetchone()[0]
-        at = campaign(con, at.carried_from)
+        before = campaign(con, at.carried_from)
+        n += sum(before.role(r["spec_sha256"]) != "robustness" for r in con.execute("SELECT spec_sha256 FROM looks WHERE campaign_id = ?", (at.carried_from,)))
+        at = before
     return n
 
 
 # ---------------------------------------------------------------- who may look now
 
-_open: set[str] = set()
+@dataclass(frozen=True)
+class Look:
+    look_id: str
+    job_id: str
+    spec_sha256: str
+    thread: int
 
 
-def admit(look_id: str) -> str:
-    """Only `experiments_queue.looking` calls this, after the look is on the disk. The token is worth nothing outside this process."""
-    _open.add(look_id)
-    return look_id
+_open: dict[str, Look] = {}
+
+
+def admit(look_id: str, job_id: str, spec_sha256: str) -> str:
+    """Only `experiments_queue.looking` calls this, after the look is on the disk. The token stands nowhere but in this process."""
+    token = secrets.token_hex(16)
+    _open[token] = Look(look_id, job_id, spec_sha256, threading.get_ident())
+    return token
 
 
 def dismiss(token: str) -> None:
-    _open.discard(token)
+    _open.pop(token, None)
 
 
-def admitted(token: str | None) -> bool:
-    return token is not None and token in _open
+def look_behind(token: str | None) -> Look | None:
+    """The look this token stands for, in the thread it was made in."""
+    look = _open.get(token) if token else None
+    return look if look is not None and look.thread == threading.get_ident() else None
+
+
+def admitted(token: str | None, spec_sha256: str | None = None) -> bool:
+    look = look_behind(token)
+    return look is not None and spec_sha256 in (None, look.spec_sha256)

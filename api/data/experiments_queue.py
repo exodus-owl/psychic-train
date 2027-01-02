@@ -40,6 +40,7 @@ LEASE = timedelta(minutes=10)
 MAX_ATTEMPTS = 3
 STOPPED = "stopped"                                         # the error code of a job that was asked to stop
 BUSY_TRIES = 8
+READONLY_TRIES = 50                                         # five seconds, see `kept_open`
 MAX_FILE_BYTES = 8 * 1024 ** 2
 MAX_STORED_BYTES = 2 * 1024 ** 3
 INPUT_GRACE = timedelta(minutes=2)                          # writing an input takes a second; after this its writer is gone
@@ -136,8 +137,8 @@ def _patiently(con: sqlite3.Connection, sql: str) -> None:
             time.sleep(0.01 * (attempt + 1) + random.uniform(0.0, 0.02))
 
 
-@contextmanager
-def _connection(synchronous: str = "NORMAL") -> Iterator[sqlite3.Connection]:
+def _opened(synchronous: str, writable: bool) -> sqlite3.Connection:
+    """A connection to the queue of today's version. `writable`: tried, see `kept_open`."""
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path, timeout=15.0, isolation_level=None)
@@ -149,13 +150,12 @@ def _connection(synchronous: str = "NORMAL") -> Iterator[sqlite3.Connection]:
             _patiently(con, "BEGIN IMMEDIATE")
             version = con.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
-                con.execute("ROLLBACK")
                 raise RuntimeError(f"queue_schema:{version}")
             if version in (1, 2):                           # other statuses: SQLite cannot change a CHECK in place
                 con.execute("ALTER TABLE jobs RENAME TO jobs_before")
                 con.execute("DROP INDEX jobs_open")
                 con.execute("DROP INDEX IF EXISTS jobs_same_question")
-            for statement in _SCHEMA:
+            for statement in _SCHEMA if version != SCHEMA_VERSION else ():       # the other program may have been first
                 con.execute(statement)
             if version in (1, 2):
                 same = ", ".join(r["name"] for r in con.execute("PRAGMA table_info(jobs_before)"))
@@ -163,10 +163,30 @@ def _connection(synchronous: str = "NORMAL") -> Iterator[sqlite3.Connection]:
                 con.execute("DROP TABLE jobs_before")
             con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             con.execute("COMMIT")
+        if writable:
+            _patiently(con, "BEGIN IMMEDIATE")              # makes the files, or shows that those of the other are writable
+            con.execute("ROLLBACK")
         con.execute(f"PRAGMA synchronous={synchronous}")
+        return con
+    except BaseException:
+        con.close()                                         # an open transaction is rolled back
+        raise
+
+
+@contextmanager
+def _connection(synchronous: str = "NORMAL", *, writable: bool = False) -> Iterator[sqlite3.Connection]:
+    for attempt in range(READONLY_TRIES):
+        try:
+            con = _opened(synchronous, writable)
+            break
+        except sqlite3.OperationalError as e:               # never keep a connection that came in at that moment: open another
+            if attempt == READONLY_TRIES - 1 or "readonly" not in str(e):
+                raise
+            time.sleep(0.1)
+    try:
         yield con
     finally:
-        con.close()                                         # an open transaction is rolled back
+        con.close()
 
 
 @contextmanager
@@ -174,18 +194,8 @@ def kept_open() -> Iterator[None]:
     """For as long as the worker lives. SQLite throws its `-wal` and `-shm` files away when the last connection closes, and the next one
     makes them anew. On the server the API and the worker are two users, and for a moment such a new file is not yet writable for the other:
     on 01-01-27 the worker came in just then and stopped with "attempt to write a readonly database". With one connection that stays, they stay."""
-    for attempt in range(BUSY_TRIES):
-        with _connection() as con:
-            try:
-                _patiently(con, "BEGIN IMMEDIATE")          # makes the files, or shows that those of the other are writable
-                con.execute("ROLLBACK")
-            except sqlite3.OperationalError as e:
-                if attempt == BUSY_TRIES - 1 or "readonly" not in str(e):
-                    raise
-                time.sleep(0.05)
-                continue                                    # never keep a connection that came in at that moment: open another
-            yield
-            return
+    with _connection(writable=True):
+        yield
 
 
 @contextmanager
@@ -363,7 +373,7 @@ def last_beat(worker_name: str) -> dict[str, Any] | None:
 def claim(owner: str) -> Job | None:
     """The oldest job that waits or whose lease ran out. One that had begun to look is never done again: that look is lost, and counts."""
     now = _now()
-    with _write() as con:
+    with _write("FULL") as con:
         for row in con.execute("SELECT j.job_id, l.look_id, t.status FROM jobs j JOIN looks l USING (job_id) LEFT JOIN trials t USING (look_id) "
                                "WHERE j.status = 'claimed' AND j.lease_expires_utc <= ?", (_stamp(now),)).fetchall():
             if row["status"] is None:
@@ -400,7 +410,7 @@ def finish(job_id: str, owner: str, *, result: Any = None, data: bytes | None = 
         data, error_code = None, "answer_too_large"
     text = None if error_code else json.dumps(result, sort_keys=True, allow_nan=False)
     now = _stamp(_now())
-    with _write() as con:
+    with _write("FULL") as con:
         if not _holds(con, job_id, owner, now):
             return False
         look = trial_ledger.look_of(con, job_id)
@@ -468,7 +478,7 @@ def looking(job: Job, campaign_id: str, spec_sha256: str) -> Iterator[str]:
         if job.lease_owner is None or not _holds(con, job.job_id, job.lease_owner, now):
             raise trial_ledger.Refused("lease-lost")
         look_id = trial_ledger.begin(con, now=now, campaign_id=campaign_id, job_id=job.job_id, spec_sha256=spec_sha256)
-    token = trial_ledger.admit(look_id)
+    token = trial_ledger.admit(look_id, job.job_id, spec_sha256)
     try:
         yield token
     finally:
@@ -477,11 +487,13 @@ def looking(job: Job, campaign_id: str, spec_sha256: str) -> Iterator[str]:
 
 def completed(job: Job, token: str, *, run_digest: str, code_commit: str | None, numbers: Mapping[str, Any], series: Mapping[str, trial_ledger.Days]) -> str:
     """The trial of a look that gave a result. Before this, nobody can read that result."""
-    now = _stamp(_now())
+    now, look = _stamp(_now()), trial_ledger.look_behind(token)
+    if look is None or look.job_id != job.job_id:
+        raise trial_ledger.Refused("not-the-look-of-this-job")
     with ledger() as con:
         if job.lease_owner is None or not _holds(con, job.job_id, job.lease_owner, now):
             raise trial_ledger.Refused("lease-lost")
-        return trial_ledger.record(con, now=now, look_id=token, status="completed", run_digest=run_digest, code_commit=code_commit, numbers=numbers, series=series)
+        return trial_ledger.record(con, now=now, look_id=look.look_id, status="completed", run_digest=run_digest, code_commit=code_commit, numbers=numbers, series=series)
 
 
 def beat(worker_name: str, *, pid: int, started: datetime, code_version: str | None) -> None:

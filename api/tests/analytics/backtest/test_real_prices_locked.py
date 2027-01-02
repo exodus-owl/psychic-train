@@ -9,7 +9,7 @@ import sqlite3
 import pandas as pd
 import pytest
 
-from api.analytics.backtest import campaigns, data, run
+from api.analytics.backtest import campaigns, data, run, spec as specs
 from api.analytics.backtest.spec import SpecError
 from api.data import cache, catalog_store as cs, experiments_queue as queue, trial_ledger
 from api.scripts import backtest_parity, made_up_store, research_worker
@@ -125,6 +125,37 @@ def test_a_token_that_was_made_up_opens_nothing(real, monkeypatch, token):
             way()
         assert e.value.code == "needs-trial-ledger"
     assert asked_ == []
+
+
+def test_the_token_of_another_job_opens_nothing(real, monkeypatch):
+    first, second = a_spec(1), a_spec(1, instrument="ETH")
+    campaign = a_campaign(mine=("candidate", first), other=("registered", second))
+    queue.enqueue(queue.BACKTEST, {})
+    asked_, job = [], queue.claim("w")
+    monkeypatch.setattr(cs, "_read", lambda *a, **k: asked_.append(a))
+    with queue.looking(job, campaign, trial_ledger.Registered(specs.text(first), "x", "x").sha256) as token:
+        with pytest.raises(SpecError, match="needs-trial-ledger"):
+            run.run(second, cache.data_root() / "x", token=token)
+    with pytest.raises(SpecError, match="needs-trial-ledger"):                               # a token that was kept after its job
+        data.outcome_frame([MADE], *WINDOW, ingest_cutoff=1, token=token)
+    assert asked_ == []
+
+
+@pytest.mark.parametrize("dies_at", ["completed", "_atomic_to_parquet"])
+def test_no_file_before_the_trial(real, monkeypatch, dies_at):
+    """U2: a worker that is killed just before its trial leaves no file; one that is killed just after it has the trial."""
+    class Killed(BaseException):
+        pass
+
+    spec = a_spec(1)
+    campaign = a_campaign(mine=("candidate", spec))
+    monkeypatch.setattr(queue if dies_at == "completed" else cache, dies_at, lambda *a, **k: (_ for _ in ()).throw(Killed()))
+    queue.enqueue(queue.BACKTEST, {"campaign_id": campaign, "spec": spec.model_dump(mode="json")})
+    with pytest.raises(Killed):
+        research_worker.work_once(research_worker.Heart("w"))
+    assert not [p for p in (cache.data_root() / "research").rglob("*") if p.is_file()]
+    with queue.read_ledger() as con:
+        assert trial_ledger.verify(con)["trials"] == (dies_at != "completed")
 
 
 def test_a_try_that_fails_or_is_stopped_is_counted_and_leaves_no_numbers(real, monkeypatch):
@@ -269,8 +300,14 @@ def test_only_the_job_of_the_worker_asks_for_a_token():
     for names, place in ((("admit",), ["data/experiments_queue.py"]), (("looking",), ["scripts/research_worker.py"])):
         assert [p.relative_to(API_DIR).as_posix() for p in walk_py(API_DIR)
                 if "tests" not in p.relative_to(API_DIR).parts and knows(source := p.read_text(encoding="utf-8")) and calls(source, *names)] == place
+    for name in ("admit", "looking"):                                                        # also under another name
+        others = [p for p in walk_py(API_DIR) if "tests" not in p.relative_to(API_DIR).parts and makes(name, p.read_text(encoding="utf-8")) and knows(p.read_text(encoding="utf-8"))]
+        assert len(others) == 1
+    assert makes("admit", "from api.data.trial_ledger import admit as x\nx('a')")
     assert calls("from api.data.trial_ledger import admit\nadmit('x')", "admit") and knows("from api.data.trial_ledger import admit")
-    others = [p.name for p in walk_py(API_DIR) if "tests" not in p.relative_to(API_DIR).parts and "trial_ledger._open" in p.read_text(encoding="utf-8")]
+    others = [p.name for p in walk_py(API_DIR) if "tests" not in p.relative_to(API_DIR).parts and p.name != "trial_ledger.py" and knows(p.read_text(encoding="utf-8"))
+              and any(isinstance(n, ast.Attribute) and n.attr == "_open" or isinstance(n, ast.ImportFrom) and any(a.name == "_open" for a in n.names)
+                      for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))))]
     assert others == []
     with open(trial_ledger.__file__, encoding="utf-8") as f:
         source = f.read()
