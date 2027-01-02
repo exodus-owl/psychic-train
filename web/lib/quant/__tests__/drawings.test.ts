@@ -596,4 +596,201 @@ describe("stack/drawings — editor state, undo/redo, and Note N4 unsaved edits"
       "timeframe",
     ]);
   });
+
+  it("Review #1: a late answer for edit A never overwrites newer edit B when B later fails", () => {
+    let state = hydrateStudy(createDrawingEditorState("bullrun-2022-2025"), studyResp);
+
+    // Planted order: stage edit A (seq 1) -> stage newer edit B (seq 2) before A answers -> A answers -> B fails.
+    state = stageUpdate(state, "a", { text: "edit A" });
+    const seqA = state.items[0].changeSeq;
+    state = stageUpdate(state, "a", { text: "edit B" });
+    const seqB = state.items[0].changeSeq;
+    expect(seqB).toBeGreaterThan(seqA);
+
+    const savedA: DrawingRecord = { ...recA, text: "edit A", rev: 2 };
+    state = markSaveSucceeded(
+      state,
+      "a",
+      { drawing: savedA, study: { ...studyResp, revision: 4, drawings: [savedA, recB, recC] } },
+      seqA,
+    );
+    // Only serverRecord and revision advance; draft and saving status remain on B.
+    expect(state.revision).toBe(4);
+    expect(state.items[0].serverRecord).toEqual(savedA);
+    expect(state.items[0].draft.text).toBe("edit B");
+    expect(state.items[0].syncStatus).toBe("saving");
+    expect(state.items[0].changeSeq).toBe(seqB);
+
+    // Now B fails -> B stays in draft marked unsaved (not overwritten by A).
+    state = markSaveFailed(state, "a", "Network error", { changeSeq: seqB });
+    expect(state.items[0].draft.text).toBe("edit B");
+    expect(state.items[0].syncStatus).toBe("unsaved");
+    expect(state.items[0].serverRecord).toEqual(savedA);
+  });
+
+  it("Review #2: hydrateStudy preserves items that are currently saving alongside unsaved ones", () => {
+    let state = hydrateStudy(createDrawingEditorState("bullrun-2022-2025"), studyResp);
+
+    // Drawing a fails with 409 (unsaved); drawing b is being edited (saving); new drawing is being created (saving).
+    state = stageUpdate(state, "a", { text: "conflict edit" });
+    state = markSaveFailed(state, "a", "Revision conflict", { conflictDetected: true, changeSeq: state.items[0].changeSeq });
+    state = stageUpdate(state, "b", { text: "in-flight edit" });
+    const created = stageCreate(state, {
+      chart_max_date_seen: "2027-01-01",
+      instrument: "BTC",
+      source_id: "kraken-spot-history",
+      timeframe: "1d",
+      target: "price",
+      scale: "log",
+      kind: "vline",
+      points: [{ t_utc: "2024-04-20", v: 64_000 }],
+      text: "in-flight create",
+    });
+    state = created.state;
+
+    // Reload study after the 409 conflict on a
+    const serverRecA: DrawingRecord = { ...recA, text: "other tab", rev: 2 };
+    const reloaded = hydrateStudy(state, { ...studyResp, revision: 6, drawings: [serverRecA, recB, recC] });
+
+    expect(reloaded.revision).toBe(6);
+    expect(reloaded.items.find((i) => i.localId === "a")).toMatchObject({
+      syncStatus: "unsaved",
+      draft: expect.objectContaining({ text: "conflict edit" }),
+      serverRecord: serverRecA,
+    });
+    expect(reloaded.items.find((i) => i.localId === "b")).toMatchObject({
+      syncStatus: "saving",
+      draft: expect.objectContaining({ text: "in-flight edit" }),
+    });
+    expect(reloaded.items.find((i) => i.localId === created.localId)).toMatchObject({
+      syncStatus: "saving",
+      pendingOp: "create",
+      draft: expect.objectContaining({ text: "in-flight create" }),
+    });
+  });
+
+  it("Review #3: undo after a saved move stages an update against the server; redo after a saved create stages a new create without duplicating local-1", () => {
+    let state = hydrateStudy(createDrawingEditorState("bullrun-2022-2025"), studyResp);
+
+    // 1. Move a and save it on the server (rev 2)
+    state = stageUpdate(state, "a", { text: "moved" });
+    const moveSeq = state.items[0].changeSeq;
+    const savedMoved: DrawingRecord = { ...recA, text: "moved", rev: 2 };
+    state = markSaveSucceeded(
+      state,
+      "a",
+      { drawing: savedMoved, study: { ...studyResp, revision: 4, drawings: [savedMoved, recB, recC] } },
+      moveSeq,
+    );
+
+    // Undo MUST stage a new update under "a" with the latest serverRecord (rev 2), NOT mark it "saved" with old rev 1
+    state = undoDrawingState(state);
+    expect(state.items[0]).toMatchObject({
+      localId: "a",
+      syncStatus: "saving",
+      pendingOp: "update",
+      serverRecord: savedMoved,
+    });
+    expect(state.items[0].draft.text).toBe("first");
+    expect(state.lastStagedChanges).toEqual([{ localId: "a", op: "update", changeSeq: state.items[0].changeSeq }]);
+
+    // Confirm undo on server (rev 3)
+    const savedUndone: DrawingRecord = { ...recA, text: "first", rev: 3 };
+    state = markSaveSucceeded(
+      state,
+      "a",
+      { drawing: savedUndone, study: { ...studyResp, revision: 5, drawings: [savedUndone, recB, recC] } },
+      state.items[0].changeSeq,
+    );
+
+    // 2. Create a new drawing, save it as srv-new, undo (deletes srv-new), confirm delete, then redo
+    const created = stageCreate(state, {
+      chart_max_date_seen: "2027-01-01",
+      instrument: "BTC",
+      source_id: "kraken-spot-history",
+      timeframe: "1d",
+      target: "price",
+      scale: "log",
+      kind: "vline",
+      points: [{ t_utc: "2024-04-20", v: 64_000 }],
+      text: "halving",
+    });
+    state = created.state;
+    const srvNew = makeRecord({ drawing_id: "srv-new", kind: "vline", text: "halving", points: [{ t_utc: "2024-04-20", v: 64_000 }] });
+    state = markSaveSucceeded(
+      state,
+      created.localId,
+      { drawing: srvNew, study: { ...studyResp, revision: 6, drawings: [savedUndone, recB, recC, srvNew] } },
+      created.changeSeq,
+    );
+    expect(state.items.map((i) => i.localId)).toEqual(["a", "b", "c", "srv-new"]);
+
+    // Undo stages delete under "srv-new"
+    state = undoDrawingState(state);
+    const delItem = state.items.find((i) => i.localId === "srv-new");
+    expect(delItem).toMatchObject({ syncStatus: "saving", pendingOp: "delete", serverRecord: srvNew });
+    expect(state.lastStagedChanges).toEqual([{ localId: "srv-new", op: "delete", changeSeq: delItem!.changeSeq }]);
+
+    // Server confirms delete
+    state = markSaveSucceeded(
+      state,
+      "srv-new",
+      { drawing: { ...srvNew, deleted: true, rev: 2 }, study: { ...studyResp, revision: 7, drawings: [savedUndone, recB, recC] } },
+      delItem!.changeSeq,
+    );
+    expect(state.items.map((i) => i.localId)).toEqual(["a", "b", "c"]);
+
+    // Redo stages a single fresh create (not duplicating beside srv-new)
+    state = redoDrawingState(state);
+    expect(state.items).toHaveLength(4);
+    expect(state.items.filter((i) => i.draft.text === "halving")).toHaveLength(1);
+    const recreated = state.items[3];
+    expect(recreated.syncStatus).toBe("saving");
+    expect(recreated.pendingOp).toBe("create");
+    expect(recreated.serverRecord).toBeNull();
+    expect(state.lastStagedChanges).toEqual([{ localId: recreated.localId, op: "create", changeSeq: recreated.changeSeq }]);
+  });
+
+  it("Review #4: stageDelete of an in-flight create keeps the item until create answers, then deletes on server", () => {
+    let state = hydrateStudy(createDrawingEditorState("bullrun-2022-2025"), studyResp);
+    const created = stageCreate(state, {
+      chart_max_date_seen: "2027-01-01",
+      instrument: "BTC",
+      source_id: "kraken-spot-history",
+      timeframe: "1d",
+      target: "price",
+      scale: "log",
+      kind: "vline",
+      points: [{ t_utc: "2024-04-20", v: 64_000 }],
+      text: "quick delete",
+    });
+    state = created.state;
+
+    // Delete while create is still saving
+    state = stageDelete(state, created.localId);
+    const pendingDel = state.items.find((i) => i.localId === created.localId);
+    expect(pendingDel).toMatchObject({ syncStatus: "saving", pendingOp: "delete", serverRecord: null });
+    const delSeq = pendingDel!.changeSeq;
+    expect(state.lastStagedChanges).toEqual([{ localId: created.localId, op: "delete", changeSeq: delSeq }]);
+
+    // Create answer arrives -> attaches serverRecord ("srv-orphan") without dropping pending delete
+    const srvOrphan = makeRecord({ drawing_id: "srv-orphan", kind: "vline", text: "quick delete" });
+    state = markSaveSucceeded(
+      state,
+      created.localId,
+      { drawing: srvOrphan, study: { ...studyResp, revision: 4, drawings: [recA, recB, recC, srvOrphan] } },
+      created.changeSeq,
+    );
+    const readyToDelete = state.items.find((i) => i.localId === created.localId);
+    expect(readyToDelete).toMatchObject({ syncStatus: "saving", pendingOp: "delete", serverRecord: srvOrphan, changeSeq: delSeq });
+
+    // Server delete answer arrives -> item is removed cleanly
+    state = markSaveSucceeded(
+      state,
+      created.localId,
+      { drawing: { ...srvOrphan, deleted: true, rev: 2 }, study: { ...studyResp, revision: 5, drawings: [recA, recB, recC] } },
+      delSeq,
+    );
+    expect(state.items.find((i) => i.localId === created.localId || i.localId === "srv-orphan")).toBeUndefined();
+  });
 });

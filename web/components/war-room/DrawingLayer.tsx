@@ -16,9 +16,9 @@ import { resolveChartTheme, subscribeChartTheme, type ChartTheme } from "@/lib/c
 import {
   beginRetrySave, createDrawingEditorState, discardUnsaved, filterDrawingsForPane, formatPointTimeUtc,
   hitTestDrawings, hydrateStudy, markSaveFailed, markSaveSucceeded, parsePointTimeMs, projectDrawing,
-  redoDrawingState, snapToLine, snapToOhlc, stageCreate, stageDelete, stageUpdate, toDrawingPayload,
-  undoDrawingState, type DrawingEditorState, type DrawingItem, type LineSnapPoint, type OhlcSnapBar,
-  type PaneCoordMapper, type ProjectedDrawing, type ScreenPoint,
+  redoDrawingState, resolvePendingLocalDelete, snapToLine, snapToOhlc, stageCreate, stageDelete, stageUpdate,
+  toDrawingPayload, undoDrawingState, type DrawingEditorState, type LineSnapPoint, type OhlcSnapBar,
+  type PaneCoordMapper, type ProjectedDrawing, type ScreenPoint, type StagedChange,
 } from "@/lib/quant/stack/drawings";
 import type { DrawingLayerSlot, PaneSlotHandle } from "@/lib/quant/stack/types";
 import "./war-room-drawings.css";
@@ -360,23 +360,56 @@ export function DrawingLayer({
 
   const enqueue = useCallback((task: () => Promise<void>) => { queueRef.current = queueRef.current.then(task, task); }, []);
 
-  const runServerOp = useCallback(
-    (localId: string, targetStudy: string, run: () => Promise<DrawingMutationResponse | null>) => {
-      enqueue(async () => {
-        if (stateRef.current.study !== targetStudy) return;
-        try {
-          const res = await run();
-          if (!res || stateRef.current.study !== targetStudy) return;
-          commitState((prev) => markSaveSucceeded(prev, localId, res));
-          if (selectedRef.current === localId) setSelectedLocalId(res.drawing.deleted ? null : res.drawing.drawing_id);
-        } catch (err) {
-          if (isAbortError(err) || stateRef.current.study !== targetStudy) return;
-          const isConflict = err instanceof ObservationsApiError && err.isConflict;
-          commitState((prev) => markSaveFailed(prev, localId, err instanceof Error ? err.message : "Drawing could not be saved.", { conflictDetected: isConflict }));
-        }
-      });
+  const dispatchStagedChanges = useCallback(
+    (changes: readonly StagedChange[], targetStudy: string) => {
+      for (const change of changes) {
+        enqueue(async () => {
+          if (stateRef.current.study !== targetStudy) return;
+          const it = stateRef.current.items.find((x) => x.localId === change.localId);
+          if (!it || it.changeSeq !== change.changeSeq) return;
+          try {
+            let res: DrawingMutationResponse | null = null;
+            if (it.pendingOp === "delete") {
+              if (!it.serverRecord) {
+                commitState((prev) => resolvePendingLocalDelete(prev, change.localId, change.changeSeq));
+                if (selectedRef.current === change.localId) setSelectedLocalId(null);
+                return;
+              }
+              res = await api.deleteDrawing(targetStudy, it.serverRecord.drawing_id, stateRef.current.revision);
+            } else if (it.serverRecord) {
+              res = await api.updateDrawing(
+                targetStudy,
+                it.serverRecord.drawing_id,
+                toDrawingPayload(it.draft, stateRef.current.revision),
+              );
+            } else {
+              res = await api.createDrawing(
+                targetStudy,
+                toDrawingPayload(it.draft, stateRef.current.revision),
+              );
+            }
+            if (!res || stateRef.current.study !== targetStudy) return;
+            const updated = commitState((prev) => markSaveSucceeded(prev, change.localId, res, change.changeSeq));
+            if (selectedRef.current === change.localId) {
+              const kept = updated.items.find((x) => x.localId === res.drawing.drawing_id || x.localId === change.localId);
+              setSelectedLocalId(kept && !(kept.syncStatus === "saving" && kept.pendingOp === "delete") ? kept.localId : null);
+            }
+          } catch (err) {
+            if (isAbortError(err) || stateRef.current.study !== targetStudy) return;
+            const isConflict = err instanceof ObservationsApiError && err.isConflict;
+            commitState((prev) =>
+              markSaveFailed(
+                prev,
+                change.localId,
+                err instanceof Error ? err.message : "Drawing could not be saved.",
+                { conflictDetected: isConflict, changeSeq: change.changeSeq },
+              ),
+            );
+          }
+        });
+      }
     },
-    [commitState, enqueue],
+    [api, commitState, enqueue],
   );
 
   const commitCreate = useCallback((fields: DrawingFields) => {
@@ -384,88 +417,57 @@ export function DrawingLayer({
     stateRef.current = staged.state;
     setEditorState(staged.state);
     setSelectedLocalId(staged.localId);
-    const { localId, state } = staged;
-    runServerOp(localId, state.study, async () => {
-      const it = stateRef.current.items.find((x) => x.localId === localId);
-      return it ? api.createDrawing(state.study, toDrawingPayload(it.draft, stateRef.current.revision)) : null;
-    });
-  }, [api, runServerOp]);
+    dispatchStagedChanges(staged.state.lastStagedChanges, staged.state.study);
+  }, [dispatchStagedChanges]);
 
   const commitUpdate = useCallback((localId: string, patch: Partial<DrawingFields>) => {
     const next = commitState((prev) => stageUpdate(prev, localId, patch));
-    runServerOp(localId, next.study, async () => {
-      const it = stateRef.current.items.find((x) => x.localId === localId);
-      if (!it) return null;
-      const payload = toDrawingPayload(it.draft, stateRef.current.revision);
-      return it.serverRecord ? api.updateDrawing(next.study, it.serverRecord.drawing_id, payload) : api.createDrawing(next.study, payload);
-    });
-  }, [api, commitState, runServerOp]);
+    dispatchStagedChanges(next.lastStagedChanges, next.study);
+  }, [commitState, dispatchStagedChanges]);
 
   const commitDelete = useCallback((localId: string) => {
-    const existing = stateRef.current.items.find((it) => it.localId === localId);
-    if (!existing) return;
-    const serverRec = existing.serverRecord;
     const next = commitState((prev) => stageDelete(prev, localId));
-    if (!serverRec) { if (selectedRef.current === localId) setSelectedLocalId(null); return; }
-    runServerOp(localId, next.study, () => api.deleteDrawing(next.study, serverRec.drawing_id, stateRef.current.revision));
-  }, [api, commitState, runServerOp]);
+    if (selectedRef.current === localId) setSelectedLocalId(null);
+    dispatchStagedChanges(next.lastStagedChanges, next.study);
+  }, [commitState, dispatchStagedChanges]);
 
   const retrySave = useCallback((localId: string) => {
-    const item = stateRef.current.items.find((it) => it.localId === localId);
-    if (!item || item.syncStatus !== "unsaved") return;
-    const op = item.pendingOp;
-    const targetStudy = stateRef.current.study;
-    commitState((prev) => beginRetrySave(prev, localId));
-    runServerOp(localId, targetStudy, async () => {
-      const latest = stateRef.current.items.find((x) => x.localId === localId);
-      if (!latest) return null;
-      if (op === "delete" && latest.serverRecord) return api.deleteDrawing(targetStudy, latest.serverRecord.drawing_id, stateRef.current.revision);
-      const payload = toDrawingPayload(latest.draft, stateRef.current.revision);
-      return latest.serverRecord ? api.updateDrawing(targetStudy, latest.serverRecord.drawing_id, payload) : api.createDrawing(targetStudy, payload);
-    });
-  }, [api, commitState, runServerOp]);
+    const next = commitState((prev) => beginRetrySave(prev, localId));
+    dispatchStagedChanges(next.lastStagedChanges, next.study);
+  }, [commitState, dispatchStagedChanges]);
 
   const handleDiscardUnsaved = useCallback((localId: string) => {
+    const prevItem = stateRef.current.items.find((it) => it.localId === localId);
     const next = commitState((prev) => discardUnsaved(prev, localId));
-    if (selectedRef.current === localId && !next.items.some((it) => it.localId === localId)) setSelectedLocalId(null);
+    if (selectedRef.current === localId) {
+      const nextId = prevItem?.serverRecord?.drawing_id ?? null;
+      setSelectedLocalId(nextId && next.items.some((it) => it.localId === nextId) ? nextId : null);
+    }
   }, [commitState]);
 
-  const syncHistoryDelta = useCallback((beforeItems: readonly DrawingItem[], afterItems: readonly DrawingItem[], targetStudy: string) => {
-    const beforeMap = new Map(beforeItems.map((i) => [i.localId, i]));
-    const afterMap = new Map(afterItems.map((i) => [i.localId, i]));
-    for (const [id, prev] of beforeMap) {
-      if (!afterMap.has(id) && prev.serverRecord) {
-        const recId = prev.serverRecord.drawing_id;
-        runServerOp(id, targetStudy, () => api.deleteDrawing(targetStudy, recId, stateRef.current.revision));
-      }
-    }
-    for (const [id, next] of afterMap) {
-      const prev = beforeMap.get(id);
-      if (!prev) {
-        runServerOp(id, targetStudy, () => api.createDrawing(targetStudy, toDrawingPayload(next.draft, stateRef.current.revision)));
-      } else if (JSON.stringify(prev.draft) !== JSON.stringify(next.draft)) {
-        runServerOp(id, targetStudy, () => {
-          const payload = toDrawingPayload(next.draft, stateRef.current.revision);
-          return prev.serverRecord ? api.updateDrawing(targetStudy, prev.serverRecord.drawing_id, payload) : api.createDrawing(targetStudy, payload);
-        });
-      }
-    }
-  }, [api, runServerOp]);
-
   const handleUndo = useCallback(() => {
-    const before = stateRef.current;
-    if (before.past.length === 0) return;
-    const after = commitState(undoDrawingState);
-    if (selectedRef.current && !after.items.some((i) => i.localId === selectedRef.current)) setSelectedLocalId(null);
-    syncHistoryDelta(before.items, after.items, after.study);
-  }, [commitState, syncHistoryDelta]);
+    if (stateRef.current.past.length === 0) return;
+    const after = commitState((prev) => undoDrawingState(prev));
+    if (
+      selectedRef.current &&
+      !after.items.some((i) => i.localId === selectedRef.current && !(i.syncStatus === "saving" && i.pendingOp === "delete"))
+    ) {
+      setSelectedLocalId(null);
+    }
+    dispatchStagedChanges(after.lastStagedChanges, after.study);
+  }, [commitState, dispatchStagedChanges]);
 
   const handleRedo = useCallback(() => {
-    const before = stateRef.current;
-    if (before.future.length === 0) return;
-    const after = commitState(redoDrawingState);
-    syncHistoryDelta(before.items, after.items, after.study);
-  }, [commitState, syncHistoryDelta]);
+    if (stateRef.current.future.length === 0) return;
+    const after = commitState((prev) => redoDrawingState(prev));
+    if (
+      selectedRef.current &&
+      !after.items.some((i) => i.localId === selectedRef.current && !(i.syncStatus === "saving" && i.pendingOp === "delete"))
+    ) {
+      setSelectedLocalId(null);
+    }
+    dispatchStagedChanges(after.lastStagedChanges, after.study);
+  }, [commitState, dispatchStagedChanges]);
 
   const unlockSlot = useCallback((slot: PaneSlotRuntime | undefined) => {
     if (!slot) return;

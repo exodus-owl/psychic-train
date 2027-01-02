@@ -1027,4 +1027,122 @@ describe("DrawingLayer — Note N4 unsaved edits, 409 conflict, 80% cap, phone r
     dispose();
     priceSlot.cleanupDom();
   });
+
+  it("Review #1–#4 in DrawingLayer: late save answer, reload mid-save, undo after save, and delete of in-flight create", async () => {
+    const recA = makeRecord({ drawing_id: "d-a", text: "start" });
+    const { api, calls } = makeMockApi(makeStudy([recA], { revision: 1 }));
+    const realCreate = api.createDrawing;
+    const realUpdate = api.updateDrawing;
+
+    // 1. Late answer for edit A while edit B is staged and B later fails
+    let resolveEditA!: (res: DrawingMutationResponse) => void;
+    let updateCall = 0;
+    api.updateDrawing = vi.fn(async (study, drawingId, body) => {
+      updateCall += 1;
+      if (updateCall === 1) {
+        return await new Promise<DrawingMutationResponse>((resolve) => {
+          resolveEditA = resolve;
+        });
+      }
+      if (updateCall === 2) {
+        throw new ObservationsApiError("Network dropped", 503, "busy");
+      }
+      return realUpdate(study, drawingId, body);
+    });
+
+    // 2 & 4. Configurable create hook for in-flight create + reload / delete
+    let holdNextCreate = false;
+    let heldCreateCalls = 0;
+    let resolveCreate!: (res: DrawingMutationResponse) => void;
+    api.createDrawing = vi.fn(async (study, body) => {
+      if (holdNextCreate) {
+        holdNextCreate = false;
+        heldCreateCalls += 1;
+        return await new Promise<DrawingMutationResponse>((resolve) => {
+          resolveCreate = resolve;
+        });
+      }
+      return realCreate(study, body);
+    });
+
+    let slots: Readonly<Record<string, DrawingLayerSlot>> = {};
+    render(
+      <DrawingLayer
+        study="bullrun-2022-2025"
+        instrument="BTC"
+        sourceId="kraken-spot-history"
+        chartMaxDateSeen="2027-01-01"
+        timeframe="1d"
+        api={api}
+      >
+        {({ paneSlots }) => {
+          slots = paneSlots;
+          return null;
+        }}
+      </DrawingLayer>,
+    );
+    await waitFor(() => expect(api.getStudy).toHaveBeenCalledTimes(1));
+
+    const priceSlot = makeFakeSlotHandle({ paneId: "price", paneIndex: 0, scaleMode: "log", timeframe: "1d", pMin: 10_000, pMax: 100_000 });
+    const dispose = slots.price(priceSlot.handle) as () => void;
+
+    // Select d-a
+    const hx = priceSlot.handle.timeToX(BASE_MS + 10 * DAY_MS)!;
+    const hy = priceSlot.primarySeries.priceToCoordinate(20_000)!;
+    dispatchPointer(priceSlot.plotDiv, "pointerdown", { clientX: hx, clientY: hy });
+    dispatchPointer(window, "pointerup");
+
+    // Stage edit A ("edit A") and wait until edit A is in flight
+    const noteInput = screen.getByTestId("wr-inspector-text") as HTMLInputElement;
+    fireEvent.change(noteInput, { target: { value: "edit A" } });
+    fireEvent.blur(noteInput);
+    await waitFor(() => expect(updateCall).toBe(1));
+
+    // Stage newer edit B ("edit B") while edit A is still in flight
+    fireEvent.change(noteInput, { target: { value: "edit B" } });
+    fireEvent.blur(noteInput);
+
+    // Edit A answers late -> edit B runs and fails -> edit B MUST remain in the input marked Not saved
+    const savedA = makeRecord({ drawing_id: "d-a", text: "edit A", rev: 2 });
+    await act(async () => {
+      resolveEditA({ drawing: savedA, study: makeStudy([savedA], { revision: 2 }) });
+    });
+    await waitFor(() => expect(screen.getByTestId("wr-inspector-unsaved")).toBeTruthy());
+    expect((screen.getByTestId("wr-inspector-text") as HTMLInputElement).value).toBe("edit B");
+
+    // Retry B (succeeds via realUpdate -> rev 3), then Undo MUST send an update back to "edit A" on server
+    fireEvent.click(screen.getByTestId("wr-inspector-retry"));
+    await waitFor(() => expect(screen.queryByTestId("wr-inspector-unsaved")).toBeNull());
+    fireEvent.click(screen.getByTestId("wr-action-undo"));
+    await waitFor(() => expect(calls.update.some((u) => u.drawingId === "d-a" && u.body.text === "edit A")).toBe(true));
+
+    // 4. Delete a brand-new drawing while its create request is still in flight -> server MUST delete it after create answers
+    holdNextCreate = true;
+    fireEvent.click(screen.getByTestId("wr-tool-vline"));
+    dispatchPointer(priceSlot.plotDiv, "pointerdown", { clientX: 240, clientY: 120 });
+    dispatchPointer(window, "pointerup");
+    await waitFor(() => expect(heldCreateCalls).toBe(1));
+
+    // Delete it immediately while create is still in flight
+    fireEvent.click(screen.getByTestId("wr-inspector-delete"));
+    const srvOrphan = makeRecord({ drawing_id: "srv-in-flight", kind: "vline", points: [{ t_utc: new Date(BASE_MS + 24 * DAY_MS).toISOString(), v: 30_000 }] });
+    await act(async () => {
+      resolveCreate({ drawing: srvOrphan, study: makeStudy([savedA, srvOrphan], { revision: 5 }) });
+    });
+    await waitFor(() => expect(calls.del.some((d) => d.drawingId === "srv-in-flight")).toBe(true));
+
+    // 3b. Saved create -> undo -> redo never duplicates local-1 beside server drawing
+    fireEvent.click(screen.getByTestId("wr-tool-vline"));
+    dispatchPointer(priceSlot.plotDiv, "pointerdown", { clientX: 260, clientY: 120 });
+    dispatchPointer(window, "pointerup");
+    await waitFor(() => expect(calls.create).toHaveLength(1));
+    fireEvent.click(screen.getByTestId("wr-action-undo"));
+    await waitFor(() => expect(calls.del).toHaveLength(2));
+    fireEvent.click(screen.getByTestId("wr-action-redo"));
+    await waitFor(() => expect(calls.create).toHaveLength(2));
+    expect(priceSlot.drawPrimitive().filter((c) => c.op === "stroke")).toHaveLength(2); // d-a + single recreated vline
+
+    dispose();
+    priceSlot.cleanupDom();
+  });
 });

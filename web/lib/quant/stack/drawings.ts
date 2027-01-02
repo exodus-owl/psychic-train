@@ -65,23 +65,38 @@ export interface HitTestResult {
 export type DrawingSyncStatus = "saved" | "saving" | "unsaved";
 export type DrawingPendingOp = "create" | "update" | "delete" | null;
 
+export interface DrawingHistoryEntry {
+  readonly key: string;
+  readonly fields: Required<DrawingFields>;
+}
+
+export interface StagedChange {
+  readonly localId: string;
+  readonly op: Exclude<DrawingPendingOp, null>;
+  readonly changeSeq: number;
+}
+
 export interface DrawingItem {
   readonly localId: string;
+  readonly clientKey: string;
   readonly serverRecord: DrawingRecord | null;
   readonly draft: DrawingRecord;
   readonly syncStatus: DrawingSyncStatus;
   readonly pendingOp: DrawingPendingOp;
   readonly saveError: string | null;
+  readonly changeSeq: number;
 }
 
 export interface DrawingEditorState {
   readonly study: string;
   readonly revision: number;
   readonly items: readonly DrawingItem[];
-  readonly past: readonly (readonly DrawingItem[])[];
-  readonly future: readonly (readonly DrawingItem[])[];
+  readonly past: readonly (readonly DrawingHistoryEntry[])[];
+  readonly future: readonly (readonly DrawingHistoryEntry[])[];
   readonly nearLimit: boolean;
   readonly conflictDetected: boolean;
+  readonly nextChangeSeq: number;
+  readonly lastStagedChanges: readonly StagedChange[];
 }
 
 const MAX_UNDO_DEPTH = 50;
@@ -444,40 +459,148 @@ export function toDrawingPayload(draft: DrawingRecord, revision: number): Drawin
 }
 
 export function createDrawingEditorState(study: string): DrawingEditorState {
-  return { study, revision: 0, items: [], past: [], future: [], nearLimit: false, conflictDetected: false };
+  return {
+    study,
+    revision: 0,
+    items: [],
+    past: [],
+    future: [],
+    nearLimit: false,
+    conflictDetected: false,
+    nextChangeSeq: 0,
+    lastStagedChanges: [],
+  };
 }
 
-function pushUndo(past: readonly (readonly DrawingItem[])[], snap: readonly DrawingItem[]): readonly (readonly DrawingItem[])[] {
+function extractFields(rec: Pick<DrawingRecord, keyof Required<DrawingFields>>): Required<DrawingFields> {
+  return {
+    chart_max_date_seen: rec.chart_max_date_seen,
+    instrument: rec.instrument,
+    source_id: rec.source_id,
+    timeframe: rec.timeframe,
+    target: rec.target,
+    scale: rec.scale,
+    kind: rec.kind,
+    points: rec.points.map((p) => ({ t_utc: p.t_utc, v: p.v })),
+    extend_right: rec.extend_right,
+    role: rec.role,
+    leg_number: rec.leg_number,
+    text: rec.text,
+    retrospective_reference: rec.retrospective_reference,
+  };
+}
+
+function fieldsEqual(a: Required<DrawingFields>, b: Required<DrawingFields>): boolean {
+  if (
+    a.chart_max_date_seen !== b.chart_max_date_seen ||
+    a.instrument !== b.instrument ||
+    a.source_id !== b.source_id ||
+    a.timeframe !== b.timeframe ||
+    a.target !== b.target ||
+    a.scale !== b.scale ||
+    a.kind !== b.kind ||
+    a.extend_right !== b.extend_right ||
+    a.role !== b.role ||
+    a.leg_number !== b.leg_number ||
+    a.text !== b.text ||
+    a.retrospective_reference !== b.retrospective_reference ||
+    a.points.length !== b.points.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.points.length; i++) {
+    if (a.points[i].t_utc !== b.points[i].t_utc || a.points[i].v !== b.points[i].v) return false;
+  }
+  return true;
+}
+
+function snapshotHistory(items: readonly DrawingItem[]): readonly DrawingHistoryEntry[] {
+  const out: DrawingHistoryEntry[] = [];
+  for (const item of items) {
+    if (item.pendingOp === "delete") continue;
+    out.push({ key: item.clientKey, fields: extractFields(item.draft) });
+  }
+  return out;
+}
+
+function pushUndo(
+  past: readonly (readonly DrawingHistoryEntry[])[],
+  snap: readonly DrawingHistoryEntry[],
+): readonly (readonly DrawingHistoryEntry[])[] {
   const next = [...past, snap];
   return next.length > MAX_UNDO_DEPTH ? next.slice(next.length - MAX_UNDO_DEPTH) : next;
 }
 
-/** Sync server study state while optionally preserving local unsaved edits (N4). */
+function makeLocalDraft(study: string, localId: string, fields: DrawingFields, createdUtc: string): DrawingRecord {
+  return {
+    chart_max_date_seen: fields.chart_max_date_seen,
+    instrument: fields.instrument,
+    source_id: fields.source_id,
+    timeframe: fields.timeframe,
+    target: fields.target,
+    scale: fields.scale,
+    kind: fields.kind,
+    points: fields.points.map((p) => ({ t_utc: p.t_utc, v: p.v })),
+    extend_right: fields.extend_right ?? false,
+    role: fields.role ?? "other",
+    leg_number: fields.leg_number ?? null,
+    text: fields.text ?? "",
+    retrospective_reference: fields.retrospective_reference ?? false,
+    drawing_id: localId,
+    rev: 1,
+    prev_sha256: null,
+    sha256: "",
+    deleted: false,
+    created_utc: createdUtc,
+    running_bar_at_save: null,
+    study,
+  };
+}
+
+function findItemIndex(items: readonly DrawingItem[], localId: string, serverId?: string): number {
+  const byLocal = items.findIndex((it) => it.localId === localId);
+  if (byLocal !== -1 || !serverId) return byLocal;
+  return items.findIndex((it) => it.serverRecord?.drawing_id === serverId);
+}
+
+/** Sync server study state while optionally preserving local unsaved and in-flight edits (N4). */
 export function hydrateStudy(
   state: DrawingEditorState,
   response: StudyResponse,
   options: { preserveUnsaved?: boolean; conflictDetected?: boolean } = {},
 ): DrawingEditorState {
-  const preserveUnsaved = options.preserveUnsaved ?? true;
-  const unsavedById = new Map<string, DrawingItem>();
-  const unsavedCreates: DrawingItem[] = [];
-  if (preserveUnsaved && state.study === response.study) {
+  const preservePending = options.preserveUnsaved ?? true;
+  const pendingByServerId = new Map<string, DrawingItem>();
+  const pendingCreates: DrawingItem[] = [];
+  if (preservePending && state.study === response.study) {
     for (const item of state.items) {
-      if (item.syncStatus !== "unsaved") continue;
-      if (item.serverRecord === null) unsavedCreates.push(item);
-      else unsavedById.set(item.localId, item);
+      if (item.syncStatus === "saved") continue;
+      if (item.serverRecord === null) pendingCreates.push(item);
+      else pendingByServerId.set(item.serverRecord.drawing_id, item);
     }
   }
   const nextItems: DrawingItem[] = response.drawings.map((rec) => {
-    const unsaved = unsavedById.get(rec.drawing_id);
-    if (unsaved) {
-      unsavedById.delete(rec.drawing_id);
-      return { ...unsaved, serverRecord: rec };
+    const pending = pendingByServerId.get(rec.drawing_id);
+    if (pending) {
+      pendingByServerId.delete(rec.drawing_id);
+      return { ...pending, serverRecord: rec };
     }
-    return { localId: rec.drawing_id, serverRecord: rec, draft: rec, syncStatus: "saved", pendingOp: null, saveError: null };
+    return {
+      localId: rec.drawing_id,
+      clientKey: rec.drawing_id,
+      serverRecord: rec,
+      draft: rec,
+      syncStatus: "saved",
+      pendingOp: null,
+      saveError: null,
+      changeSeq: 0,
+    };
   });
-  for (const leftover of unsavedById.values()) nextItems.push({ ...leftover, serverRecord: null, pendingOp: "create" });
-  for (const created of unsavedCreates) nextItems.push(created);
+  for (const leftover of pendingByServerId.values()) {
+    if (leftover.pendingOp === "delete") continue;
+    nextItems.push({ ...leftover, serverRecord: null, pendingOp: "create" });
+  }
+  for (const created of pendingCreates) nextItems.push(created);
 
   return {
     ...state,
@@ -486,6 +609,7 @@ export function hydrateStudy(
     items: nextItems,
     nearLimit: response.near_limit,
     conflictDetected: options.conflictDetected ?? false,
+    lastStagedChanges: [],
     ...(state.study !== response.study ? { past: [], future: [] } : {}),
   };
 }
@@ -494,60 +618,90 @@ export function stageCreate(
   state: DrawingEditorState,
   input: DrawingFields,
   createdUtc = new Date().toISOString(),
-): { state: DrawingEditorState; localId: string } {
+): { state: DrawingEditorState; localId: string; changeSeq: number } {
   const localId = `local-${++nextLocalSeq}`;
-  const draft: DrawingRecord = {
-    chart_max_date_seen: input.chart_max_date_seen,
-    instrument: input.instrument,
-    source_id: input.source_id,
-    timeframe: input.timeframe,
-    target: input.target,
-    scale: input.scale,
-    kind: input.kind,
-    points: input.points.map((p) => ({ t_utc: p.t_utc, v: p.v })),
-    extend_right: input.extend_right ?? false,
-    role: input.role ?? "other",
-    leg_number: input.leg_number ?? null,
-    text: input.text ?? "",
-    retrospective_reference: input.retrospective_reference ?? false,
-    drawing_id: localId,
-    rev: 1,
-    prev_sha256: null,
-    sha256: "",
-    deleted: false,
-    created_utc: createdUtc,
-    running_bar_at_save: null,
-    study: state.study,
+  const changeSeq = state.nextChangeSeq + 1;
+  const draft = makeLocalDraft(state.study, localId, input, createdUtc);
+  const item: DrawingItem = {
+    localId,
+    clientKey: localId,
+    serverRecord: null,
+    draft,
+    syncStatus: "saving",
+    pendingOp: "create",
+    saveError: null,
+    changeSeq,
   };
-  const item: DrawingItem = { localId, serverRecord: null, draft, syncStatus: "saving", pendingOp: "create", saveError: null };
-  return { localId, state: { ...state, items: [...state.items, item], past: pushUndo(state.past, state.items), future: [] } };
+  return {
+    localId,
+    changeSeq,
+    state: {
+      ...state,
+      items: [...state.items, item],
+      past: pushUndo(state.past, snapshotHistory(state.items)),
+      future: [],
+      nextChangeSeq: changeSeq,
+      lastStagedChanges: [{ localId, op: "create", changeSeq }],
+    },
+  };
 }
 
 export function stageUpdate(state: DrawingEditorState, localId: string, patch: Partial<DrawingFields>): DrawingEditorState {
   const idx = state.items.findIndex((it) => it.localId === localId);
-  if (idx === -1) return state;
+  if (idx === -1) return { ...state, lastStagedChanges: [] };
   const target = state.items[idx];
+  const changeSeq = state.nextChangeSeq + 1;
+  const pendingOp: Exclude<DrawingPendingOp, null> = target.serverRecord ? "update" : "create";
   const nextDraft: DrawingRecord = {
     ...target.draft,
     ...patch,
     points: patch.points ? patch.points.map((p) => ({ t_utc: p.t_utc, v: p.v })) : target.draft.points,
   };
   const nextItems = state.items.slice();
-  nextItems[idx] = { ...target, draft: nextDraft, syncStatus: "saving", pendingOp: target.serverRecord ? "update" : "create", saveError: null };
-  return { ...state, items: nextItems, past: pushUndo(state.past, state.items), future: [] };
+  nextItems[idx] = { ...target, draft: nextDraft, syncStatus: "saving", pendingOp, saveError: null, changeSeq };
+  return {
+    ...state,
+    items: nextItems,
+    past: pushUndo(state.past, snapshotHistory(state.items)),
+    future: [],
+    nextChangeSeq: changeSeq,
+    lastStagedChanges: [{ localId: target.localId, op: pendingOp, changeSeq }],
+  };
 }
 
 export function stageDelete(state: DrawingEditorState, localId: string): DrawingEditorState {
   const idx = state.items.findIndex((it) => it.localId === localId);
+  if (idx === -1) return { ...state, lastStagedChanges: [] };
+  const target = state.items[idx];
+  const past = pushUndo(state.past, snapshotHistory(state.items));
+  if (target.serverRecord === null && target.syncStatus !== "saving") {
+    return { ...state, items: state.items.filter((_, i) => i !== idx), past, future: [], lastStagedChanges: [] };
+  }
+  const changeSeq = state.nextChangeSeq + 1;
+  const nextItems = state.items.slice();
+  nextItems[idx] = { ...target, syncStatus: "saving", pendingOp: "delete", saveError: null, changeSeq };
+  return {
+    ...state,
+    items: nextItems,
+    past,
+    future: [],
+    nextChangeSeq: changeSeq,
+    lastStagedChanges: [{ localId: target.localId, op: "delete", changeSeq }],
+  };
+}
+
+/** Remove a locally deleted new drawing once no server record exists for it. */
+export function resolvePendingLocalDelete(
+  state: DrawingEditorState,
+  localId: string,
+  expectedChangeSeq?: number,
+): DrawingEditorState {
+  const idx = state.items.findIndex((it) => it.localId === localId);
   if (idx === -1) return state;
   const target = state.items[idx];
-  const past = pushUndo(state.past, state.items);
-  if (target.serverRecord === null) {
-    return { ...state, items: state.items.filter((_, i) => i !== idx), past, future: [] };
-  }
-  const nextItems = state.items.slice();
-  nextItems[idx] = { ...target, syncStatus: "saving", pendingOp: "delete", saveError: null };
-  return { ...state, items: nextItems, past, future: [] };
+  if (target.serverRecord !== null || target.pendingOp !== "delete") return state;
+  if (expectedChangeSeq !== undefined && target.changeSeq !== expectedChangeSeq) return state;
+  return { ...state, items: state.items.filter((_, i) => i !== idx), lastStagedChanges: [] };
 }
 
 /** Mark an edit that failed to save as `"unsaved"` in its exact place in state (N4). */
@@ -555,53 +709,252 @@ export function markSaveFailed(
   state: DrawingEditorState,
   localId: string,
   errorMessage: string,
-  options: { conflictDetected?: boolean } = {},
+  options: { conflictDetected?: boolean; changeSeq?: number } = {},
 ): DrawingEditorState {
-  const idx = state.items.findIndex((it) => it.localId === localId);
-  if (idx === -1) return options.conflictDetected ? { ...state, conflictDetected: true } : state;
+  const idx = findItemIndex(state.items, localId);
+  const conflict = options.conflictDetected ? true : state.conflictDetected;
+  if (idx === -1) return conflict !== state.conflictDetected ? { ...state, conflictDetected: conflict } : state;
+  const target = state.items[idx];
+  if (options.changeSeq !== undefined && target.changeSeq !== options.changeSeq) {
+    // A newer change was already staged. If it was a delete of an uncreated drawing, drop it now that create failed.
+    if (target.serverRecord === null && target.pendingOp === "delete") {
+      return { ...state, items: state.items.filter((_, i) => i !== idx), conflictDetected: conflict };
+    }
+    return conflict !== state.conflictDetected ? { ...state, conflictDetected: conflict } : state;
+  }
   const nextItems = state.items.slice();
-  nextItems[idx] = { ...nextItems[idx], syncStatus: "unsaved", saveError: errorMessage };
-  return { ...state, items: nextItems, conflictDetected: options.conflictDetected ? true : state.conflictDetected };
+  nextItems[idx] = { ...target, syncStatus: "unsaved", saveError: errorMessage };
+  return { ...state, items: nextItems, conflictDetected: conflict };
 }
 
 /** Mark an unsaved item as `"saving"` again when the owner retries saving (N4). */
 export function beginRetrySave(state: DrawingEditorState, localId: string): DrawingEditorState {
   const idx = state.items.findIndex((it) => it.localId === localId);
-  if (idx === -1 || state.items[idx].syncStatus !== "unsaved") return state;
+  if (idx === -1 || state.items[idx].syncStatus !== "unsaved") return { ...state, lastStagedChanges: [] };
+  const target = state.items[idx];
+  const changeSeq = state.nextChangeSeq + 1;
+  const op: Exclude<DrawingPendingOp, null> =
+    target.pendingOp === "delete" ? "delete" : target.serverRecord ? "update" : "create";
   const nextItems = state.items.slice();
-  nextItems[idx] = { ...nextItems[idx], syncStatus: "saving", saveError: null };
-  return { ...state, items: nextItems };
+  nextItems[idx] = { ...target, syncStatus: "saving", pendingOp: op, saveError: null, changeSeq };
+  return {
+    ...state,
+    items: nextItems,
+    nextChangeSeq: changeSeq,
+    lastStagedChanges: [{ localId: target.localId, op, changeSeq }],
+  };
 }
 
-/** Commit a confirmed server mutation response back into state, keeping item position intact. */
-export function markSaveSucceeded(state: DrawingEditorState, localId: string, response: DrawingMutationResponse): DrawingEditorState {
-  const idx = state.items.findIndex((it) => it.localId === localId);
+/** Commit a confirmed server mutation response back into state, keeping newer staged edits intact. */
+export function markSaveSucceeded(
+  state: DrawingEditorState,
+  localId: string,
+  response: DrawingMutationResponse,
+  expectedChangeSeq?: number,
+): DrawingEditorState {
+  const idx = findItemIndex(state.items, localId, response.drawing.drawing_id);
   const base = { ...state, revision: response.study.revision, nearLimit: response.study.near_limit, conflictDetected: false };
   if (idx === -1) return base;
+  const target = state.items[idx];
+
+  // Late response for an older staged change: only advance serverRecord and revision; keep draft and status.
+  if (expectedChangeSeq !== undefined && target.changeSeq !== expectedChangeSeq) {
+    const nextItems = state.items.slice();
+    if (response.drawing.deleted) {
+      nextItems[idx] = {
+        ...target,
+        serverRecord: null,
+        pendingOp: target.pendingOp === "delete" ? "delete" : "create",
+      };
+    } else {
+      nextItems[idx] = {
+        ...target,
+        serverRecord: response.drawing,
+        pendingOp: target.pendingOp === "create" ? "update" : target.pendingOp,
+      };
+    }
+    return { ...base, items: nextItems };
+  }
+
   if (response.drawing.deleted) return { ...base, items: state.items.filter((_, i) => i !== idx) };
-  const nextItems = state.items.slice();
-  nextItems[idx] = { localId: response.drawing.drawing_id, serverRecord: response.drawing, draft: response.drawing, syncStatus: "saved", pendingOp: null, saveError: null };
+
+  const committed: DrawingItem = {
+    localId: response.drawing.drawing_id,
+    clientKey: target.clientKey,
+    serverRecord: response.drawing,
+    draft: response.drawing,
+    syncStatus: "saved",
+    pendingOp: null,
+    saveError: null,
+    changeSeq: target.changeSeq,
+  };
+  const nextItems: DrawingItem[] = [];
+  for (let i = 0; i < state.items.length; i++) {
+    if (i === idx) {
+      nextItems.push(committed);
+    } else if (state.items[i].localId === committed.localId && state.items[i].syncStatus === "saved") {
+      // Drop a duplicate saved record that arrived via a concurrent hydrateStudy.
+      continue;
+    } else {
+      nextItems.push(state.items[i]);
+    }
+  }
   return { ...base, items: nextItems };
 }
 
 /** Discard an unsaved edit: removes an unsaved new drawing, or restores the last saved server version (N4). */
 export function discardUnsaved(state: DrawingEditorState, localId: string): DrawingEditorState {
   const idx = state.items.findIndex((it) => it.localId === localId);
-  if (idx === -1 || state.items[idx].syncStatus === "saved") return state;
+  if (idx === -1 || state.items[idx].syncStatus === "saved") return { ...state, lastStagedChanges: [] };
   const target = state.items[idx];
-  if (target.serverRecord === null) return { ...state, items: state.items.filter((_, i) => i !== idx) };
+  if (target.serverRecord === null) {
+    return { ...state, items: state.items.filter((_, i) => i !== idx), lastStagedChanges: [] };
+  }
   const nextItems = state.items.slice();
-  nextItems[idx] = { localId: target.serverRecord.drawing_id, serverRecord: target.serverRecord, draft: target.serverRecord, syncStatus: "saved", pendingOp: null, saveError: null };
-  return { ...state, items: nextItems };
+  nextItems[idx] = {
+    localId: target.serverRecord.drawing_id,
+    clientKey: target.clientKey,
+    serverRecord: target.serverRecord,
+    draft: target.serverRecord,
+    syncStatus: "saved",
+    pendingOp: null,
+    saveError: null,
+    changeSeq: target.changeSeq,
+  };
+  return { ...state, items: nextItems, lastStagedChanges: [] };
 }
 
-export function undoDrawingState(state: DrawingEditorState): DrawingEditorState {
-  if (state.past.length === 0) return state;
-  return { ...state, items: state.past[state.past.length - 1], past: state.past.slice(0, -1), future: [state.items, ...state.future] };
+function applyHistoryTarget(
+  state: DrawingEditorState,
+  targetEntries: readonly DrawingHistoryEntry[],
+  nextPast: readonly (readonly DrawingHistoryEntry[])[],
+  nextFuture: readonly (readonly DrawingHistoryEntry[])[],
+  createdUtc: string,
+): DrawingEditorState {
+  const currentByKey = new Map(state.items.map((it) => [it.clientKey, it]));
+  const targetKeys = new Set(targetEntries.map((e) => e.key));
+  let seq = state.nextChangeSeq;
+  const nextItems: DrawingItem[] = [];
+  const changes: StagedChange[] = [];
+
+  for (const entry of targetEntries) {
+    const cur = currentByKey.get(entry.key);
+    if (cur) {
+      if (cur.serverRecord !== null) {
+        const srvFields = extractFields(cur.serverRecord);
+        if (cur.syncStatus !== "saving" && fieldsEqual(entry.fields, srvFields)) {
+          nextItems.push({
+            localId: cur.serverRecord.drawing_id,
+            clientKey: cur.clientKey,
+            serverRecord: cur.serverRecord,
+            draft: cur.serverRecord,
+            syncStatus: "saved",
+            pendingOp: null,
+            saveError: null,
+            changeSeq: cur.changeSeq,
+          });
+        } else {
+          const changeSeq = ++seq;
+          const localId = cur.syncStatus === "saving" ? cur.localId : cur.serverRecord.drawing_id;
+          const draft: DrawingRecord = {
+            ...cur.serverRecord,
+            ...extractFields(entry.fields),
+            drawing_id: localId,
+            deleted: false,
+          };
+          nextItems.push({
+            localId,
+            clientKey: cur.clientKey,
+            serverRecord: cur.serverRecord,
+            draft,
+            syncStatus: "saving",
+            pendingOp: "update",
+            saveError: null,
+            changeSeq,
+          });
+          changes.push({ localId, op: "update", changeSeq });
+        }
+      } else {
+        const changeSeq = ++seq;
+        const draft: DrawingRecord = {
+          ...cur.draft,
+          ...extractFields(entry.fields),
+          drawing_id: cur.localId,
+          deleted: false,
+        };
+        nextItems.push({
+          ...cur,
+          draft,
+          syncStatus: "saving",
+          pendingOp: "create",
+          saveError: null,
+          changeSeq,
+        });
+        changes.push({ localId: cur.localId, op: "create", changeSeq });
+      }
+    } else {
+      const localId = `local-${++nextLocalSeq}`;
+      const changeSeq = ++seq;
+      const draft = makeLocalDraft(state.study, localId, entry.fields, createdUtc);
+      nextItems.push({
+        localId,
+        clientKey: entry.key,
+        serverRecord: null,
+        draft,
+        syncStatus: "saving",
+        pendingOp: "create",
+        saveError: null,
+        changeSeq,
+      });
+      changes.push({ localId, op: "create", changeSeq });
+    }
+  }
+
+  for (const cur of state.items) {
+    if (targetKeys.has(cur.clientKey)) continue;
+    if (cur.serverRecord === null && cur.syncStatus !== "saving") continue;
+    if (cur.pendingOp === "delete" && cur.syncStatus === "saving") {
+      nextItems.push(cur);
+      continue;
+    }
+    const changeSeq = ++seq;
+    nextItems.push({
+      ...cur,
+      syncStatus: "saving",
+      pendingOp: "delete",
+      saveError: null,
+      changeSeq,
+    });
+    changes.push({ localId: cur.localId, op: "delete", changeSeq });
+  }
+
+  return {
+    ...state,
+    items: nextItems,
+    past: nextPast,
+    future: nextFuture,
+    nextChangeSeq: seq,
+    lastStagedChanges: changes,
+  };
 }
 
-export function redoDrawingState(state: DrawingEditorState): DrawingEditorState {
-  if (state.future.length === 0) return state;
-  const [next, ...rest] = state.future;
-  return { ...state, items: next, past: pushUndo(state.past, state.items), future: rest };
+export function undoDrawingState(
+  state: DrawingEditorState,
+  createdUtc = new Date().toISOString(),
+): DrawingEditorState {
+  if (state.past.length === 0) return { ...state, lastStagedChanges: [] };
+  const target = state.past[state.past.length - 1];
+  const nextPast = state.past.slice(0, -1);
+  const nextFuture = [snapshotHistory(state.items), ...state.future];
+  return applyHistoryTarget(state, target, nextPast, nextFuture, createdUtc);
+}
+
+export function redoDrawingState(
+  state: DrawingEditorState,
+  createdUtc = new Date().toISOString(),
+): DrawingEditorState {
+  if (state.future.length === 0) return { ...state, lastStagedChanges: [] };
+  const [target, ...rest] = state.future;
+  const nextPast = pushUndo(state.past, snapshotHistory(state.items));
+  return applyHistoryTarget(state, target, nextPast, rest, createdUtc);
 }
