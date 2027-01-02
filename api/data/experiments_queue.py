@@ -350,6 +350,15 @@ def cancel(job_id: str) -> bool:
             or con.execute("UPDATE jobs SET cancel_asked_utc = coalesce(cancel_asked_utc, ?) WHERE job_id = ? AND status = 'claimed'", (now, job_id)).rowcount == 1
 
 
+def of_campaign(campaign_id: str) -> list[Job]:
+    """The jobs of a campaign that are still here (a week), newest first. What they found stands in the ledger, not here."""
+    if not db_path().exists():
+        return []
+    with _connection() as con:
+        return [_job(r) for r in con.execute("SELECT * FROM jobs WHERE kind IN (?, ?) AND json_extract(params_json, '$.campaign_id') = ? ORDER BY created_utc DESC, job_id",
+                                             (BACKTEST, VALIDATION, campaign_id))]
+
+
 def asked_to_stop(job_id: str) -> bool:
     with _connection() as con:
         return con.execute("SELECT 1 FROM jobs WHERE job_id = ? AND cancel_asked_utc IS NOT NULL", (job_id,)).fetchone() is not None

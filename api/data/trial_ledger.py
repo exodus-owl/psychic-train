@@ -323,6 +323,32 @@ def campaign(con: sqlite3.Connection, campaign_id: str) -> Campaign | None:
         tuple(Registered(**s) for s in json.loads(r["specs_json"])), r["digest"])
 
 
+def campaigns(con: sqlite3.Connection) -> list[tuple[Campaign, str]]:
+    """Every campaign with the moment it was written, newest first."""
+    rows = con.execute("SELECT campaign_id, created_utc FROM campaigns ORDER BY seq DESC").fetchall()
+    return [(campaign(con, r["campaign_id"]), r["created_utc"]) for r in rows]
+
+
+@dataclass(frozen=True)
+class Report:
+    report_id: str
+    kind: str
+    created_utc: str
+    method: Mapping[str, Any]
+    results: Mapping[str, Any]
+
+
+def reports(con: sqlite3.Connection, campaign_id: str) -> list[Report]:
+    """What was said about a campaign, oldest first."""
+    return [Report(r["report_id"], r["kind"], r["created_utc"], json.loads(r["method_json"]), json.loads(r["results_json"]))
+            for r in con.execute("SELECT * FROM validation_reports WHERE campaign_id = ? ORDER BY seq", (campaign_id,))]
+
+
+def campaign_of(con: sqlite3.Connection, trial_id: str) -> str | None:
+    r = con.execute("SELECT l.campaign_id FROM trials t JOIN looks l USING (look_id) WHERE t.trial_id = ?", (trial_id,)).fetchone()
+    return None if r is None else r["campaign_id"]
+
+
 def look_of(con: sqlite3.Connection, job_id: str) -> tuple[str, str | None] | None:
     """The look of a job, and the state of its trial when there is one."""
     r = con.execute("SELECT l.look_id, t.status FROM looks l LEFT JOIN trials t USING (look_id) WHERE l.job_id = ?", (job_id,)).fetchone()
