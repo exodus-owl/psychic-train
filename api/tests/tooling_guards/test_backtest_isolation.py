@@ -32,7 +32,7 @@ def test_the_part_that_calculates_reads_nothing():
     for name in PURE:
         assert not [m for m in imports(folder / name) if m.startswith(READS)], name
     # The settings of the strategies stand beside their rules (plan P8), in a folder that is pure itself: `test_strategies_pure.py`.
-    assert not [m for m in imports(folder / "spec.py") if m.startswith("api.") and not m.startswith(("api.models.direction", "api.analytics.strategies"))]
+    assert not [m for m in imports(folder / "spec.py") if m.startswith("api.") and not m.startswith(("api.models.direction", "api.analytics.strategies", "api.analytics.backtest.xs_factor.rules"))]
     for name in ("compass.py", "direction_single.py", "basket.py", "strategy_book.py", "clock.py", "spec.py"):                # what decides never sees what happened
         assert not [m for m in imports(folder / name) if m.endswith(("outcome_frame", "OutcomeFrame", ".market"))], name
 

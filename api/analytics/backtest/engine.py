@@ -9,6 +9,7 @@ needs and is not known, stops the replay: nothing is filled in.
 An entry in the ledger carries the moment at which its price was known, so nothing in it can depend on a later bar."""
 from __future__ import annotations
 
+from array import array
 from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple
 
@@ -273,16 +274,24 @@ def replay(market: Market, moments: Sequence[int], decide: Decide, account: Acco
     return Run(account, fills, frozenset(marks), held_hours, exposure / n, ruined)
 
 
+def _numbers(values: np.ndarray) -> array:
+    return array("d", np.asarray(values, "float64").tobytes())
+
+
+def _flags(values: np.ndarray) -> bytes:
+    return np.asarray(values, "bool").tobytes()
+
+
 class _Leg:
-    """The hours of one coin as plain lists: ten times faster to walk through than arrays."""
+    """The hours of one coin in `array` and `bytes`: as fast to walk through as lists, at a fifth of their memory. Two hundred coins fit."""
 
     def __init__(self, name: str, hours: Hours, start: int, coin: str) -> None:
         self.name, self.start, self.coin, self.gone = name, start, coin, hours.gone
-        self.guessed = hours.guessed.tolist() if hours.guessed is not None else None
-        self.open, self.high, self.low, self.close = (a.tolist() for a in (hours.open, hours.high, hours.low, hours.close))
-        self.whole = np.isfinite([hours.open, hours.high, hours.low, hours.close]).all(axis=0).tolist()
-        self.rate, self.fallback, self.spread = hours.rate.tolist(), hours.fallback.tolist(), hours.spread.tolist()
-        self.unconfirmed = hours.unconfirmed.tolist() if hours.unconfirmed.any() else None
+        self.guessed = _flags(hours.guessed) if hours.guessed is not None else None
+        self.open, self.high, self.low, self.close = (_numbers(a) for a in (hours.open, hours.high, hours.low, hours.close))
+        self.whole = _flags(np.isfinite([hours.open, hours.high, hours.low, hours.close]).all(axis=0))
+        self.rate, self.fallback, self.spread = _numbers(hours.rate), _flags(hours.fallback), _numbers(hours.spread)
+        self.unconfirmed = _flags(hours.unconfirmed) if hours.unconfirmed.any() else None
         self._table, self._until = None, -1.0
 
     def bar(self, i: int) -> float:
@@ -290,7 +299,7 @@ class _Leg:
             raise DataGap("execution-bars-gap", self.name, self._hours(self.whole, i))
         return self.open[i]
 
-    def need(self, values: list[float], i: int, code: str) -> float:
+    def need(self, values: Sequence[float], i: int, code: str) -> float:
         value = values[i]
         if value != value:
             raise DataGap(code, self.name, self._hours([v == v for v in values], i))
@@ -301,5 +310,5 @@ class _Leg:
             self._table, self._until = book.at(self.coin, t), book.until(self.coin, t)
         return self._table
 
-    def _hours(self, good: list[bool], first: int) -> list[int]:
+    def _hours(self, good: Sequence[bool], first: int) -> list[int]:
         return [self.start + i * HOUR for i in range(first, len(good)) if not good[i]]

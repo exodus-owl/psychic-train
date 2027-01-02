@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
+from api.analytics.backtest.xs_factor.rules import Factor
 from api.analytics.strategies.book_rules import Fall, Funding, Limits, Shock
 from api.analytics.strategies.room import RoomRule
 from api.analytics.strategies.rules import Adding, Exit, Trail
@@ -263,7 +264,37 @@ class StrategyBook(_Backtest):
         return {name: getattr(self, name).rule for name in self.order}
 
 
-AnySpec = DirectionSingle | Basket | StrategyBook
+class XsFactor(_Backtest):
+    """The momentum factor. `coins`: every contract the exchange ever had, also those that are gone; who takes part is decided anew every day."""
+    kind: Literal["xs_factor"]
+    coins: list[Name] = Field(min_length=10, max_length=600)
+    factor: Factor
+
+    @model_validator(mode="after")
+    def whole(self):
+        if len(set(self.coins)) != len(self.coins):
+            raise ValueError("Every coin once")
+        if self.factor.hedge == "btc_beta" and "BTC" not in self.coins:
+            raise ValueError("The hedge is Bitcoin, which is not among the coins")
+        at = dt.time(1) if self.venue == "binance" or self.factor.rebalance == "weekly_saturday" else dt.time(17)
+        if self.decision_time != at:
+            raise ValueError(f"This version decides at {at:%H:%M}")
+        if self.execution != Execution(mode="next_open", latency_bars=0):
+            raise ValueError("The factor is filled at the next open")
+        if self.sizing.gross_exposure != 1.0 or self.margin.leverage != 2.0:
+            raise ValueError("The factor holds 1.0 times the account, long and short together, with leverage 2 per coin")
+        return self
+
+    @property
+    def direction_config(self) -> None:
+        return None
+
+    @property
+    def instruments(self) -> tuple[str, ...]:
+        return tuple(self.coins)
+
+
+AnySpec = DirectionSingle | Basket | StrategyBook | XsFactor
 BacktestSpec = Annotated[AnySpec, Field(discriminator="kind")]
 _ADAPTER: TypeAdapter[AnySpec] = TypeAdapter(BacktestSpec)
 
