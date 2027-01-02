@@ -1340,6 +1340,12 @@ Check, with `SCREENER_DATA_ROOT` and `SCREENER_CACHE_ROOT` set as the launcher s
 `python -m api.scripts.research_worker enqueue canary_selftest`, and a minute later `... research_worker status`.
 On Linux: `deploy/systemd/mysite-research-worker.service`.
 
+**The ledger of the tests.** A replay on real prices runs only for a try that was registered before anybody saw a result, and every look is counted,
+also one that failed. `register <file.json>` writes a campaign: `name`, `hypothesis`, `stage`, `human_prior_cutoff`, `carried_from` and `tries`, each
+with `name`, `role` (`candidate` once, `registered`, `explains`, `robustness`) and `spec`. Then `enqueue backtest_run --campaign <name> --spec <file>`
+per try. `ledger` walks the whole ledger. Nothing in it can be changed or taken out; what a try of role `explains` found stays closed until the decision
+of its campaign is written. The ledger is in `state/research/experiments.sqlite3`, and so in the backup.
+
 ## Linux server
 
 The programs as systemd units: `deploy/systemd/` (rules: ops spec (c4) and (d), guard `api/tests/deploy/test_systemd_units_guard.py`).
