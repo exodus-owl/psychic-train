@@ -507,7 +507,8 @@ class TelegramNotifier:
             payload = {}
 
         send_res: dict[str, Any] = {"sent": False, "error_code": None}
-        if was_sent:
+        # What was not worth waking anybody for is not worth it either when it is over.
+        if was_sent and not (existing["severity"] == "warning" and is_quiet_hours_brussels(now)):
             send_res = self.send_text(f"[RECOVERED] {alert_key} resolved at {now_str}")
             if send_res["sent"]:
                 self._record_notifier_event(

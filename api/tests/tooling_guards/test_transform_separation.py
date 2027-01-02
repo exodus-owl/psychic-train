@@ -36,6 +36,8 @@ OPERATIONS = {
     "event_composite",
     # Step 2 PR 5: how series hang together, seen afterwards; `regime_heatmap` gives price moves, no strategy
     "ccf_prewhitened", "regime_heatmap", "dependence", "pelt", "matrix_profile",
+    # Step F F-3 PR 1: plain causal war-room indicators (no votes, no exposure, no strategy returns)
+    "rsi", "ema", "atr", "channel_mid", "high_close_atr_offset", "expanding_share_below",
 }
 
 

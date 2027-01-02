@@ -25,6 +25,8 @@ from api.data.perp import paths as perp_paths
 logger = logging.getLogger(__name__)
 
 BAR_FIELDS = lake_ingest.BAR_FIELDS
+KRAKEN_BTC_1D_GROUP = "ohlcv:kraken-spot-history:BTCUSD:1d"
+KRAKEN_BTC_1W_GROUP = "ohlcv:kraken-spot-history:BTCUSD:1w"
 _FRED_UNITS = {fred_adapter.WALCL: "USD millions", fred_adapter.TGA: "USD millions", fred_adapter.TGA_WEDNESDAY: "USD millions",
                fred_adapter.RRP: "USD billions", fred_adapter.BROAD_DOLLAR: "index", "VIXCLS": "index", "VXVCLS": "index",
                "BAA10Y": "percent", "T10Y2Y": "percent", "DGS10": "percent", "BAMLH0A0HYM2": "percent"}
@@ -347,13 +349,38 @@ def lake_rows() -> list[dict[str, Any]]:
         return unless_changed("lake", (str(catalog_store.lake_root()), run), lambda: _read_lake(con))
 
 
+def week_open_ms(ms: int) -> int:
+    """Monday 00:00 UTC of the week containing `ms`, via Screener's one weekly bar rule."""
+    one = pd.DataFrame({
+        "timestamp": [pd.Timestamp(ms, unit="ms", tz="UTC")],
+        "open": [1.0], "high": [1.0], "low": [1.0], "close": [1.0], "volume": [0.0], "source": ["kraken"],
+    })
+    return int(ccxt_adapter._derive_weekly_from_daily(one, "kraken")["timestamp"].iloc[0].value // 1_000_000)
+
+
 def _read_lake(con) -> list[dict[str, Any]]:
     rows = con.execute("""
         SELECT r.series_id, r.vintage_class, r.dataset_id, r.unit, r.display_name, o.first_ms, o.last_ms
         FROM lake.series_registry r
         JOIN (SELECT series_id, epoch_ms(min(event_ts_utc)) AS first_ms, epoch_ms(max(event_ts_utc)) AS last_ms
               FROM lake.observations GROUP BY 1) o USING (series_id)""").df()
-    return rows.astype(object).where(rows.notna(), None).to_dict("records")
+    records = rows.astype(object).where(rows.notna(), None).to_dict("records")
+    by_id = {r["series_id"]: r for r in records}
+    daily = [by_id.get(f"{KRAKEN_BTC_1D_GROUP}:{f}") for f in BAR_FIELDS]
+    if all(daily) and not any(f"{KRAKEN_BTC_1W_GROUP}:{f}" in by_id for f in BAR_FIELDS):
+        for field, src in zip(BAR_FIELDS, daily):
+            first_ms = None if src["first_ms"] is None else week_open_ms(int(src["first_ms"]))
+            last_ms = None if src["last_ms"] is None else week_open_ms(int(src["last_ms"]))
+            records.append({
+                "series_id": f"{KRAKEN_BTC_1W_GROUP}:{field}",
+                "vintage_class": src["vintage_class"],
+                "dataset_id": src["dataset_id"],
+                "unit": src["unit"],
+                "display_name": None,
+                "first_ms": first_ms,
+                "last_ms": last_ms,
+            })
+    return records
 
 
 def problem_of(error: Exception) -> str:
