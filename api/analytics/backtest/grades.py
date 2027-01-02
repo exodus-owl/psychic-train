@@ -4,7 +4,7 @@ Everything here is calculated from rows of the ledger and from nothing else. `gr
 after the lock. What stands under `beside` describes and never decides. "No grade" means "not shown", never "shown to be bad"."""
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 import hashlib
@@ -18,12 +18,13 @@ from scipy.stats import norm, t as student
 from api.analytics.backtest.validation import dsr, neff, pbo, spa as luck, tails
 from api.analytics.backtest.validation.splits import sharpe
 from api.analytics.trading_policy import trading_allowed
-from api.data.trial_ledger import Campaign, Trial
+from api.data.trial_ledger import Campaign, Refused, Trial, candidates_fit
 
 YEAR, LEAST_BEFORE, LEAST_TESTED = 365, 365, 365                     # days
 LINE_1, LINE_2 = 0.10, 0.05
 LOOKS = {1: 365, 2: 730}                                             # days after the lock
-NAMES = ("taker-1x", "taker-1.5x", "taker-2x", "slow-mix", "always-long")
+HOLDING = ("always-long", "always-on")                                # the second one is that of a basket
+NAMES = ("taker-1x", "taker-1.5x", "taker-2x", "slow-mix", *HOLDING)
 COUNTED = ("candidate", "registered", "explains")
 DRAWS = luck.DRAWS
 
@@ -106,7 +107,7 @@ def _book(trial: Trial) -> _Book:
         raise NotApplicable("series-missing")
     if "slow-mix" not in days:
         raise NotApplicable("yardstick-not-possible")
-    if len({len(d) for d in days.values()}) != 1:
+    if len({len(d) for d in days.values()}) != 1 or len({d.first for d in found.values()}) != 1:
         raise NotApplicable("series-do-not-fit")
     return _Book(trial, first, days, money)
 
@@ -122,6 +123,8 @@ def _liquidated(numbers: dict[str, Any], run: str, first: date, last: date) -> l
 def cosines(x: np.ndarray, count: int = 8) -> tuple[float, float]:
     """Is the mean above zero, asked without drawing lots: its spread from `count` slow waves (Lazarus and others 2018). Distance and p-value."""
     n = len(x)
+    if x.std() <= luck.FLAT * np.abs(x).max(initial=0.0):            # it does not move: nothing is shown, as in the main test
+        return 0.0, 1.0
     at = (np.arange(1, n + 1) - 0.5) / n
     waves = np.array([sqrt(2) * np.array([cos(pi * j * s) for s in at]) @ x / sqrt(n) for j in range(1, count + 1)])
     spread = float((waves ** 2).mean())
@@ -131,7 +134,7 @@ def cosines(x: np.ndarray, count: int = 8) -> tuple[float, float]:
 
 def _blocks(x: np.ndarray) -> dict[str, Any]:
     """Blocks of two months, with the interval they give (Ibragimov and Mueller 2010), and the result without the best one."""
-    count = max(len(x) // 61, 1)
+    count = max(len(x) * 6 // YEAR, 1)
     sums = np.array([p.sum() for p in np.array_split(x, count)])
     out: dict[str, Any] = {"blocks": [round(float(s), 2) for s in sums], "without_the_best": round(float(sums.sum() - sums.max()), 2)}
     if count > 2:
@@ -197,7 +200,7 @@ def _grade(book: _Book, at: slice, tested: tuple[date, date], p: float, line: fl
         "result": round(float(book.part("taker-1x", at).sum()), 2), "yardstick": round(float(book.part("slow-mix", at).sum()), 2),
         "sharpe_a_year": _sharpe_a_year(book.part("taker-1x", at)), "sharpe_beyond_the_yardstick": _sharpe_a_year(beyond),
         "without_lots": {"distance": far, "p": chance, "borderline": (chance <= line) != (p <= line)},
-        "two_months": _blocks(beyond), "slope_against_holding": _slope(book.part("taker-1x", at), book.days["always-long"][at] if "always-long" in book.days else None)}
+        "two_months": _blocks(beyond), "slope_against_holding": _slope(book.part("taker-1x", at), next((book.days[n][at] for n in HOLDING if n in book.days), None))}
     if alone:                                                        # the best of several was chosen by this same test
         beside["expect"] = expected(beside["sharpe_beyond_the_yardstick"], years)
     return Grade(book.trial.trial_id, book.trial.name, all(c.met for c in conditions), conditions, beside)
@@ -213,6 +216,10 @@ def grade_1(campaign: Campaign, trials: Sequence[Trial], *, carried: int, draws:
     """`trials`: every look of the campaign, unsealed, with the series of `series_of()`. `carried`: looks of the campaigns before this one."""
     if campaign.stage != 1:
         raise NotApplicable("stage-2-has-its-own-grade")
+    try:
+        candidates_fit(campaign.specs)                               # also when the row was written by hand
+    except Refused as e:
+        raise NotApplicable(str(e)) from e
     if why := low_n(campaign):
         raise NotApplicable(why)
     counted = [t for t in trials if t.role in COUNTED]
@@ -220,6 +227,7 @@ def grade_1(campaign: Campaign, trials: Sequence[Trial], *, carried: int, draws:
     wanted = [s for s in campaign.specs if s.role in COUNTED]
     books = [_book(done[s.sha256]) for s in wanted if s.sha256 in done]
     candidates = [k for k, b in enumerate(books) if b.trial.role == "candidate"]
+    alone = sum(s.role == "candidate" for s in wanted) == 1
     if not candidates:
         raise NotApplicable("candidate-without-a-result")
     if len({(b.first, len(b.days["taker-1x"])) for b in books}) != 1:
@@ -235,9 +243,27 @@ def grade_1(campaign: Campaign, trials: Sequence[Trial], *, carried: int, draws:
     seeds = [_seed(campaign.campaign_id, what) for what in (*lost, *(f"carried-{k}" for k in range(carried)))]
     found = luck.spa(luck.with_lost_tries(np.column_stack([b.beyond(at) for b in books]), seeds), seed=_seed(campaign.campaign_id, campaign.digest), draws=draws)
     tries = len(books) + len(seeds)
-    grades = tuple(_grade(books[k], at, tested, float(found.p[k]), LINE_1, float(found.distance[k]), tries=tries, alone=len(candidates) == 1) for k in candidates)
-    beside = {"block": found.block, "line_90": found.line_90, "line_95": found.line_95, **_others(books, at, candidates[0], len(seeds), _seed(campaign.campaign_id, "others") % 2**32)}
-    return Verdict(1, campaign.hypothesis, tested[0].isoformat(), tested[1].isoformat(), at.start, tries, len(lost), carried, _power(half, found.line_90), grades, beside)
+    grades = [_grade(books[k], at, tested, float(found.p[k]), LINE_1, float(found.distance[k]), tries=tries, alone=alone) for k in candidates]
+    grades += [Grade("", s.name, False, (Condition("has-a-result", False),), {}) for s in wanted if s.role == "candidate" and s.sha256 not in done]
+    for k, grade in zip(candidates, grades):
+        grade.beside.update(_others(books, at, k, len(seeds), _seed(campaign.campaign_id, "others") % 2**32))
+    _beside_its_parts(campaign, [books[k] for k in candidates], grades)
+    beside = {"block": found.block, "line_90": found.line_90, "line_95": found.line_95}
+    return Verdict(1, campaign.hypothesis, tested[0].isoformat(), tested[1].isoformat(), at.start, tries, len(lost), carried, _power(half, found.line_90), tuple(grades), beside)
+
+
+def _beside_its_parts(campaign: Campaign, books: Sequence[_Book], grades: Sequence[Grade]) -> None:
+    """A combination beside the best of its parts (D21 (4)): one good strategy can carry two empty ones."""
+    parts = {s.sha256: s.strategies for s in campaign.specs}
+    whole = next((k for k, b in enumerate(books) if len(parts[b.trial.spec_sha256]) > 1), None)
+    if whole is None:
+        return
+    singles = [k for k, b in enumerate(books) if len(parts[b.trial.spec_sha256]) == 1]
+    best = max(singles, key=lambda k: grades[k].beside["sharpe_beyond_the_yardstick"], default=None)
+    missing = len(parts[books[whole].trial.spec_sha256]) - len(singles)
+    grades[whole].beside["its_parts"] = {
+        "best": best is not None and grades[best].name, "better_than_the_best": best is not None and
+        grades[whole].beside["sharpe_beyond_the_yardstick"] > grades[best].beside["sharpe_beyond_the_yardstick"], "parts_without_a_result": missing}
 
 
 def _seed(*what: str) -> int:
@@ -297,7 +323,10 @@ SLOW = (".1q.", ".1y.")                                             # in the nam
 def low_n(campaign: Campaign) -> str | None:
     """A choice that hangs on years or quarters was tried on a handful of cases: no number can settle it (S6, Low-N). What only explains, chooses nothing."""
     specs = [json.loads(s.text) for s in campaign.specs if s.role in ("candidate", "registered")]
-    slow = {json.dumps(_slow_part(config), sort_keys=True) for s in specs if (config := s.get("direction_config"))}
+    configs = [s.get("direction_config") for s in specs]
+    slow = {json.dumps(_slow_part(c) if c else None, sort_keys=True) for c in configs}
+    if not any(c and _slow_part(c)[0] for c in configs):             # nobody uses a yearly or quarterly input, so only the weight of Cycle is left
+        slow = {json.dumps(c and c["cycle_influence"], sort_keys=True) for c in configs if c}
     return "not-applicable-low-n" if len(slow) > 1 or any(_lane(s) == "cycle" for s in specs) else None
 
 

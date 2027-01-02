@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from api.analytics.backtest import grades as g
-from api.data.trial_ledger import Campaign, Days, Registered, Trial
+from api.data.trial_ledger import STRATEGIES, Campaign, Days, Registered, Trial
 
 START, DAYS = date(2021, 1, 1), 1_600                                # the second half: 800 days from 12 March 2023
 HALF = DAYS // 2
@@ -161,10 +161,29 @@ def test_a_try_that_failed_first_and_was_done_again_counts_twice():
 
 
 def test_several_candidates_each_with_a_verdict_of_its_own():
-    names = [(spec(n, kind="strategy_book", trend_legs=1), "candidate") for n in "abc"]
+    names = [(book(s), "candidate") for s in STRATEGIES]
     found = g.grade_1(campaign(*names), [trial(t, noise(k, m)) for k, ((t, _), m) in enumerate(zip(names, (14.0, 0.0, 14.0)))], carried=0, **FAST)
     assert [x.passed for x in found.grades] == [True, False, True]
-    assert all("expect" not in x.beside for x in found.grades) and "expect" in one(noise(1, 12.0)).grades[0].beside
+    assert all("expect" not in x.beside and "dsr" in x.beside for x in found.grades) and "expect" in one(noise(1, 12.0)).grades[0].beside
+
+
+def book(*strategies, **more) -> str:
+    return json.dumps({"kind": "strategy_book", **{s: {"rule": {"n": 1}} if s in strategies else None for s in STRATEGIES}} | more)
+
+
+def test_a_combination_stands_beside_its_best_part():
+    """U10 (2), D21 (4): a good one that carries an empty one is not better than the good one alone, and the report says so."""
+    a, b, both = book("trend_legs"), book("strong_weak"), book("trend_legs", "strong_weak")
+    specs, good, empty = [(a, "candidate"), (b, "candidate"), (both, "candidate")], noise(1, 14.0), noise(2, 0.0)
+    parts = [trial(a, good), trial(b, empty)]
+    of = lambda found: found.grades[2].beside["its_parts"]                                   # noqa: E731
+    assert of(g.grade_1(campaign(*specs), [*parts, trial(both, (good + empty) / 2)], carried=0, **FAST)) == {"best": "n", "better_than_the_best": False, "parts_without_a_result": 0}
+    assert of(g.grade_1(campaign(*specs), [*parts, trial(both, noise(3, 20.0))], carried=0, **FAST))["better_than_the_best"]
+    v = g.grade_1(campaign(*specs), [parts[0], trial(both, noise(3, 20.0))], carried=0, **FAST)
+    assert (v.grades[1].beside["its_parts"]["parts_without_a_result"], v.grades[2].passed, v.lost) == (1, False, 1)
+    assert [c.code for c in v.grades[2].conditions] == ["has-a-result"] and "expect" not in v.grades[0].beside     # one of three came through: still chosen from three
+    for wrong in ([specs[0], specs[2]], [(a, "candidate"), (b, "candidate"), (book("trend_legs", "strong_weak").replace('"n": 1', '"n": 2'), "candidate")]):
+        assert answer_of(wrong, [trial(t, good) for t, _ in wrong]) == "combination-after-the-look"
 
 
 def test_the_candidate_decides_also_when_another_is_better():
@@ -216,6 +235,13 @@ def test_a_choice_that_hangs_on_years_gets_no_answer(change, low):
     found = g.low_n(campaign((spec("a", config=config()), "candidate"), (spec("b", config=config(**change)), "registered")))
     assert found == ("not-applicable-low-n" if low else None)
     assert g.low_n(campaign((spec("a", config=config()), "candidate"), (spec("b", config=config(**change)), "explains"))) is None
+
+
+def test_a_choice_between_a_yearly_input_and_none_of_it():
+    plain = dict(inputs=[dict(id="d", source_id="btc.1d.change", lane="ltf", weight=1.0)], boundaries=dict(ltf=0.3), cycle_influence=dict(ltf=0.5))
+    for with_, without, low in ((config(), None, True), (config(), plain, True), (plain, None, False)):
+        found = g.low_n(campaign((spec("a", config=with_), "candidate"), (spec("b", config=without), "registered")))
+        assert found == ("not-applicable-low-n" if low else None)
 
 
 def test_the_cycle_lane_alone_is_too_few_cases():
@@ -282,7 +308,13 @@ def test_what_stands_beside_it():
     assert len(b["two_months"]["blocks"]) == 13 and b["two_months"]["without_the_best"] < b["result"]
     assert b["sharpe_beyond_the_yardstick"] == pytest.approx(12 / 100 * 365 ** 0.5) and b["expect"] == pytest.approx(b["sharpe_beyond_the_yardstick"] * 0.441, rel=1e-2)
     assert g.expected(1.0, 2.0) == pytest.approx(0.4186, abs=1e-4)
-    assert set(v.beside) >= {"block", "line_90", "line_95", "n_raw", "n_eff", "dsr"}
+    assert set(v.beside) == {"block", "line_90", "line_95"} and set(b) >= {"n_raw", "n_eff", "dsr", "pbo"}
+
+
+def test_what_does_not_move_shows_nothing():
+    for flat in (0.0, 10.0):
+        assert g.cosines(np.full(730, flat)) == (0.0, 1.0)
+    assert [len(g._blocks(np.ones(n))["blocks"]) for n in (365, 730)] == [6, 12]
 
 
 def test_the_question_without_lots_keeps_its_promise():

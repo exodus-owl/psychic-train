@@ -5,7 +5,7 @@ The same description on the same load of the store, with the same code and table
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 import datetime as dt
 import hashlib
 import json
@@ -19,7 +19,7 @@ import pyarrow as pa
 
 from api.analytics.backtest import basket, book_report, clock, compass, costs, data, direction_single, engine, margin, market, report, slow_mix, spec as specs, strategy_book
 from api.analytics.backtest.ledger import Account
-from api.analytics.backtest.series import BARS, DAYS
+from api.analytics.backtest.series import BARS, BINANCE_FUNDING, DAYS, OWN_FUNDING
 from api.data import cache
 from api.data.attention.collector_heartbeat import code_version
 from api.data.trial_ledger import Days
@@ -88,7 +88,7 @@ def run(spec: specs.AnySpec, folder: Path, *, walk: type[compass.Compass] = comp
     if spec.ingest_cutoff > (newest := data.newest_run()):
         raise specs.SpecError("ingest-cutoff-required", f"the newest load is {newest}")
     book = margin.TierBook.load()
-    specs.check(spec, lambda name, day: book.at(name, _ms(day))[0][0].leverage)
+    specs.check(spec, book.highest)
     if spec.kind != "strategy_book":
         market.names(spec.instruments, spec.venue)
     start, end = _ms(spec.period.start), _ms(spec.period.end) + market.DAY
@@ -152,10 +152,17 @@ def _head(spec: specs.AnySpec, readings: Sequence[compass.Reading], decisions: i
 
 
 def _signal(spec: specs.AnySpec) -> set[str]:
-    """What the rules read beside the compass: their own bars and funding, and the series a basket follows."""
-    coins = spec.instruments
-    own = {s.format(c) for c in coins for s in (BARS[spec.venue], DAYS[spec.venue])}
-    return own | ({spec.signal.series} if spec.kind == "basket" and isinstance(spec.signal, specs.TargetSeries) else set())
+    """What the rules read beside the compass: bars and funding of every coin, and all the series a basket follows."""
+    def of(coins: Iterable[str], venue: str) -> set[str]:
+        return {s.format(c) for c in coins for s in (BARS[venue], DAYS[venue], *((OWN_FUNDING,) if venue == "hyperliquid" else ()), *BINANCE_FUNDING.values())}
+
+    out = of(spec.instruments, spec.venue)
+    if spec.kind == "basket" and isinstance(spec.signal, specs.TargetSeries):
+        out |= {spec.signal.series, *(sid for step in spec.signal.steps for sid in step.inputs.values())}
+    if spec.kind == "strategy_book":
+        out |= of(spec.spot_season.rule.weights if spec.spot_season else (), strategy_book.SPOT_VENUE)
+        out |= of([spec.compass.coin] if isinstance(spec.compass, specs.Averages) else (), spec.venue)
+    return out
 
 
 def _book(spec: specs.StrategyBook, folder: Path, moments: np.ndarray, times: Sequence[pd.Timestamp], readings: Sequence[compass.Reading],

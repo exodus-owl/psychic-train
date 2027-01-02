@@ -166,6 +166,17 @@ TREND, WEAK, SPOT = book(trend_legs=1), book(strong_weak=2), book(spot_season=3)
 ALL = book(trend_legs=1, strong_weak=2, spot_season=3)
 
 
+def test_what_explains_a_combination_may_stand_beside_it(clock):
+    without = tl.Registered(ALL.text.replace('"ingest_cutoff": 7', '"ingest_cutoff": 7, "compass": null'), "explains", "without the compass")
+    assert register(specs=[TREND, WEAK, SPOT, ALL, without, tl.Registered(without.text.replace("null", "1"), "robustness", "y")])
+
+
+def test_a_book_that_is_no_book_is_refused(clock):
+    odd = tl.Registered(json.dumps({"kind": "strategy_book", "trend_legs": True, "strong_weak": True}), "candidate", "x")
+    with pytest.raises(tl.Refused, match="combination-after-the-look"):
+        register(specs=[TREND, WEAK, odd])
+
+
 @pytest.mark.parametrize("specs", [
     [ALL], [TREND, WEAK, ALL], [TREND, WEAK, book(trend_legs=1, strong_weak=9)], [TREND, WEAK, book("explains", trend_legs=1, strong_weak=2)],
     [TREND, WEAK, SPOT, book(trend_legs=1, strong_weak=2)], [TREND, tl.Registered(WEAK.text, "registered", "x"), book(trend_legs=1, strong_weak=2)]])
@@ -178,8 +189,9 @@ def test_three_strategies_and_the_three_together(clock):
     campaign = register(specs=[TREND, WEAK, SPOT, ALL])
     for spec in (TREND, ALL):
         tried(campaign, spec.sha256)
-    with pytest.raises(tl.Refused, match="too-many"):
-        register(specs=[TREND, WEAK, SPOT, ALL, book(trend_legs=8)])
+    for twice in ([TREND, book(trend_legs=8)], [TREND, WEAK, SPOT, ALL, book(trend_legs=8)], [book(trend_legs=8), TREND, WEAK, book(trend_legs=1, strong_weak=2)]):
+        with pytest.raises(tl.Refused, match="one-candidate-per-strategy"):                  # four versions of one strategy are not four strategies
+            register(specs=twice)
     with pytest.raises(tl.Refused, match="one-candidate"):
         register(specs=[TREND, tl.Registered("a", "candidate", "x")])
 
@@ -199,6 +211,18 @@ def test_who_has_seen_a_part_may_not_combine_it_any_more(clock, seen):
     q.finish(job.job_id, "w", error_code="x")
     tried(waiting, WEAK.sha256)                                                              # a part by itself stays open
     assert register(stage=2, specs=[TREND, WEAK, book(trend_legs=1, strong_weak=2)])          # new days have been seen by nobody
+
+
+def test_no_decision_while_somebody_is_still_looking(clock):
+    campaign, job = register(), taken()
+    with q.looking(job, campaign, A):
+        with pytest.raises(tl.Refused, match="another-look-is-open"), q.ledger() as con:
+            tl.report(con, now=NOW, campaign_id=campaign, kind="decision", method={}, results={})
+        with q.ledger() as con:
+            tl.report(con, now=NOW, campaign_id=campaign, kind="note", method={}, results={})
+        q.finish(job.job_id, "w", error_code="x")
+    with q.ledger() as con:
+        tl.report(con, now=NOW, campaign_id=campaign, kind="decision", method={}, results={})
 
 
 def test_after_the_decision_a_campaign_is_closed(clock):
