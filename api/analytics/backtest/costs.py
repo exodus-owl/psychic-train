@@ -28,12 +28,13 @@ class Cell(NamedTuple):
 
     def fee(self, market: str = "perp", venue: str = "hyperliquid") -> float:
         if self.role == "half":
-            return (FEES[venue, market, "taker"] + FEES[venue, market, "maker"]) / 2
+            maker = FACTOR["maker_share"]
+            return (1 - maker) * FEES[venue, market, "taker"] + maker * FEES[venue, market, "maker"]
         return FEES[venue, market, self.role]
 
     def slip(self, spread_bps: float) -> float:
         """Half the spread, as a share of the price."""
-        part = {"taker": 1.0, "half": 0.5, "maker": 0.0}[self.role]
+        part = {"taker": 1.0, "half": 1 - FACTOR["maker_share"], "maker": 0.0}[self.role]
         return part * self.times * spread_bps / 2 / 10_000
 
 

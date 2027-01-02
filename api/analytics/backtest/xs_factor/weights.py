@@ -121,6 +121,8 @@ def targets(spec: XsFactor, moments: Sequence[int], scores: Scores) -> list[Targ
             if any(x is not None and most is not None and x > most for x in limits):
                 codes.append("cap-relaxed")
         formed[j] = True
+        betas = _betas(scores, k, list(books[j]))
+        gap = sum(w * betas[c] for c, w in books[j].items() if c in betas) if books[j] and len(betas) == len(books[j]) else None
         held = {c for b in books for c in b}
         weights = {c: w for c in sorted(held) if (w := sum(b.get(c, 0.0) for b in books) / parts)}
         now = sides[j]
@@ -128,16 +130,18 @@ def targets(spec: XsFactor, moments: Sequence[int], scores: Scores) -> list[Targ
             "part": j, "universe": n, "formed": sum(formed), "code": " ".join(codes) or None, "long": sum(s > 0 for s in now.values()), "short": sum(s < 0 for s in now.values()),
             "enter": sum(c not in before for c in now), "leave": sum(c not in now for c in before), "flip": sum(before.get(c, s) != s for c, s in now.items()),
             "in_band": sum(c in before and before[c] == s and scores.fifth[k][scores.coins.index(c)] != (5 if s > 0 else 1) for c, s in now.items()),
-            "largest_weight": max((x for x in limits if x is not None), default=None), "beta": gaps,
+            "largest_weight": max((x for x in limits if x is not None), default=None), "beta": gaps, "beta_gap_btc": gap, "gross": sum(abs(w) for w in books[j].values()),
             "without_a_number": int(scores.nulls[k]), "not_known_yet": int(scores.late[k]), **_spread(scores.raw[k][inside])}))
     return out
 
 
 def _betas(scores: Scores, k: int, names: Sequence[str]) -> dict[str, float]:
-    """Against Bitcoin, over daily returns. A coin without one is not bought, the others are (spec 8.9)."""
-    if HEDGE not in scores.coins:
+    """Against Bitcoin, over daily returns. Without the close of the last day there is none. A coin without one is not bought when there is a hedge,
+    the others are (spec 8.9)."""
+    if HEDGE not in scores.coins or not math.isfinite(scores.days[k][-1, scores.coins.index(HEDGE)]):
         return {}
     against = log_returns(scores.days[k][:, scores.coins.index(HEDGE)])[1:]
+    names = [c for c in names if math.isfinite(scores.days[k][-1, scores.coins.index(c)])]
     found = {c: beta_of(log_returns(scores.days[k][:, scores.coins.index(c)])[1:], against, BETA_DAYS) for c in names}
     return {c: b for c, b in found.items() if math.isfinite(b)}
 

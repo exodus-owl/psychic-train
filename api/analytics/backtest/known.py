@@ -11,7 +11,7 @@ from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
-from api.analytics.backtest.data import history
+from api.analytics.backtest.data import history, in_ms
 
 MINUTE = 60_000
 AT_ONCE = 80                                                         # series per question to the store
@@ -36,7 +36,7 @@ class Table:
         self.when = np.full(size, -1, "int64")
         self._late: dict[int, list[_Late]] = {}
         self._all: list[_Late] = []
-        self._arrays: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+        self._arrays: tuple[np.ndarray, ...] | None = None
 
     @property
     def axis(self) -> np.ndarray:
@@ -52,12 +52,13 @@ class Table:
         self._late = {}
         for x in sorted(self._all, key=lambda x: (x.from_decision, x.known)):
             self._late.setdefault(x.row, []).append(x)
-        self._arrays = tuple(np.array([getattr(x, f) for x in self._all], "int64") for f in ("at", "from_decision", "known")) if self._all else None
+        self._arrays = tuple(np.array([getattr(x, f) for x in self._all], "int64") for f in ("at", "from_decision", "known")) + (np.isfinite([x.value for x in self._all]),) if self._all else None
+        self.value.setflags(write=False)                             # a window is a view: nobody may change what another decision reads
         return self
 
     def _put(self, name: str, rows: pd.DataFrame) -> None:
         row = self.names[name]
-        at, when = (rows[c].to_numpy("datetime64[ms]").astype("int64") for c in ("event_ts_utc", "effective_ts"))
+        at, when = rows["event_ts_utc"].to_numpy("datetime64[ms]").astype("int64"), in_ms(rows["effective_ts"])
         value = np.where(rows["quality_flag"].eq("absent").to_numpy(), np.nan, rows["value"].to_numpy("float64"))
         order = np.argsort(when, kind="stable")
         at, when, value = at[order], when[order], value[order]
@@ -68,8 +69,11 @@ class Table:
         knows = np.searchsorted(self.times, when)                                                  # the first that did
         ok = (place >= 0) & (place < self.value.shape[1]) & (first < len(self.times))
         early = ok & (knows <= first)
-        self.value[row, place[early]] = value[early]
-        np.maximum.at(self.when, place[early], when[early])
+        newest = np.flatnonzero(early)[::-1]                         # of several versions in time only the newest
+        newest = newest[np.unique(place[newest], return_index=True)[1]]
+        self.value[row, place[newest]] = value[newest]
+        there_is = newest[np.isfinite(value[newest])]                # what was taken back says nothing
+        np.maximum.at(self.when, place[there_is], when[there_is])
         for j in np.flatnonzero(ok & ~early & (knows < len(self.times))):
             self._all.append(_Late(row, int(place[j]), int(knows[j]), float(value[j]), int(when[j])))
 
@@ -79,6 +83,8 @@ class Table:
 
     def window(self, name: str, k: int, last: int, size: int) -> np.ndarray:
         """The `size` places up to `last`, as they were known at decision `k`. NaN for a name that the store does not have."""
+        if last > self.closed(k) or last - size + 1 < 0:
+            raise ValueError(f"places {last - size + 1} to {last} are not all over at decision {k}")
         row = self.names.get(name)
         if row is None:
             return np.full(size, np.nan)
@@ -91,11 +97,12 @@ class Table:
         return out
 
     def known(self, k: int, last: int, size: int) -> int | None:
-        """When the newest row of these places became known, over all series."""
+        """When the newest row of these places became known, over all series. A row that was taken back or replaced later may still count: never
+        earlier than what was used, and never after the decision."""
         first = last - size + 1
         newest = int(self.when[first:min(last, self.closed(k)) + 1].max(initial=-1))
         if self._arrays is not None:
-            at, since, when = self._arrays
-            mine = when[(since <= k) & (at >= first) & (at <= last)]
+            at, since, when, there_is = self._arrays
+            mine = when[(since <= k) & (at >= first) & (at <= last) & there_is]
             newest = max(newest, int(mine.max(initial=-1)))
         return None if newest < 0 else newest

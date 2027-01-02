@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import replace
 import datetime as dt
 import hashlib
 import json
@@ -200,9 +199,9 @@ def _factor(spec: specs.XsFactor, folder: Path, moments: np.ndarray, times: Sequ
     if about["share_not_known_yet"] > MOST_NOT_KNOWN:
         raise specs.SpecError("too-much-came-late", f"{about['share_not_known_yet']:.1%} of the coins had no newest bar yet at their decision")
     between()
-    quiet = market.several(traded, spec.venue, start, end, ingest_cutoff=spec.ingest_cutoff, token=token, fours=True)
+    quiet = market.several(traded, spec.venue, start, end, ingest_cutoff=spec.ingest_cutoff, token=token, decided_at=spec.decision_time.hour)
     saturday = ((start // market.DAY + np.arange((end - start) // market.HOUR + 1) // 24 + 3) % 7) >= weights.SATURDAY
-    weekend = market.Market(quiet.start, {c: replace(h, spread=np.where(saturday, costs.FACTOR["weekend_times"] * h.spread, h.spread)) for c, h in quiet.legs.items()})
+    weekend = quiet.wider(saturday, costs.FACTOR["weekend_times"])
     days = (end - start) // market.DAY
     exact = spec.sizing.mode == "fixed_notional"
     held, notes = slow_mix.Positions(start, days, spec.initial_equity if exact else None), []
@@ -238,10 +237,11 @@ def _factor(spec: specs.XsFactor, folder: Path, moments: np.ndarray, times: Sequ
     at = [k for k, w in enumerate(wanted) if w]
     tables["decisions"] = table.assign(known_ms=pd.array([scores.known_ms[k] for k in at], "Int64"), left_by_the_dead_zone=pd.array([left.get(k) for k in at], "Float64"))
     tables["weights"] = pd.DataFrame([(int(t), c, x) for t, w in zip(moments, wanted) if w for c, x in w.weights.items()], columns=["t_ms", "coin", "weight"])
-    marks = {*MARKS, *headline.marks}
+    coarse = {"fill-4h": sum(h.fours for h in quiet.legs.values()), "fill-1d": sum(h.days_only for h in quiet.legs.values())}            # hours times coins
+    marks = {*MARKS, *headline.marks, *(m for bar in ("4h", "1d") if coarse[f"fill-{bar}"] for m in (f"fill-{bar}", f"oracle-proxy-{bar}", f"liquidation-check-{bar}"))}
     result = {**_head(spec, [], len(times)), "factor": spec.factor.name, "marks": sorted(marks), "results": found, "yardsticks": beside, "legs": legs, "about_the_decisions": about,
               "jumps_against_a_short": of_factor.jumps(headline, quiet), "coins_traded": len(traded),
-              "coarse_bars": {"fill-4h": sum(h.fours for h in quiet.legs.values()), "fill-1d": sum(h.days_only for h in quiet.legs.values())}}
+              "coarse_bars": coarse}
     return _write(folder, tables, result, series, start, record)
 
 

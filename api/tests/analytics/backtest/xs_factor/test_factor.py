@@ -1,19 +1,18 @@
 """The momentum factor on made-up prices. Hand-made tables for the rules; a store of fourteen coins for the whole road."""
 from __future__ import annotations
 
-from collections import Counter
 import json
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from api.analytics.backtest import campaigns, clock, costs, market, run as runs, spec as specs
+from api.analytics.backtest import campaigns, clock, costs, engine, market, run as runs, spec as specs
 from api.analytics.backtest.ledger import Account
 from api.analytics.backtest.spec import SpecError
 from api.analytics.backtest.xs_factor import panel, report, weights
-from api.analytics.backtest.xs_factor.rules import REGISTERED, WITHOUT, Factor
-from api.data import cache, catalog_store as cs
+from api.analytics.backtest.xs_factor.rules import REGISTERED, WITHOUT
+from api.data import catalog_store as cs
 from api.scripts import made_up_store as made
 from api.tests.analytics.backtest.conftest import copy_of, reading
 
@@ -26,22 +25,31 @@ CORRECTED = ("C03", pd.Timestamp("2026-06-08T08:00Z"))
 PERIOD = dict(start="2026-04-01", end="2026-06-14")
 
 
-def _store(folder):
+def _prices():
+    """Every coin with its hours: open, high, low, close, volume, and what an hour of holding cost."""
     rng = np.random.default_rng(7)
     grid = pd.date_range(START, END, freq="h", inclusive="left")
-    common, raw = rng.normal(0, 0.004, len(grid)), {}
+    common = rng.normal(0, 0.004, len(grid))
     for i, coin in enumerate(COINS):
         drift = 0.0 if coin == "BTC" else (i - 7) * 8e-5             # strong and weak coins
         close = (100.0 + i) * np.exp(np.cumsum(common + rng.normal(drift, 0.004 + 0.0004 * i, len(grid))))
         bars = pd.DataFrame({"open": np.r_[close[0], close[:-1]], "close": close, "volume": rng.lognormal(8 - i / 4, 0.3, len(grid))}, index=grid)
         bars["high"], bars["low"] = bars[["open", "close"]].max(axis=1) * 1.002, bars[["open", "close"]].min(axis=1) * 0.998
         bars = bars[:GONE_AT - HOUR] if coin == GONE else bars[LISTED:] if coin == YOUNG else bars
-        how = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
+        yield coin, bars, pd.Series(rng.normal(1e-5, 2e-5, len(bars)), bars.index)
+
+
+HOW = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
+
+
+def _store(folder):
+    raw, how = {}, HOW
+    for coin, bars, paid in _prices():
         for field in how:
             raw[f"ohlcv:hyperliquid-perp-all:{coin}:1h:{field}"] = bars[field][HOURS_FROM:]
             for step, name in (("4h", "4h"), ("1D", "1d")):
                 raw[f"ohlcv:hyperliquid-perp-all:{coin}:{name}:{field}"] = bars[field].resample(step).agg(how[field])
-        raw[f"funding:hyperliquid-perp-all:{coin}:1h:rate"] = pd.Series(rng.normal(1e-5, 2e-5, len(bars)), bars.index)
+        raw[f"funding:hyperliquid-perp-all:{coin}:1h:rate"] = paid
     now = cs._now
     with made.opened(folder):
         cs.lake_root().mkdir(parents=True)
@@ -150,7 +158,7 @@ def by_hand(spec, raw, *, vol=None, inside=None, days=None):
     inside = np.ones(raw.shape, bool) if inside is None else inside
     k, n = raw.shape
     return panel.Scores(tuple(spec.coins), inside, raw, cross.pct_rank(raw, inside, cross.PctRank()).fields["share"], cross.quantile_bin(raw, inside, cross.QuantileBin()).fields["bin"],
-                        np.ones(raw.shape) if vol is None else vol, np.full(raw.shape, 100.0), np.zeros(k, int), np.empty((k, 0, n)) if days is None else days, [None] * k, np.zeros(k, int))
+                        np.ones(raw.shape) if vol is None else vol, np.full(raw.shape, 100.0), np.zeros(k, int), np.full((k, 91, n), np.nan) if days is None else days, [None] * k, np.zeros(k, int))
 
 
 def moments_of(spec):
@@ -269,7 +277,7 @@ def test_a_replay_of_the_first_version(store, tmp_path):
         spec = a_factor("M1", runs.data.newest_run())
         got = runs.run(spec, tmp_path / "one")
         again = runs.run(spec, tmp_path / "two")
-        quiet = market.several(["C01"], "hyperliquid", *(int(pd.Timestamp(d, tz="UTC").value // 1_000_000) for d in ("2026-04-01", "2026-06-15")), ingest_cutoff=spec.ingest_cutoff, fours=True)
+        quiet = market.several(["C01"], "hyperliquid", *(int(pd.Timestamp(d, tz="UTC").value // 1_000_000) for d in ("2026-04-01", "2026-06-15")), ingest_cutoff=spec.ingest_cutoff, decided_at=17)
     assert json.dumps(got) == json.dumps(again)
     assert got["factor"] == "M1" and len(got["results"]) == 12 and next(iter(got["results"])) == "taker-1x" and "slow-mix" in got["yardsticks"]
     cost = {name: r["costs"] for name, r in got["results"].items()}
@@ -282,6 +290,8 @@ def test_a_replay_of_the_first_version(store, tmp_path):
     assert got["about_the_decisions"]["not_known_yet"] == 1 and got["about_the_decisions"]["decisions_that_moved"] == 75
     table = pd.read_parquet(tmp_path / "one" / "decisions.parquet")
     assert table["left_by_the_dead_zone"].sum() > 0 and table["formed"].tolist()[:8] == [1, 2, 3, 4, 5, 6, 7, 7] and (table["known_ms"] <= table["t_ms"]).all()
+    assert {"fill-4h", "oracle-proxy-4h", "liquidation-check-4h"} <= set(got["marks"]) and "fill-1d" not in got["marks"]
+    assert table["beta_gap_btc"].abs().max() < 1 and table["gross"].iloc[0] == pytest.approx(1.0)
     assert quiet.legs["C01"].fours == 19 * 24 and got["coarse_bars"]["fill-4h"] > 0
     weight = pd.read_parquet(tmp_path / "one" / "weights.parquet").groupby("t_ms")["weight"].agg(lambda w: w.abs().sum())
     assert weight.iloc[7:].between(0.5, 1 + 1e-9).all()
@@ -289,6 +299,65 @@ def test_a_replay_of_the_first_version(store, tmp_path):
     hour, end = pd.to_datetime(fills["t_ms"], unit="ms").dt.hour, fills["t_ms"].max()
     forced = head["counts"]["settled"] + head["counts"].get("liquidations", 0)
     assert int(((hour != 18) & (fills["t_ms"] != end)).sum()) == forced                                # else the first open after the decision
+
+
+def test_a_replay_on_binance_with_days_alone(tmp_path):
+    """Decided at one o'clock on the bar that closed at midnight, filled at the next midnight; paid every eight hours."""
+    raw = {}
+    for coin, bars, paid in _prices():
+        raw |= {f"ohlcv:binance-usdm:{coin}USDT:1d:{f}": bars[f].resample("1D").agg(how) for f, how in HOW.items()}
+        raw[f"funding:binance-usdm:{coin}USDT:8h:rate"] = paid.resample("8h").sum()
+    with made.opened(tmp_path / "binance"):
+        cs.lake_root().mkdir(parents=True)
+        (cs.lake_root() / made.MARK).write_text("made up\n", encoding="utf-8")
+        cs.append_batch("raw_exchange", made._batch(raw, None, END, "backfill"), knowledge_ts_utc=None, source_version_base=f"{made.MADE_UP}7", run_meta={"dataset_id": made.DATASET})
+        spec = a_factor("M1", runs.data.newest_run(), venue="binance", decision_time="01:00:00")
+        got = runs.run(spec, tmp_path / "one")
+        slow = [panel.of_moment(spec, t) for t in times_of(spec)[::15]]
+        fast = panel.scores(spec, times_of(spec))
+    for one, k in zip(slow, range(0, len(fast.inside), 15)):
+        np.testing.assert_array_equal(fast.share[k], one.share[0])
+    fills = pd.read_parquet(tmp_path / "one" / "fills.parquet")
+    close = raw["ohlcv:binance-usdm:BTCUSDT:1d:close"]
+    mine = fills[(fills["leg"] == "BTC") & (fills["t_ms"] < fills["t_ms"].max())]
+    assert len(mine) and set(pd.to_datetime(mine["t_ms"], unit="ms").dt.hour) == {2}
+    np.testing.assert_allclose(mine["price"], close.reindex(pd.to_datetime(mine["t_ms"], unit="ms", utc=True).dt.normalize()))
+    assert "fill-1d" in got["marks"] and got["coarse_bars"]["fill-4h"] == 0 and got["results"]["taker-1x"]["funding"] != 0
+
+
+def test_both_sides_add_up_when_a_coin_is_opened_and_closed_by_force_in_one_hour():
+    fills = [engine.Fill(5, "A", 10.0, 1.0), engine.Fill(5, "A", -10.0, 0.5), engine.Fill(9, "A", -3.0, 1.0), engine.Fill(7, "BTC", 2.0, 1.0)]
+    rows = pd.DataFrame([(5, "A", "price", -5_000_000), (5, "A", "fee", -1_000), (9, "A", "price", 2_000_000), (6, "A", "price", 0), (7, "BTC", "price", 1_000_000)],
+                        columns=["t_ms", "leg", "kind", "micro"])
+    run = type("Run", (), {"fills": fills})()
+    got = report.legs(run, rows, None)
+    assert got["long"]["result"] == pytest.approx(-4.001) and got["short"]["result"] == pytest.approx(2.0)
+    assert report.legs(run, rows, "BTC") == {"long": {"price": -3.0, "funding": 0.0, "costs": -0.001, "result": -3.001}, "hedge": {"price": 1.0, "funding": 0.0, "costs": 0.0, "result": 1.0}}
+
+
+def test_a_rate_above_the_cap_of_a_coin_that_is_never_traded_stops_everything(store, monkeypatch):
+    with reading(store):
+        spec, real = a_factor("M1", runs.data.newest_run()), panel.history
+
+        def high(*a, **k):
+            rows = real(*a, **k).rows.copy()
+            rows.loc[rows["series_id"].astype(str).eq("funding:hyperliquid-perp-all:C14:1h:rate"), "value"] = 0.06
+            return type("H", (), {"rows": rows})
+        monkeypatch.setattr(panel, "history", high)
+        with pytest.raises(panel.funding.FundingIntegrityError, match="C14"):
+            panel.scores(spec, times_of(spec))
+
+
+def test_what_counts_as_late():
+    """Only a first arrival that came too late; a correction of what was known, and a second late version, do not count again."""
+    spec = a_factor("M1")
+    clock_ = panel._clock(spec, np.array([int(pd.Timestamp(f"2026-05-{d:02d}T17:00Z").value // 1_000_000) for d in (10, 11, 12)], "int64"))
+    close = np.full((len(clock_.bars), 2), np.nan)
+    close[clock_.row[1], 0] = 1.0                                    # known in time
+    grid = panel._Grid(close, close.copy(), close.copy(), np.full((len(clock_.days), 2), np.nan), np.full((len(clock_.days), 2), np.nan), np.full((len(clock_.hours), 2), np.nan))
+    late = [panel._Late(2, "close", int(clock_.row[1]), 0, 2.0, 0), panel._Late(2, "close", int(clock_.row[1]), 1, 2.0, 0), panel._Late(3, "close", int(clock_.row[1]), 1, 3.0, 0),
+            panel._Late(3, "high", int(clock_.row[2]), 1, 3.0, 0)]
+    assert panel._waiting(clock_, grid, late).tolist() == [[False, False], [False, True], [False, True]]
 
 
 def test_all_versions_run(store, tmp_path):

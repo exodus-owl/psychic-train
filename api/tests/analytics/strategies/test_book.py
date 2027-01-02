@@ -55,7 +55,7 @@ def test_a_reduction_that_was_refused_is_asked_again():
     same = settled(first.memory, A, first.orders[0], goal=5.0, held=10.0, was_there=True)
     assert [o.ask for o in ask(day(state="down"), same, held).orders] == [Ask(size=5.0, stop=10.0)]
     part = settled(first.memory, A, first.orders[0], goal=5.0, held=8.0, was_there=True)                            # 2 of the 5 were sold
-    assert [o.ask.size for o in ask(day(state="down"), part, {A: 8.0}).orders] == [pytest.approx(4.0)]              # half of what it now is
+    assert [o.ask.size for o in ask(day(state="down"), part, {A: 8.0}).orders] == [pytest.approx(5.0)]              # still down to the same 5
     done = settled(first.memory, A, first.orders[0], goal=5.0, held=5.0, was_there=True)
     assert ask(day(state="down"), done, {A: 5.0}).orders == () and done.legs[A].room == 0.5
 
@@ -65,8 +65,43 @@ def test_a_close_that_failed_is_asked_again():
     first = ask(day(falls), memory, {A: 10.0})
     assert [o.ask for o in first.orders] == [Ask()]
     left = settled(first.memory, A, first.orders[0], goal=0.0, held=4.0, was_there=True)
-    assert left.legs[A].size == pytest.approx(0.12) and [o.ask for o in ask(day(falls), left, {A: 4.0}).orders] == [Ask()]
+    assert left.legs[A].position == pytest.approx(0.12) and [o.ask for o in ask(day(falls), left, {A: 4.0}).orders] == [Ask()]
     assert settled(left, A, first.orders[0], goal=0.0, held=0.0, was_there=True) == Memory({}, {A: 1})
+
+
+def test_more_than_was_asked_counts_as_held():
+    """A better price than the last one: eleven coins for the dollars of ten."""
+    got = ask(day())
+    more = settled(got.memory, A, got.orders[0], goal=10.0, held=11.0, was_there=True)
+    assert more.legs[A].position == pytest.approx(0.33) and ask(day(), more, {A: 11.0}).orders == ()
+    half = bought()._replace(legs={A: bought().legs[A]._replace(room=0.5)})
+    larger = books.Order(A, Ask(size=10.0, stop=10.0), 5.0, half.legs[A], bought().legs[A])
+    assert settled(half, A, larger, goal=10.0, held=12.0, was_there=True).legs[A].position == pytest.approx(0.36)
+    assert settled(half, A, larger, goal=10.0, held=7.0, was_there=True).legs[A].position == pytest.approx(0.21)
+
+
+def test_a_turn_to_the_other_side_in_one_step():
+    long = bought().legs[A]
+    short = long._replace(side=-1, stop=20.0)
+    turn = books.Order(A, Ask(size=-10.0, stop=20.0), 10.0, long, short)
+    memory = Memory({A: long}, {})
+    assert settled(memory, A, turn, goal=-10.0, held=4.0, was_there=True).legs[A] == long._replace(room=pytest.approx(0.4))        # only a part of the long went
+    there = settled(memory, A, turn, goal=-10.0, held=-5.0, was_there=True).legs[A]
+    assert there.side == -1 and there.size == pytest.approx(short.size / 2)
+
+
+def test_a_side_that_nobody_asked_for_is_refused():
+    """A stop and a close that were both filled leave ten coins on the other side."""
+    memory, close = bought(), books.Order(A, Ask(), 10.0, bought().legs[A], None)
+    for order, goal in ((close, 0.0), (close, None), (None, None)):
+        with pytest.raises(SettingError, match="nobody asked for"):
+            settled(memory, A, order, goal=goal, held=-10.0, was_there=True)
+    assert settled(memory, A, close, goal=None, held=4.0, was_there=True).legs[A].position == pytest.approx(0.12)                  # a close never counts as done
+
+
+def test_a_blocked_trade_of_another_strategy_is_not_followed():
+    leg = bought().legs[A]
+    assert books.followed(BOOK, day(), NOTHING, {}, 1000.0, [books.Blocked("strong_weak", "A", leg, 150.0)], braking=False).orders == ()
 
 
 def test_a_stop_ends_a_leg_without_an_order_and_a_strange_position_is_refused():

@@ -14,7 +14,8 @@ from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
-from api.analytics.backtest.data import decision_frame, history, there
+from api.analytics.backtest import funding
+from api.analytics.backtest.data import decision_frame, history, in_ms, there
 from api.analytics.backtest.series import BINANCE_FUNDING, DAYS, FOURS, OWN_FUNDING, Venue
 from api.analytics.backtest.spec import SpecError, XsFactor
 from api.analytics.transforms.causal.xs import cross
@@ -23,6 +24,7 @@ from api.analytics.transforms.panel import Panel, PanelStep, SizeMask, panel_pip
 HOUR, DAY = 3_600_000, 86_400_000
 AGE, ACTIVE, FEWEST = 60, (30, 24), 10                               # days since the first trade; 24 of the last 30 days; coins at least
 VOL_DAYS, FUNDING_HOURS, BETA_DAYS = 30, 120, 90
+LOOK = pd.Timedelta(days=1)                                          # past the last decision: only to count what came late for it
 AT_ONCE = 20                                                         # coins per question to the store
 LISTED = 1_567_296_000_000                                           # 1 September 2019, before the first contract of either exchange
 HYPERPS = json.loads(Path(__file__).with_name("hyperps.json").read_text(encoding="utf-8"))["names"]
@@ -38,9 +40,9 @@ class Scores(NamedTuple):
     vol: np.ndarray                                                  # per bar, not below the floor of that moment
     close: np.ndarray                                                # the last close that was known, for every coin that has one
     nulls: np.ndarray                                                # coins of the universe that fell out for a missing number
-    days: np.ndarray                                                 # [decision, 91 days, coin]: daily closes, for the beta; empty without a hedge
+    days: np.ndarray                                                 # [decision, 91 days, coin]: daily closes, for the beta
     known_ms: list[int | None]
-    late: np.ndarray                                                 # coins whose newest bar came only after the decision
+    late: np.ndarray                                                 # coins that took part the day before and now fell out: something of theirs came only after the decision
 
 
 class _Grid(NamedTuple):
@@ -87,19 +89,35 @@ def scores(spec: XsFactor, times: Sequence[pd.Timestamp]) -> Scores:
     """All decisions of a replay."""
     t = np.array([int(x.value // 1_000_000) for x in times], "int64")
     clock = _clock(spec, t)
-    grid, late, known = _read(spec, clock, lambda ids, start: history(ids, times[-1], ingest_cutoff=spec.ingest_cutoff, start=start, availability="exchange_close").rows)
-    starts = sorted({0, *(x.from_row for x in late)})
+    grid, late, known = _read(spec, clock, lambda ids, start: history(ids, times[-1] + LOOK, ingest_cutoff=spec.ingest_cutoff, start=start, availability="exchange_close").rows)
+    waiting = _waiting(clock, grid, late)                            # before the grid is filled further
+    starts = sorted({0, *(x.from_row for x in late if x.from_row < len(t))})
     parts = []
     for a, b in zip(starts, (*starts[1:], len(t))):
         for x in late:
             if x.from_row == a:
                 getattr(grid, x.what)[x.at, x.coin] = x.value
         parts.append(_table(spec, clock, grid, a, b))
-    waiting = np.zeros(len(t), "int64")
+    columns = [np.concatenate([p[i] for p in parts]) for i in range(len(parts[0]))]
+    inside = columns[0]
+    waiting[1:] &= inside[:-1] & ~inside[1:]
+    waiting[0] = False                                               # nobody knows who took part the day before
+    return Scores(tuple(spec.coins), *columns, known, waiting.sum(axis=1))
+
+
+def _waiting(clock: _Clock, grid: _Grid, late: list[_Late]) -> np.ndarray:
+    """Per decision the coins of which something was not known yet: its first version came later. A correction of what was known does not count."""
+    out, seen = np.zeros((len(clock.times), grid.close.shape[1]), bool), set()
+    ends, day = (clock.bars[clock.row] + clock.step - clock.hours[0]) // HOUR, _day_rows(clock, 0, len(clock.times))
     for x in late:
-        if x.what == "close":
-            waiting[:x.from_row] += clock.row[:x.from_row] == x.at
-    return Scores(tuple(spec.coins), *(np.concatenate([p[i] for p in parts]) for i in range(len(parts[0]))), known, waiting)
+        cell = (x.what, x.at, x.coin)
+        if cell in seen or np.isfinite(getattr(grid, x.what)[x.at, x.coin]):
+            continue
+        seen.add(cell)
+        before = slice(0, x.from_row)
+        rows = (ends[before] >= x.at) & (ends[before] < x.at + FUNDING_HOURS) if x.what == "paid" else day[before] == x.at if x.what.startswith("day_") else clock.row[before] == x.at
+        out[before, x.coin] |= rows
+    return out
 
 
 def of_moment(spec: XsFactor, time: pd.Timestamp) -> Scores:
@@ -156,9 +174,11 @@ def _read(spec: XsFactor, clock: _Clock, read: Callable[[list[str], pd.Timestamp
 def _put(spec: XsFactor, clock: _Clock, grid: _Grid, late: list[_Late], known: np.ndarray, coin: int, sid: str, names, paid, rows: pd.DataFrame) -> None:
     at = rows["event_ts_utc"].to_numpy("datetime64[ms]").astype("int64")
     value = rows["value"].to_numpy("float64")
-    when = rows["effective_ts"].to_numpy("datetime64[ms]").astype("int64")
+    when = in_ms(rows["effective_ts"])
     if "quality_flag" in rows:
         value = np.where(rows["quality_flag"].eq("absent").to_numpy(), np.nan, value)
+    if sid == OWN_FUNDING.format(spec.coins[coin]) and (np.abs(value) > funding.cap_at(at + HOUR)).any():
+        raise funding.FundingIntegrityError(f"{sid}: a rate above the cap of its day")
     if sid in paid:                                                  # a payment of `hours` hours is the same share for each of them
         every = paid[sid]
         at = np.concatenate([at + (k + 1) * HOUR for k in range(every)])
@@ -182,7 +202,7 @@ def _put(spec: XsFactor, clock: _Clock, grid: _Grid, late: list[_Late], known: n
         ok = (where >= 0) & (where < len(axis)) & (needed < len(clock.times)) & ((at - axis[0]) % size == 0)
         in_time = ok & (reached <= needed)
         getattr(grid, what)[where[in_time], coin] = value[in_time]
-        for j in np.flatnonzero(ok & ~in_time & (reached < len(clock.times))):
+        for j in np.flatnonzero(ok & ~in_time):                      # from a row past the last decision: it only counts as late
             late.append(_Late(int(reached[j]), what, int(where[j]), coin, float(value[j]), int(when[j])))
     used = np.maximum(needed, reached)
     np.maximum.at(known, used[used < len(known)], when[used < len(known)])
@@ -234,7 +254,7 @@ def _table(spec: XsFactor, clock: _Clock, grid: _Grid, a: int, b: int) -> tuple[
         wins = cross.ZscoreWinsor()
         score = cross.zscore_winsor(raw, inside, wins).fields["z"] - spec.factor.lambda_carry * cross.zscore_winsor(carry, inside, wins).fields["z"]
     share, fifth = cross.pct_rank(score, inside, cross.PctRank()).fields["share"], cross.quantile_bin(score, inside, cross.QuantileBin()).fields["bin"]
-    days = np.stack([grid.day_close[i - BETA_DAYS:i + 1] for i in _day_rows(clock, a, b)]) if spec.factor.hedge == "btc_beta" else np.empty((b - a, 0, len(spec.coins)))
+    days = np.stack([grid.day_close[i - BETA_DAYS:i + 1] for i in _day_rows(clock, a, b)])
     return inside, raw, share, fifth, floored, _last(close, rows), nulls, days
 
 

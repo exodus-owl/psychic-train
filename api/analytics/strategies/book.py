@@ -121,6 +121,10 @@ def settled(memory: Memory, key: Key, order: Order | None, *, goal: float | None
     is not known and all of it counts as filled. `was_there`: a position that was opened and is gone again: a stop, or the exchange."""
     legs, last = dict(memory.legs), dict(memory.last)
     leg = legs.pop(key, None)
+    sides = {x.side for x in (leg, order.after if order else None) if x is not None}
+    check(not held or any(side * held > 0 for side in sides), f"a position on a side that nobody asked for: {key}")
+    if order is not None and order.after is None:
+        goal = 0.0
     if not held:
         leg = leg or (order.after if order and was_there else None)
         if leg is not None:
@@ -130,10 +134,10 @@ def settled(memory: Memory, key: Key, order: Order | None, *, goal: float | None
         legs[key] = leg
     elif goal is None or abs(held - goal) <= SAME * abs(goal):
         legs[key] = order.after
-    elif abs(held) < abs(goal):                                      # the rest of what opens or enlarges is not chased
+    elif goal * held > 0 and (goal * order.had <= 0 or abs(goal) > abs(order.had)):                                 # opened or enlarged: what is missing is not chased, what is too much counts
         legs[key] = order.after._replace(size=order.after.size * held / goal)
-    else:                                                            # what closes or becomes smaller is asked again
-        legs[key] = order.before._replace(size=order.before.size * held / order.had)
+    else:                                                            # what closes or becomes smaller is asked again, to the same goal
+        legs[key] = order.before._replace(room=order.before.room * held / order.had)
     return Memory(legs, last)
 
 
@@ -216,7 +220,7 @@ def followed(book: Book, now: Seen, memory: Memory, held: Mapping[Key, float], e
     wishes = {(s, coin): wish for s in book.order for coin, wish in _wishes(book, s, now, memory, room).items() if (s, coin) in memory.legs}
     dollars = {key: size * now.price(key[1]) for key, size in held.items()}
     wanted = {key: _wanted(book, memory.legs.get(key), wish.leg, dollars.get(key, 0.0), key[0], equity) for key, wish in wishes.items()}
-    new = {(b.strategy, b.coin): b for b in begins if (b.strategy, b.coin) not in memory.legs}
+    new = {(b.strategy, b.coin): b for b in begins if b.strategy in book.order and (b.strategy, b.coin) not in memory.legs}
     wishes |= {key: Wish(b.leg, "blocked") for key, b in new.items()}
     wanted |= {key: b.dollars for key, b in new.items()}
     orders, legs = _written(wishes, memory, held, dollars, wanted, wanted)

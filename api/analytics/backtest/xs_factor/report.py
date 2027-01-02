@@ -26,20 +26,22 @@ def _sides(run: Run) -> dict[str, tuple[np.ndarray, np.ndarray]]:
 
 
 def _side(sides: tuple[np.ndarray, np.ndarray], t: np.ndarray) -> np.ndarray:
-    """The position that an entry of `t` belongs to: the one before the fills of that moment, or the one they opened."""
+    """The position that an entry of `t` belongs to: the one before the fills of that moment, or the one that the first of them opened (it may be
+    closed by force in the same hour)."""
     at, side = sides
-    before, after = side[np.searchsorted(at, t, side="left")], side[np.searchsorted(at, t, side="right")]
-    return np.where(before != 0, before, after)
+    first, after = np.searchsorted(at, t, side="left"), np.searchsorted(at, t, side="right")
+    return np.where(side[first] != 0, side[first], side[np.minimum(first + 1, after)])
 
 
 def legs(run: Run, rows: pd.DataFrame, hedge: str | None) -> dict[str, dict[str, float]]:
-    """Price, funding and costs of the long and the short leg, in dollars; of the hedge too, which is the short side of its coin."""
+    """Price, funding and costs of the long and the short leg, in dollars. With a hedge: everything in its coin is the hedge, on whichever side it
+    stands, also when that coin belongs to the strongest itself (one position cannot be split), and the rest is long."""
     sides, leg = _sides(run), rows["leg"].astype(str).to_numpy()
     side = np.zeros(len(rows))
     for coin, found in sides.items():
         mine = leg == coin
         side[mine] = _side(found, rows["t_ms"].to_numpy()[mine])
-    groups = {"long": side > 0, "short": side < 0} if hedge is None else {"long": side > 0, "hedge": side < 0}
+    groups = {"long": side > 0, "short": side < 0} if hedge is None else {"long": leg != hedge, "hedge": leg == hedge}
     micro = rows["micro"].to_numpy("int64")
     out = {}
     for name, mine in groups.items():

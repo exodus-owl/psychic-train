@@ -44,6 +44,8 @@ def _days_back(spec: StrategyBook) -> int:
 
 def seen(spec: StrategyBook, times: Sequence[pd.Timestamp], states: Sequence[str | None], readings: Sequence[walker.Reading], tiers: TierBook) -> list[Seen]:
     """`states`: the reading of the compass at each moment; not used with two averages in its place. Bars and funding are made when they are asked for."""
+    if not spec.decision_time.minute:
+        raise SpecError("clock-before-availability", "a book decides at least one minute after the hour: only then is every bar of the hour before known")
     coins, back = tuple(spec.coins) if spec.order else (), _days_back(spec)
     spots = tuple(spec.spot_season.rule.weights) if spec.spot_season else ()
     also = (spec.compass.coin,) if isinstance(spec.compass, Averages) else ()

@@ -50,7 +50,7 @@ class Place(NamedTuple):
 class Lists(NamedTuple):
     long: tuple[Place, ...]             # strongest first
     short: tuple[Place, ...]            # weakest first
-    out: Mapping[str, str]              # why the others do not take part
+    out: Mapping[str, str] | Mapping[str, int]                       # why each of the others takes no part; in a replay how many per reason
 
 
 def strength(rule: SelectionRule, close: np.ndarray) -> float:

@@ -241,7 +241,7 @@ def test_the_price_that_the_exchange_keeps_showing_counts_when_it_is_near(oracle
 # ---------------------------------------------------------------- days in the place of hours
 
 def test_a_coin_with_days_only(made_up, tmp_path):
-    """The bar of the day stands in its first hour; the rest of the day lies still at the close, where a decision of that day is filled."""
+    """The price lies still at the open until the bar happens: in the last hour, or in the hour of the decision. Nobody sees the close before."""
     with made.opened(copy_of(made_up, tmp_path / "days")):
         cutoff = runs.data.newest_run()
         real = market.there
@@ -249,12 +249,48 @@ def test_a_coin_with_days_only(made_up, tmp_path):
             mp.setattr(market, "there", lambda ids: {s for s in real(ids) if "SOL:1h:" not in s or not s.startswith("ohlcv")})
             start, end = (int(pd.Timestamp(d, tz="UTC").value // 10 ** 6) for d in ("2026-05-04", "2026-05-08"))
             sol = market.several(["SOL"], "hyperliquid", start, end, ingest_cutoff=cutoff).legs["SOL"]
+            later = market.several(["SOL"], "hyperliquid", start, end, ingest_cutoff=cutoff, decided_at=1).legs["SOL"]
         whole = market.several(["SOL"], "hyperliquid", start, end, ingest_cutoff=cutoff).legs["SOL"]
-    assert sol.days_only and not whole.days_only and sol.gone is None
+    assert sol.days_only == 96 and not whole.days_only and sol.gone is None
     for d in range(4):
         day, hour = slice(d * 24, d * 24 + 24), d * 24
-        assert (sol.open[hour], sol.high[hour], sol.low[hour]) == (whole.open[hour], whole.high[day].max(), whole.low[day].min())
-        assert set(sol.close[day]) == {whole.close[hour + 23]} == set(sol.open[hour + 1:hour + 24])
+        for got, turn in ((sol, hour + 23), (later, hour + 1)):
+            assert (got.open[turn], got.high[turn], got.low[turn], got.close[turn]) == (whole.open[hour], whole.high[day].max(), whole.low[day].min(), whole.close[hour + 23])
+            for f in ("open", "high", "low", "close"):
+                assert set(getattr(got, f)[hour:turn]) == {whole.open[hour]} and set(getattr(got, f)[turn + 1:hour + 24]) <= {whole.close[hour + 23]}
+
+
+def test_a_stop_on_the_first_day_of_a_coin_with_days_only():
+    """Bought at one in the morning; the low of that day came after it. The trade is stopped, and not taken back."""
+    bars = np.full((4, 48), np.nan)
+    for d, bar in enumerate(([100.0, 104.0, 80.0, 85.0], [85.0, 86.0, 84.0, 85.0])):
+        market._lay(bars, d * 24, np.array(bar), 24, None)
+    run = one(replace(flat(48), open=bars[0], high=bars[1], low=bars[2], close=bars[3]))
+    assert [(f.t_ms // H, f.price) for f in run.fills] == [(1, 100.0), (23, 90.0)] and run.account.counts["stops"] == 1
+
+
+def test_a_hole_of_one_hour_in_four_lies_still(made_up, tmp_path):
+    with made.opened(copy_of(made_up, tmp_path / "hole")):
+        cutoff, (start, end) = runs.data.newest_run(), (int(pd.Timestamp(d, tz="UTC").value // 10 ** 6) for d in ("2026-05-04", "2026-05-08"))
+        whole, real = market.several(["SOL"], "hyperliquid", start, end, ingest_cutoff=cutoff).legs["SOL"], market.outcome_frame
+
+        class Holes:
+            def __init__(self, frame):
+                self.frame = frame
+
+            def series(self, sid):
+                s = self.frame.series(sid)
+                if ":1h:" in sid and sid.startswith("ohlcv"):
+                    return s[~s.index.isin([pd.Timestamp("2026-05-05T06:00Z")])]
+                return pd.Series(7.0, pd.DatetimeIndex([pd.Timestamp("2026-05-05T04:00Z")])) if ":4h:" in sid else s
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(market, "outcome_frame", lambda *a, **k: Holes(real(*a, **k)))
+            got = market.several(["SOL"], "hyperliquid", start, end, ingest_cutoff=cutoff, decided_at=17).legs["SOL"]
+    assert got.fours == 1 and got.open[30] == got.low[30] == got.close[30] == whole.close[29] and got.open[31] == whole.open[31]
+
+
+def test_binance_reads_nothing_of_the_other_exchange():
+    assert not [s for s in market._of("SOL", "binance") if "hyperliquid" in s] and market.ORACLE.format("SOL") in market._of("SOL", "hyperliquid")
 
 
 def test_the_spread_that_was_never_measured_is_a_guess_and_says_so(made_up):

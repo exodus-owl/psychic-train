@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from api.analytics.backtest import costs, engine, market, report, slow_mix, strategy_book as books
-from api.analytics.backtest.ledger import COSTS, FUNDING, MICRO, Account
+from api.analytics.backtest.ledger import MICRO, Account
 from api.analytics.backtest.margin import TierBook
 from api.analytics.backtest.spec import StrategyBook
 from api.analytics.strategies.book import Seen
@@ -81,11 +81,11 @@ class Player:
 
 def _evenly(there: market.Market | None, whole: float) -> dict[str, float]:
     coins = sorted(set(there.coins.values())) if there else []
-    return dict.fromkeys(coins, whole / max(len(coins), 1))
+    return dict.fromkeys(coins, whole / len(coins)) if coins else {}
 
 
 def _yardsticks(player: Player, held: Mapping[str, slow_mix.Positions], told: Any) -> dict[str, Any]:
-    """Always long: the largest total, in equal parts over the coins that took part (spot: all the money by the weights). Constant mix: every day the
+    """Always long: the largest total, in equal parts over the coins that took part, which nobody knew before (spot: all the money by the weights). Constant mix: every day the
     same part per coin as the headline held on average. Slow mix: what it held on average on all days before. All pay what the strategies pay."""
     spec, out = player.spec, {}
     moving = spec.sizing.mode == "compounding"
