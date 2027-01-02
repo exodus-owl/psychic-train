@@ -34,7 +34,8 @@ WORKER_ID, WORKER_NAME = "mysite_research_worker", "research-worker"     # its s
 DIAGNOSTIC = "diagnostic_transform"
 REPLAY = "direction_replay"
 BACKTEST = "backtest_run"
-KINDS = ("lake_probe", "canary_selftest", DIAGNOSTIC, REPLAY, BACKTEST)
+VALIDATION = "validation_run"
+KINDS = ("lake_probe", "canary_selftest", DIAGNOSTIC, REPLAY, BACKTEST, VALIDATION)
 STATUSES = ("pending_input", "queued", "claimed", "done", "failed", "cancelled", "interrupted")
 LEASE = timedelta(minutes=10)
 MAX_ATTEMPTS = 3

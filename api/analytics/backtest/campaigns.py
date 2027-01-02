@@ -1,4 +1,4 @@
-"""From a file to a campaign in the ledger (Step 6 plan, D11, D21): every description that will be tried, and the one that must prove itself, before
+"""From a file to a campaign in the ledger (Step 6 plan, D11): every description that will be tried, and the one that must prove itself, before
 anybody has seen a result."""
 from __future__ import annotations
 
@@ -32,9 +32,7 @@ class CampaignFile(_Part):
 
 
 def may_be_tried(spec: specs.AnySpec) -> None:
-    """Several strategies on one account are not calculated before Step 9 decides about them."""
-    if spec.kind == "strategy_book" and sum(part is not None for part in (spec.trend_legs, spec.strong_weak, spec.spot_season)) > 1:
-        raise specs.SpecError("not-before-step-9", "one strategy at a time")
+    """Everything it would pay was measured."""
     if not costs.measured(spec.kind):
         raise specs.SpecError("prior-not-measured", "the spreads it would pay on older days are still a guess")
 

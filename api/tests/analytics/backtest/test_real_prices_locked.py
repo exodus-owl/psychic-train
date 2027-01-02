@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 from functools import partial
 import json
 import sqlite3
@@ -9,7 +10,7 @@ import sqlite3
 import pandas as pd
 import pytest
 
-from api.analytics.backtest import campaigns, costs, data, run, spec as specs
+from api.analytics.backtest import campaigns, costs, data, grades, run, spec as specs
 from api.analytics.backtest.spec import SpecError
 from api.data import cache, catalog_store as cs, experiments_queue as queue, trial_ledger
 from api.scripts import backtest_parity, made_up_store, research_worker
@@ -201,22 +202,24 @@ def test_a_book_waits_until_its_spreads_are_measured(real, monkeypatch):
     assert a_campaign(mine=("candidate", book))
 
 
-def test_several_strategies_together_wait_for_step_9(real, monkeypatch):
-    """U10: each of the four ways is refused before there is a look; each strategy alone may be tried."""
-    alone = {"trend_legs": dict(order=["trend_legs"], strong_weak=None, spot_season=None), "strong_weak": dict(order=["strong_weak"], trend_legs=None, spot_season=None),
-             "spot_season": dict(order=[], trend_legs=None, strong_weak=None, room=None, selection=None, select_by=None)}
-    monkeypatch.setitem(costs.PRIOR, "frozen", True)
-    for change in alone.values():
-        campaigns.may_be_tried(a_book(1, **change))
-    for change in ({}, dict(spot_season=None), dict(order=["trend_legs"], strong_weak=None), dict(order=["strong_weak"], trend_legs=None)):
-        for role in ("candidate", "explains"):
-            with pytest.raises(SpecError) as e:
-                a_campaign(mine=("candidate", a_spec(1)), together=(role, a_book(1, **change))) if role == "explains" else a_campaign(together=(role, a_book(1, **change)))
-            assert e.value.code == "not-before-step-9"
-        job = asked("anything", a_book(1, **change))
-        assert job.error_code == "not-before-step-9"
-    with queue.read_ledger() as con:
-        assert trial_ledger.verify(con)["looks"] == 0
+def test_the_proof_of_a_campaign_through_the_worker(real, monkeypatch):
+    """Too short a history: a note, and nothing opens. Then a year and more by hand: the decision, once, and the sealed one opens."""
+    campaign = a_campaign(mine=("candidate", a_spec(1)), why=("explains", a_spec(1, instrument="ETH")))
+    asked(campaign, a_spec(1)), asked(campaign, a_spec(1, instrument="ETH"))
+
+    def prove():
+        job = queue.enqueue(queue.VALIDATION, {"campaign_id": campaign})
+        assert research_worker.work_once(research_worker.Heart("w"))
+        return queue.get(job)
+
+    assert prove().result == {"no_answer": "not-applicable-short-history"} and tried(campaign)[1].sealed
+    real_days, handed = grades.grade_1, []
+    monkeypatch.setattr(grades, "grade_1", lambda c, t, **k: handed.append(t) or real_days(c, [replace(x, series={
+        n: trial_ledger.Days(d.first, d.start_micro, d.micro * 60) for n, d in x.series.items()}) for x in t], draws=500, **k))
+    done = prove()
+    assert done.status == "done" and done.result["tries"] == 2 and len(done.result["grades"]) == 1
+    assert all(t.series for t in handed[0]) and {"btc.1d.close", "ohlcv:hyperliquid-perp-all:BTC:1h:"} & set(handed[0][0].numbers["inputs"])
+    assert not tried(campaign)[1].sealed and prove().error_code == "campaign-decided"
 
 
 def test_a_campaign_is_about_the_same_days(real):

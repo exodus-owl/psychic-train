@@ -229,13 +229,42 @@ def _counted(job: queue.Job, campaign_id: str, asked: Any) -> dict[str, Any]:
     return {"trial_id": result["trial_id"], "sealed": True} if sealed else result
 
 
+def validation_run(job: queue.Job) -> dict[str, Any]:
+    """The proof of a campaign of stage 1, from its rows in the ledger alone. Its decision is written in the ledger before it can be read, once: it
+    opens what was sealed and closes the campaign. When there is no answer, a note says why, and nothing opens."""
+    from api.analytics.backtest import grades
+
+    campaign_id = job.params["campaign_id"]
+    try:
+        with queue.read_ledger() as con:
+            trial_ledger.verify(con)
+            campaign = trial_ledger.campaign(con, campaign_id)
+            tried = trial_ledger.trials(con, campaign_id, names=grades.series_of(), for_the_proof=True)
+            carried, head = trial_ledger.looks_before(con, campaign_id), trial_ledger.head(con)
+        kind = "decision"
+        try:
+            found = grades.grade_1(campaign, tried, carried=carried).as_dict()
+        except grades.NotApplicable as e:
+            kind, found = "note", {"no_answer": str(e)}
+        with queue.ledger() as con:
+            if trial_ledger.head(con) != head:
+                raise JobError("ledger-moved")           # a try was added meanwhile: ask again
+            trial_ledger.report(con, now=queue.stamp(), campaign_id=campaign_id, kind=kind, method={"code": code_version(), "draws": grades.DRAWS}, results=found)
+        return found
+    except trial_ledger.Refused as e:
+        raise JobError(str(e)) from e
+    except trial_ledger.LedgerBroken as e:
+        log.error("the ledger is broken: %s", e)
+        raise JobError("ledger-broken") from e
+
+
 class JobError(RuntimeError):
     """The job failed; the text is the error code."""
 
 
 HANDLERS: dict[str, Callable[[queue.Job], Any]] = {"lake_probe": lake_probe, "canary_selftest": canary_selftest,
                                                   queue.DIAGNOSTIC: diagnostic_transform, queue.REPLAY: direction_replay,
-                                                  queue.BACKTEST: backtest_run}
+                                                  queue.BACKTEST: backtest_run, queue.VALIDATION: validation_run}
 
 
 # --- the loop ---------------------------------------------------------------------------------------------------------
@@ -338,9 +367,11 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             pass
     elif args.command == "enqueue":
-        if (args.kind == queue.BACKTEST) != (args.spec is not None):
-            parser.error("--spec belongs to backtest_run")
-        if args.spec is None:
+        if (args.kind == queue.BACKTEST) != (args.spec is not None) or args.kind == queue.VALIDATION and not args.campaign:
+            parser.error("--spec belongs to backtest_run, and validation_run needs --campaign")
+        if args.kind == queue.VALIDATION:
+            print(queue.enqueue(args.kind, {"campaign_id": args.campaign}))
+        elif args.spec is None:
             print(queue.enqueue(args.kind))
         else:
             from api.analytics.backtest import spec
