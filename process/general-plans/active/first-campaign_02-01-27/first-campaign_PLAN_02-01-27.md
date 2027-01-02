@@ -1,0 +1,132 @@
+---
+name: plan:first-campaign
+description: "The first campaign of the trading system: the owner's three strategies and their combination, every number with its source, fixed before anybody has seen one result. Registered when the spreads are measured (about 20 January 2027)."
+date: 02-01-27
+status: draft; waits for the check by agy and the owner's sizes
+metadata:
+  node_type: memory
+  type: plan
+---
+
+# The first campaign: three strategies and their combination - PLAN
+
+**Date**: 02-01-27
+**Complexity**: COMPLEX (it decides what may get money)
+
+Read with it: `trading-system-amendments_28-12-26.md` 3 and 4 (**TS**), `step-F-finder-btc-war-room-spec.md` 3 (**SF**), the plans of Step 6 (D1, D5, D21) and Step 9. Research: `gemini_strategy-B_28-12-26.md` (**GB**), `gemini_risk-three-strategies_29-12-26.md` (**GR**), `gemini_seasons-legs_28-12-26.md` (**GS**), in the owner's Documents.
+
+## In plain words
+
+Whoever turns the knobs until the past looks good has found nothing. So every number stands here first, with the reason, and **no number comes from a result of ours**: nobody has seen one. They come from the approved specs, from published work, or they are the plainest choice there is. Then the campaign is registered, runs once, and the answer is what it is.
+
+What the research lets us expect, said beforehand: most ideas of this kind fail. Trend following in large coins is the best supported; strong against weak the least (its short side loses). A combination helps mainly because the three do not lose at the same time.
+
+## What runs
+
+**Four candidates**, each of which may earn grade 1 by itself (D21): `trend_legs`, `strong_weak`, `spot_season`, and the three together.
+**Seven that explain and stay sealed** until the decision (TS, Step 6): without the compass (x3), without shorts (x2), without layer 3 (x2). They count as tries.
+Together 11 tries. All on the same days, the same load of the store, one fixed size.
+
+| | Choice | Why |
+|---|---|---|
+| Exchange of the prices | Binance perpetuals, 1 January 2020 to 31 December 2026; spot fees of Hyperliquid for the spot pocket | Seven years instead of three and a half. The tested half is then mid-2023 to the end of 2026: 3.5 years, with a rise, a top, a fall and the crash of October 2025. Hyperliquid alone gives 1.7 tested years, in which an edge of 1.0 is found in only about one case of four (measure again with PR 2 of Step 6) |
+| Then, as a check and not as a second chance | The same four on Hyperliquid, from the first day with 365 days before it: net above zero, at 1.5 times the costs too, no liquidation | SF 3.3, stage 2. It can only take away |
+| Coins | **Every** USDT perpetual Binance ever had, also those that are gone | TS 3.1: no list of today for a past day |
+| Decision | 00:50 UTC, filled at the open of 01:00 | Step 9, D2: then the test and the program trade at the same moment. Coins without hours are filled at the close of that day (`fill-1d`), which is later and so never flatters |
+| Costs | Taker, measured spread, else the frozen table; 1x counts, 1.5x must also be above zero | Step 6, D5 |
+| Money | 2,000 dollars: 1,200 perpetuals, 800 spot | The size of grade 2. With a larger one the smallest orders of 10 and 15 dollars would not be felt in the test, and live they are |
+
+## The numbers
+
+**Layer 3, who may take part and in which order**
+
+| Setting | Value | Source |
+|---|---|---|
+| Trade a day, median of 30 days | 25 million dollars | Strength works in large coins and turns around in small ones (MF A1, GR 7); below it our careful spread table asks 0.4 % per round trip |
+| History without a hole | 120 days | The longest rule below needs 21; the rest is for an honest list: no coin in its first months |
+| Strength | Return of 14 days, the newest day left out, per unit of 30 days of movement | MF, M1: fixed there from published work, not from our data |
+| Floor of the movement | 1 % a day | Keeps stable coins from winning by standing still |
+| Largest leverage above 3 | Only on Hyperliquid; on Binance not known for the past, so not asked | TS 3.1, and never a fact of today for a past day |
+
+**`trend_legs`**
+
+| Setting | Value | Source |
+|---|---|---|
+| In | Close above the highest close-of-day high of 20 days (short: mirrored) | GS 2: of all fast rules the 20-day high held up best on unseen days; the base of SF 3.2 |
+| Out | Close below the middle of the 20-day channel, at once | X0 of SF 3.2. The other exits (X1 to X5) are a campaign of their own, later |
+| Stop at the exchange | 3 x the true range of 22 days | SF 3.2; GB, combination 3 |
+| Places of the list, most legs | 5, 5 | Five coins are 1.5 separate bets (TS 10); more adds orders and no safety |
+| Largest position, what a stop may cost | 20 %, 1 % | Five times 20 is the whole; GR 6: 0.75 to 1.0 % |
+| Return rule, funding brake | none | They are trials X4 and X5 |
+
+**`strong_weak`**
+
+| Setting | Value | Source |
+|---|---|---|
+| Chosen | Once a week, on the close of Monday | Not in the weekend, when the spread is twice as wide (MF A20) |
+| Coins per side | 3 | With five per side a position in 500 dollars is below the smallest useful order |
+| Long, short | 50 %, 50 % of its money | TS: shorts at most 0.5 |
+| Stop | 3 x the true range of 22 days | As above: one rule, not two |
+
+**`spot_season`**
+
+| Setting | Value | Source |
+|---|---|---|
+| Coins | BTC 50 %, ETH 50 % | The plainest |
+| Never sold | 50 % | **Owner.** GS 5: half is the middle road; the kept part reacts to nothing |
+| Up, down | The slow reading of the compass: +1, -1. In between: nothing changes | TS 3.2 |
+
+**The compass, as room**
+
+| Slow reading | Room long | Room short |
+|---|---|---|
+| +1 | 1.0 | 0.5 |
+| 0 | 0.5 | 0.5 |
+| -1 | 0.5 | 1.0 |
+
+The slow reading is the lane `htf` of the price-only profile (`ref-1` of Step V). Half and whole, nothing in between and never zero: GB ("a gradual brake, never a switch"; a switch loses against the strategy alone as soon as the reading is five days late). "Without the compass" means: the averages of 50 and 200 days of BTC in its place.
+
+**The combination:** spot 40 %, `trend_legs` 40 %, `strong_weak` 20 % of all the money (GR 5: fixed shares, never by recent results). In a tie for a coin `trend_legs` goes first: its edge is the better documented one.
+
+**Limits:** the table "Trial" of the Step 9 plan, with one strategy per coin (D19 there), the three shocks at 15 %, and the brake at 15 %.
+
+## What must be built first
+
+| # | What | Where |
+|---|---|---|
+| B1 | A book on Binance's prices may have a spot pocket (today refused: "only Hyperliquid's spot fees are known"; those are what it pays anyway) | `spec.py`, one check |
+| B2 | Up to 600 coins in a book (today 60), measured for memory: below 1.5 GB | `spec.py`, `market.py`; the leaner engine of Step 5 PR 7a |
+| B3 | `one_strategy` | Step 9, PR 1 |
+| B4 | The spreads measured and frozen | 20 January |
+| B5 | A count of episodes, without returns, for each strategy on these days and coins: below 30 it is said before registering (`not-applicable-low-n`) | Script, no result shown |
+
+## What happens with the answer
+
+| Answer | Then |
+|---|---|
+| A candidate passes, and holds on Hyperliquid | Grade 1. Its 42 days of pretend trading count; then 500 dollars, with the owner's signature |
+| Passes, but not on Hyperliquid | No grade. The report says where it breaks |
+| Nothing passes | That is the most likely single outcome, and no reason to turn a knob. Pretend trading goes on as a test of the program. The next ideas are separate campaigns with their own numbers: the exits X1 to X5, momentum (from 30 January), holding costs as an idea of its own |
+| The combination passes and no part does | Allowed by D21, and the report says it in so many words |
+
+**Pretend trading does not wait for this.** It may start in January with exactly these settings: it tests the program, and its 42 days count for the version that runs.
+
+## For the owner to fill in
+
+1. The kept part of the spot pocket (advice 50 %).
+2. The shares 40 / 40 / 20 (advice: as they stand).
+3. Nothing else. Sizes in dollars come with the first rule set.
+
+## For agy to attack
+
+1. Is a number here secretly the best of a past that the sources saw? The 20 days and 3 x 22 come from studies that end in 2024 to 2026: the tested half lies partly inside them. What does that do to the verdict, and is the later new data the only cure?
+2. Fills at the close of the day for coins without hours: does that favour `trend_legs`, which enters on a strong close?
+3. Is the median of 25 million right in 2020, when everything traded less? Would a fixed number of coins be more honest?
+4. Eleven tries: how much power do the seven explaining ones cost, and should they wait until after the decision?
+5. Which fact of today still leaks into a past day?
+
+## Validate Contract
+
+(agy)
+
+Gate: (waits)
