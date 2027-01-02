@@ -240,6 +240,9 @@ def validation_run(job: queue.Job) -> dict[str, Any]:
             trial_ledger.verify(con)
             campaign = trial_ledger.campaign(con, campaign_id)
             tried = trial_ledger.trials(con, campaign_id, names=grades.series_of(), for_the_proof=True)
+            looked = {t.spec_sha256 for t in tried}
+            if not job.params.get("also_unrun") and any(s.sha256 not in looked for s in campaign.specs if s.role in grades.COUNTED):
+                raise JobError("tries-never-run")        # the decision is for ever: closing them must be asked aloud
             carried, head = trial_ledger.looks_before(con, campaign_id), trial_ledger.head(con)
         kind = "decision"
         try:
@@ -354,6 +357,7 @@ def main(argv: list[str] | None = None) -> int:
     add.add_argument("kind", choices=[k for k in queue.KINDS if k not in (queue.DIAGNOSTIC, queue.REPLAY)])
     add.add_argument("--spec", type=Path, help="the description of a replay, as JSON; only for backtest_run")
     add.add_argument("--campaign", help="the campaign in which this try is registered; needed for real prices")
+    add.add_argument("--also-unrun", action="store_true", help="validation_run: decide although registered tries were never run; each counts as a lost one")
     commands.add_parser("register", help="write a campaign in the ledger, from a JSON file; prints its name").add_argument("file", type=Path)
     commands.add_parser("ledger", help="walk the whole ledger; prints its rows and its sign")
     commands.add_parser("status", help="heartbeat and number of jobs per state")
@@ -370,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
         if (args.kind == queue.BACKTEST) != (args.spec is not None) or args.kind == queue.VALIDATION and not args.campaign:
             parser.error("--spec belongs to backtest_run, and validation_run needs --campaign")
         if args.kind == queue.VALIDATION:
-            print(queue.enqueue(args.kind, {"campaign_id": args.campaign}))
+            print(queue.enqueue(args.kind, {"campaign_id": args.campaign, "also_unrun": args.also_unrun}))
         elif args.spec is None:
             print(queue.enqueue(args.kind))
         else:

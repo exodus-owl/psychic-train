@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from api.analytics.backtest import costs, spec as specs
+from api.analytics.backtest import costs, margin, spec as specs
 from api.data import trial_ledger
 
 
@@ -43,10 +43,11 @@ def read(raw: str | bytes) -> dict[str, Any]:
         file = CampaignFile.model_validate_json(raw)
     except ValidationError as e:
         raise specs.SpecError("campaign-invalid", "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()[:3])) from e
-    found = []
+    found, tiers = [], margin.TierBook.load()
     for one in file.tries:
         spec = specs.parse(json.dumps(one.spec))
         may_be_tried(spec)
+        specs.check(spec, tiers.highest)                             # what can be known now must not cost a look later
         found.append((spec, trial_ledger.Registered(specs.text(spec), one.role, one.name)))
     same = {(s.period.start, s.period.end, s.ingest_cutoff) for s, _ in found}
     if len(same) != 1:
