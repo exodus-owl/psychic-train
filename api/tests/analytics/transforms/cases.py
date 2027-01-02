@@ -13,6 +13,8 @@ PARAMS = {
     "simple_return": {"L": 7, "s": 1}, "log_return": {"L": 3}, "px_to_high": {"w": 28}, "rolling_std_logret": {"w": 24},
     "rolling_sum": {"w": 5}, "rolling_mean": {"w": 30, "f": 0.8}, "rolling_max": {"w": 24, "f": 0.9},
     "rolling_zscore": {"w": 24}, "rolling_beta": {"w": 24}, "spread": {"hedge_ratio": 0.5}, "threshold_band": {"entry": 101.0, "exit": 99.0},
+    "rsi": {"w": 14}, "ema": {"w": 20}, "atr": {"w": 14}, "channel_mid": {"w": 5},
+    "high_close_atr_offset": {"w": 5, "mult": 3.0}, "expanding_share_below": {"m": 20},
 }
 
 

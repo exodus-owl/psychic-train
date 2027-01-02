@@ -24,6 +24,7 @@ Decided 02-10-26 by the user; why and what was rejected: decisions.md. Read this
 - **BTC legs chart (D-14, D-32):** leg label and BUY/SELL markers. The chart is off `/screener` for now (D-35).
 - **Pages that answer first; checks that run in CI (D-51):** active for every page (Step Q E-1).
 - **Research routes and Quant Mode (D-40):** `/workbench` (charts and verdict-free transforms only), `/backtest`, and `/research/*` (directional labels and backtest statistics on `/backtest` and `/research/*` only); D-2 stays in full force on every monitoring page. Recorded by Step 3 PR 1.
+- **BTC war room (D-56):** `/btc-war-room` is a monitoring page (D-2 in full: no computed phase, score, vote or verdict colour) with Bitcoin's cycles, plain indicators, neutral measured-fact marks (off by default), and the owner's own drawings and notes; computed phases stand on `/research/btc-cycles` only. Recorded by Step F F-3 PR 1.
 
 None of them allows confidence, probabilities, edge claims, sizing, leverage or price levels.
 
@@ -45,7 +46,6 @@ Nothing below is allowed in code until the owner says go and the step's own PR r
 | The owner's own trades and PnL | `/portfolio` | D-47 |
 | Feeds that check and repair themselves; free AI that adds coins | Behind the scenes; the owner merges code and can undo. **In force for R1 (D-48):** every write of provider data is audited first; malformed data is refused and the last good value stays. Second sources, repairs and AI come with R2 to R5 | D-48, D-49 |
 | Calculated direction readings beside confirmed ones | Direction area on `/`, `/research/direction`; real money follows confirmed readings, or calculated ones for a strategy the owner signed (D-55) | D-52, D-55 |
-| Bitcoin's cycles on one page, with the owner's own lines and words | `/btc-war-room`: facts and his notes, no phase from the computer, no score, no colour for buying or selling. Calculated phases stand on `/research/btc-cycles` | D-56 |
 
 ## Invariants (the upgrade keeps all of them)
 
