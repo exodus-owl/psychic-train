@@ -1386,6 +1386,8 @@ Rules for the build of the libraries and the pages, each proven by a real run on
   Without it nothing starts and nothing listens.
 - **Keys:** one file per program in `/etc/my_site/`, `root:root 0600`, outside the repo. `api.env`: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`,
   `LSE_API_KEY`, `FRED_API_KEY`. The names of the other files stand in the units; `web.env` and `research-worker.env` hold no key.
+- **The salt of the Narrative voices:** `/var/lib/my_site/attention/voice-salt`, `mysite 0600`. It hides the names of people who post; on the PC it is
+  `~/.screener-reddit-salt`. Keep the same one: with another the count of different people begins anew.
 
 Daily use:
 

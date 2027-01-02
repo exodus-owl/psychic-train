@@ -46,7 +46,8 @@ def runs(isolated_cache, monkeypatch):
             args = " ".join(command[1:])
             name = next((n for n in codes if n in args), "")
             seen.append((args, sorted(k for k in secret if k in env)))
-            self.stdout, self.code = iter([f"said by {args}\n"]), codes.get(name, 0)
+            code = codes.get(name, 0)
+            self.stdout, self.code = iter([f"said by {args}\n"] if isinstance(code, int) else [f"{code}\n"]), code if isinstance(code, int) else 0
             if "attention_extra" in args and self.code == 0:
                 (Path(command[-1]) / "probe-ok.txt").write_text("wikipedia,coingecko")
 
@@ -66,12 +67,30 @@ def test_each_step_sees_only_its_own_key(runs, capsys):
     assert ad.main(["voices"]) == 0
     assert keys_of(seen, "--sources github_dev") == [["NARRATIVE_GITHUB_TOKEN"]] and keys_of(seen, "--sources reddit_monid") == [["NARRATIVE_MONID_KEY"]]
     assert keys_of(seen, "--sources telegram_channels") == [[]] and not any(keys_of(seen, "social_gate"))
+    assert keys_of(seen, "deploy_alert") == [sorted(ad.TELEGRAM)]
+    seen.clear()
     for name in (ad.COINGECKO, *ad.TELEGRAM):
         ad.os.environ[name] = f"secret-{name}"
     assert ad.main(["refresh"]) == 0
     assert keys_of(seen, "--sources enrichment") == [[ad.COINGECKO]] and keys_of(seen, "deploy_alert") == [sorted(ad.TELEGRAM)] and keys_of(seen, "--sources pit") == [[]]
     logs = "".join(p.read_text() for p in (cache.data_root() / "logs").rglob("*.log"))
     assert "secret-" not in capsys.readouterr().out + logs and "said by" in logs
+
+
+@pytest.mark.parametrize("down, said", [(("youtube_channels", "farcaster"), "--resolve"), (("youtube_channels", "farcaster", "news_gov"), "--reason 3_sources_unavailable")])
+def test_when_many_sources_fail_at_once_somebody_is_told(runs, down, said):
+    """On 02-01-27 six of the seven failed all at once, and nobody was told."""
+    seen, codes = runs
+    codes |= {f"--sources {n}": f"{n}: unavailable OSError" for n in down}
+    assert ad.main(["voices"]) == 0
+    assert seen[-1][0] == f"-m api.scripts.deploy_alert --key {ad.VOICES_ALERT} {said}"
+
+
+def test_the_units_say_where_the_salt_is():
+    from api.data.attention import reddit_items
+    for name in ("refresh", "voices"):
+        text = (DEPLOY / f"systemd/mysite-attention-{name}.service").read_text(encoding="ascii")
+        assert f"Environment={reddit_items.SALT_ENV}=/var/lib/my_site/attention/voice-salt\n" in text and "ProtectHome=yes\n" in text
 
 
 def test_a_good_morning(runs):

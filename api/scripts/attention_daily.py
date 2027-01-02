@@ -20,7 +20,8 @@ if __package__ in (None, ""):
 from api.data import cache  # noqa: E402
 
 COINGECKO, TELEGRAM = "PAIR_TRADING_COINGECKO_DEMO_KEY", ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
-ALERT = "attention_refresh_failed"
+ALERT, VOICES_ALERT = "attention_refresh_failed", "attention_voices_failed"
+MANY_DOWN = 3                                                        # one source may be away for a night; so many at once is ours to repair
 NOT_HERE = ("x", "reddit")
 
 
@@ -97,8 +98,13 @@ class Tasks:
             return 0
         return self.run(s.name, "api/scripts/refresh_attention.py", *(("--sources", s.sources) if s.sources else ()), keys=(s.key,) if s.key else ())
 
-    def alert(self, failed: str) -> None:
-        self.run("alert", "-m", "api.scripts.deploy_alert", "--key", ALERT, *(("--reason", failed) if failed else ("--resolve",)), keys=TELEGRAM)
+    def down(self, steps: tuple[Step, ...]) -> list[str]:
+        """Steps that said they could not reach or start their source."""
+        said = ((s.name, self.logs / f"{s.name}.log") for s in steps)
+        return [name for name, log in said if log.is_file() and f"{name}: unavailable" in log.read_text(encoding="utf-8")]
+
+    def alert(self, failed: str, key: str = ALERT) -> None:
+        self.run("alert", "-m", "api.scripts.deploy_alert", "--key", key, *(("--reason", failed) if failed else ("--resolve",)), keys=TELEGRAM)
 
 
 def refresh() -> int:
@@ -124,6 +130,8 @@ def voices() -> int:
     tasks = Tasks("voices")
     for s in VOICES:
         tasks.step(s)
+    down = tasks.down(VOICES)
+    tasks.alert(f"{len(down)}_sources_unavailable" if len(down) >= MANY_DOWN else "", VOICES_ALERT)
     return 0
 
 
