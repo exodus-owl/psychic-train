@@ -18,6 +18,7 @@ REPO = Path(__file__).resolve().parents[2]
 if __package__ in (None, ""):
     sys.path.insert(0, str(REPO))
 from api.data import cache  # noqa: E402
+from api.scripts.social_gate import DISABLED_EXIT  # noqa: E402
 
 COINGECKO, TELEGRAM = "PAIR_TRADING_COINGECKO_DEMO_KEY", ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
 ALERT, VOICES_ALERT = "attention_refresh_failed", "attention_voices_failed"
@@ -93,15 +94,19 @@ class Tasks:
         if s.gate in NOT_HERE:
             self.skip(s.name, "does not run on the server")
             return 0
-        if s.gate and self.run(f"gate_{s.name}", "api/scripts/social_gate.py", "--system", s.gate) != 0:
+        gate = self.run(f"gate_{s.name}", "api/scripts/social_gate.py", "--system", s.gate) if s.gate else 0
+        if gate == DISABLED_EXIT:
             self.skip(s.name, "disabled by owner")
             return 0
+        if gate:
+            self.skip(s.name, f"its switch could not be read, exit {gate}")
+            return gate
         return self.run(s.name, "api/scripts/refresh_attention.py", *(("--sources", s.sources) if s.sources else ()), keys=(s.key,) if s.key else ())
 
-    def down(self, steps: tuple[Step, ...]) -> list[str]:
-        """Steps that said they could not reach or start their source."""
-        said = ((s.name, self.logs / f"{s.name}.log") for s in steps)
-        return [name for name, log in said if log.is_file() and f"{name}: unavailable" in log.read_text(encoding="utf-8")]
+    def says_no(self, s: Step) -> bool:
+        """The step ended well, and said that its source gave nothing."""
+        log = (self.logs / f"{s.name}.log").read_text(encoding="utf-8")
+        return any(line.startswith(f"{s.name}: {word}") for line in log.splitlines() for word in ("unavailable", "skipped no-salt", "error "))
 
     def alert(self, failed: str, key: str = ALERT) -> None:
         self.run("alert", "-m", "api.scripts.deploy_alert", "--key", key, *(("--reason", failed) if failed else ("--resolve",)), keys=TELEGRAM)
@@ -128,10 +133,8 @@ def refresh() -> int:
 
 def voices() -> int:
     tasks = Tasks("voices")
-    for s in VOICES:
-        tasks.step(s)
-    down = tasks.down(VOICES)
-    tasks.alert(f"{len(down)}_sources_unavailable" if len(down) >= MANY_DOWN else "", VOICES_ALERT)
+    down = sum(tasks.step(s) != 0 or tasks.says_no(s) for s in VOICES)
+    tasks.alert(f"{down}_sources_unavailable" if down >= MANY_DOWN else "", VOICES_ALERT)
     return 0
 
 

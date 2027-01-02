@@ -77,11 +77,18 @@ def test_each_step_sees_only_its_own_key(runs, capsys):
     assert "secret-" not in capsys.readouterr().out + logs and "said by" in logs
 
 
-@pytest.mark.parametrize("down, said", [(("youtube_channels", "farcaster"), "--resolve"), (("youtube_channels", "farcaster", "news_gov"), "--reason 3_sources_unavailable")])
+ONE = {"--sources youtube_channels": "youtube_channels: unavailable OSError", "--sources news_gov": "news_gov: skipped no-salt"}
+
+
+@pytest.mark.parametrize("down, said", [
+    (ONE, "--resolve"), (ONE | {"--sources farcaster": 1}, "--reason 3_sources_unavailable"),
+    (ONE | {"--sources reddit_monid": "reddit_monid: error sweep failed=40"}, "--reason 3_sources_unavailable"),
+    ({"--sources": 1}, "--reason 7_sources_unavailable"), ({"social_gate": 1}, "--reason {gates}_sources_unavailable"), ({"social_gate": 3}, "--resolve")])
 def test_when_many_sources_fail_at_once_somebody_is_told(runs, down, said):
     """On 02-01-27 six of the seven failed all at once, and nobody was told."""
     seen, codes = runs
-    codes |= {f"--sources {n}": f"{n}: unavailable OSError" for n in down}
+    codes |= down
+    said = said.format(gates=sum(bool(s.gate) for s in ad.VOICES))
     assert ad.main(["voices"]) == 0
     assert seen[-1][0] == f"-m api.scripts.deploy_alert --key {ad.VOICES_ALERT} {said}"
 
@@ -90,7 +97,7 @@ def test_the_units_say_where_the_salt_is():
     from api.data.attention import reddit_items
     for name in ("refresh", "voices"):
         text = (DEPLOY / f"systemd/mysite-attention-{name}.service").read_text(encoding="ascii")
-        assert f"Environment={reddit_items.SALT_ENV}=/var/lib/my_site/attention/voice-salt\n" in text and "ProtectHome=yes\n" in text
+        assert f"Environment={reddit_items.SALT_ENV}=/var/lib/my_site/attention/voice-salt\n" in text and f"Environment={reddit_items.CREATE_ENV}=0\n" in text and "ProtectHome=yes\n" in text
 
 
 def test_a_good_morning(runs):
