@@ -74,6 +74,7 @@ def test_the_smallest_change_needs_both():
     assert ask(limits, {("a", "SOL"): 115.0}, held).book == {("a", "SOL"): 115.0}
     assert codes(ask(limits, {("a", "SOL"): 114.9}, held)) == [("a", "small-change")]
     assert codes(ask(limits, {("a", "SOL"): 85.1}, held)) == [("a", "small-change")]
+    assert ask(limits, {("a", "SOL"): 10.5}, {}).book == {("a", "SOL"): 10.5}                            # opening is no change of a position
     big = {("a", "SOL"): 900.0}
     assert ask(limits, {("a", "SOL"): 999.0}, big).book == big       # 99 dollars is less than a tenth of 999
     assert ask(limits, {("a", "SOL"): 1000.0}, big).book == {("a", "SOL"): 1000.0}

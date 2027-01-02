@@ -137,8 +137,16 @@ def settled(memory: Memory, key: Key, order: Order | None, *, goal: float | None
     elif goal * held > 0 and (goal * order.had <= 0 or abs(goal) > abs(order.had)):                                 # opened or enlarged: what is missing is not chased, what is too much counts
         legs[key] = order.after._replace(size=order.after.size * held / goal)
     else:                                                            # what closes or becomes smaller is asked again, to the same goal
-        legs[key] = order.before._replace(room=order.before.room * held / order.had)
+        legs[key] = _part(order, held / order.had)
     return Memory(legs, last)
+
+
+def _part(order: Order, left: float) -> Leg:
+    """The leg of a reduction that was only partly filled: `left` of it is there. Its share goes down first and then its room, neither below what
+    was asked, so the next decision asks for the rest and not for a part of the rest."""
+    before, wanted = order.before, order.after.share if order.after else 0.0
+    share = max(before.share * left, min(wanted, before.share))
+    return before._replace(share=share, room=before.room * before.share * left / share)
 
 
 # ---------------------------------------------------------------- one decision

@@ -62,7 +62,7 @@ class Limits:
     shorts: float | None
     funding: Funding | None
     shock: Shock | None
-    change_usd: float | None            # a change below this, or ...
+    change_usd: float | None            # a change of a position that is there, below this, or ...
     change_part: float | None           # ... below this part of the wanted position, is left
     order_usd: float | None             # the smallest order the exchange takes
 
@@ -114,7 +114,7 @@ def allowed(limits: Limits, held: Mapping[Key, float], wanted: Mapping[Key, floa
         change = abs(after - before)
         if limits.order_usd is not None and after and change < limits.order_usd:
             return "below-smallest-order"
-        if after and ((limits.change_usd is not None and change < limits.change_usd) or (limits.change_part is not None and change < limits.change_part * abs(after))):
+        if before and after and ((limits.change_usd is not None and change < limits.change_usd) or (limits.change_part is not None and change < limits.change_part * abs(after))):
             return "small-change"
         return None
 

@@ -304,7 +304,7 @@ def test_the_spread_that_was_never_measured_is_a_guess_and_says_so(made_up):
 
 # ---------------------------------------------------------------- the book
 
-SELECTION = dict(median_days=5, min_usd_a_day=0.0, history_days=20, max_age_hours=2.0, leverage_above=0.0, lookback_days=10, skip_days=0, vol_days=10, vol_floor=0.001)
+SELECTION = dict(median_days=5, min_usd_a_day=0.0, largest=None, history_days=20, max_age_hours=2.0, leverage_above=0.0, lookback_days=10, skip_days=0, vol_days=10, vol_floor=0.001)
 TREND = dict(history_days=40, entry_days=10, exit=dict(kind="channels", lengths=[10], trail=None), return_days=None, stop=dict(days=10, times=3.0), funding=None,
              places=4, most_legs=3, size=0.4, most=0.9, risk=None)
 WEEK = dict(history_days=40, weekday=6, each_side=1, long=0.4, short=0.4, stop=dict(days=10, times=3.0))
@@ -614,6 +614,17 @@ def test_the_tables_know_what_one_question_to_the_store_knows(made_up):
             assert now.known_ms >= one.known.value // 1_000_000
 
 
+def test_a_book_on_the_prices_of_binance_with_a_spot_pocket(made_up, tmp_path):
+    """Perpetuals pay Binance's fee there, the spot pocket always Hyperliquid's; the two never touch."""
+    with reading(made_up):
+        here = a_book(runs.data.newest_run(), coins=["BTC", "ETH"])
+        there_ = here.model_copy(update={"venue": "binance"})
+        got = {s.venue: runs.run(s, tmp_path / s.venue) for s in (here, there_)}
+    one, other = (got[v]["results"]["taker-1x"] for v in ("hyperliquid", "binance"))
+    assert one["spot"] == other["spot"] and one["perps"] != other["perps"] and other["perps"]["fills"] > 0
+    assert not [s for s in got["binance"]["inputs"] if s.startswith("funding:hyperliquid")] and got["binance"]["made_up"] is True
+
+
 def test_only_coins_that_could_be_traded_are_read(made_up):
     with reading(made_up):
         spec = a_book(runs.data.newest_run())
@@ -623,7 +634,7 @@ def test_only_coins_that_could_be_traded_are_read(made_up):
 
 
 @pytest.mark.parametrize("change", [
-    dict(order=["trend_legs"]), dict(order=["trend_legs", "trend_legs"]), dict(room=None), dict(coins=["BTC", "BTC"]), dict(venue="binance"), dict(late_hours=24),
+    dict(order=["trend_legs"]), dict(order=["trend_legs", "trend_legs"]), dict(room=None), dict(coins=["BTC", "BTC"]), dict(late_hours=24),
     dict(trend_legs=dict(share=0.6, rule=TREND)), dict(trend_legs=dict(share=0.5, rule=TREND | dict(size=2.0))), dict(trend_legs=dict(share=0.5, rule=TREND | dict(extra=1))),
     dict(trend_legs=dict(share=0.5, rule={k: v for k, v in TREND.items() if k != "risk"})), dict(limits={k: v for k, v in LIMITS.items() if k != "gross"}),
     dict(compass=dict(coin="BTC", short=5, long=20)), dict(direction_config=None), dict(loss_budget=dict(warn=0.4, pause=0.3)),

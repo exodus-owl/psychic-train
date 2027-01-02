@@ -195,7 +195,7 @@ class StrongWeakPart(StrictModel):
 
 
 class SpotPart(StrictModel):
-    """A pocket of its own. No money goes from one pocket to the other."""
+    """A pocket of its own, always with Hyperliquid's spot fees. No money goes from one pocket to the other."""
     money: Above0
     rule: SpotSeason
 
@@ -248,8 +248,6 @@ class StrategyBook(_Backtest):
             raise ValueError("Every coin once")
         if isinstance(self.compass, Averages) == (self.direction_config is not None):
             raise ValueError("A lane or a state needs the compass model it is calculated with, two averages have none")
-        if self.spot_season and self.venue != "hyperliquid":
-            raise ValueError("Only Hyperliquid's spot fees are known")
         if self.late_hours + self.execution.latency_bars + (self.execution.twap_bars or 1) > 24:
             raise ValueError("Also the late run is filled before the next decision")
         if self.loss_budget.warn > self.loss_budget.pause:

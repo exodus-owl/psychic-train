@@ -101,7 +101,7 @@ def _yardsticks(player: Player, held: Mapping[str, slow_mix.Positions], told: An
                 return {legs[c]: part * (equity if moves else money) for c, part in parts[k].items()}
             player.between()
             try:
-                runs[pocket] = engine.replay(world_, player.moments, decide, Account(money), costs.HEADLINE, venue=spec.venue, leverage=spec.margin.leverage if pocket == "perps" else 1.0,
+                runs[pocket] = engine.replay(world_, player.moments, decide, Account(money), costs.HEADLINE, venue=spec.venue if pocket == "perps" else "hyperliquid", leverage=spec.margin.leverage if pocket == "perps" else 1.0,
                                              execution=spec.execution, tiers=player.tiers, knowledge=player.known, spot=pocket == "spot")
             except engine.DataGap as e:                              # it holds a coin in hours where the strategies had none
                 runs[pocket] = str(e)

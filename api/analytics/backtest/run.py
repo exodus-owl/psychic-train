@@ -152,7 +152,7 @@ def _head(spec: specs.AnySpec, readings: Sequence[compass.Reading], decisions: i
     commit = code_version()
     late = Counter(sid for r in readings for sid, source in r.sources.items() if source["status"] != "ok")
     return {"label": report.LABEL, "run_digest": run_digest(spec, commit), "spec_sha256": specs.digest(spec), "commit": commit,
-            "inputs": sorted({sid for r in readings for sid in r.sources} | _signal(spec)), "ingest_cutoff": spec.ingest_cutoff, "spec": spec.model_dump(mode="json"), "decisions": decisions, "source_not_ready": dict(sorted(late.items()))}
+            "inputs": sorted({sid for r in readings for sid in r.sources} | _signal(spec)), "ingest_cutoff": spec.ingest_cutoff, "made_up": data.made_up(), "spec": spec.model_dump(mode="json"), "decisions": decisions, "source_not_ready": dict(sorted(late.items()))}
 
 
 def _signal(spec: specs.AnySpec) -> set[str]:

@@ -9,7 +9,7 @@ import pytest
 from api.analytics.strategies import book as books
 from api.analytics.strategies.book import NOTHING, Ask, Book, Memory, Seen, decide, decide_spot, settled
 from api.analytics.strategies.book_rules import Fall
-from api.analytics.strategies.room import Compass, Leg, RoomRule
+from api.analytics.strategies.room import Compass, Leg, Room, RoomRule, resized
 from api.analytics.strategies.rules import SettingError
 from api.analytics.strategies.spot_season import Spot, SpotSeason
 from api.tests.analytics.strategies.conftest import bars
@@ -78,6 +78,19 @@ def test_more_than_was_asked_counts_as_held():
     larger = books.Order(A, Ask(size=10.0, stop=10.0), 5.0, half.legs[A], bought().legs[A])
     assert settled(half, A, larger, goal=10.0, held=12.0, was_there=True).legs[A].position == pytest.approx(0.36)
     assert settled(half, A, larger, goal=10.0, held=7.0, was_there=True).legs[A].position == pytest.approx(0.21)
+
+
+@pytest.mark.parametrize(("share", "room"), [(0.5, 1.0), (1.0, 0.5), (0.5, 0.5), (0.25, 0.8)])
+@pytest.mark.parametrize("sold", [0.2, 0.7])
+def test_what_is_left_of_a_reduction_goes_to_the_same_goal(share, room, sold):
+    """Whichever made it smaller, the rule of the exit or the compass: the next day asks for the rest."""
+    whole = bought().legs[A]
+    less, goal = whole._replace(share=share, room=room), 10.0 * share * room
+    held = 10.0 - sold * (10.0 - goal)
+    left = settled(Memory({A: whole}, {}), A, books.Order(A, Ask(size=goal, stop=10.0), 10.0, whole, less), goal=goal, held=held, was_there=True).legs[A]
+    assert left.position == pytest.approx(whole.position * held / 10.0)
+    again = resized(left, share, Room(room, room, True))
+    assert held * again.position / left.position == pytest.approx(goal)
 
 
 def test_a_turn_to_the_other_side_in_one_step():

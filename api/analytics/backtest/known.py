@@ -99,7 +99,7 @@ class Table:
     def known(self, k: int, last: int, size: int) -> int | None:
         """When the newest row of these places became known, over all series. A row that was taken back or replaced later may still count: never
         earlier than what was used, and never after the decision."""
-        first = last - size + 1
+        first = max(last - size + 1, 0)
         newest = int(self.when[first:min(last, self.closed(k)) + 1].max(initial=-1))
         if self._arrays is not None:
             at, since, when, there_is = self._arrays
