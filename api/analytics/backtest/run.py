@@ -171,7 +171,7 @@ def _book(spec: specs.StrategyBook, folder: Path, moments: np.ndarray, times: Se
     """Several strategies on one account: everything that was known first, and only then what happened."""
     states = strategy_book.states(spec, walked, times, readings)
     past = strategy_book.seen(spec, times, states, readings, tiers)
-    if all(s.known is None for s in past):
+    if all(s.known_ms is None for s in past):
         raise specs.SpecError("no-causal-history", "nothing was known yet at any decision of this period")
     player = book_report.Player(spec, book_report.world(spec, start, end, token), past, moments.tolist(), tiers, between)
     parts, tables, marks, series = book_report.play(player, (end - start) // market.DAY)

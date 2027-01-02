@@ -20,13 +20,7 @@ from api.analytics.backtest.ledger import MICRO, Account, Position
 from api.analytics.backtest.margin import Tier, TierBook, liquidation_price, maintenance
 from api.analytics.backtest.market import HOUR, Hours, Market, Venue
 from api.analytics.backtest.spec import Execution
-
-
-class Ask(NamedTuple):
-    """More than dollars: an exact `size` in coins (signed) in their place, and the price at which the exchange closes the position."""
-    dollars: float = 0.0
-    size: float | None = None
-    stop: float | None = None
+from api.analytics.strategies.book import Ask
 
 
 Decide = Callable[[int, float], Mapping[str, "float | Ask"]]
@@ -190,8 +184,7 @@ def replay(market: Market, moments: Sequence[int], decide: Decide, account: Acco
                         del due[name]
                         continue
                     if (stop := order.ask.stop) is not None:
-                        side = 1 if (order.ask.size if order.ask.size is not None else order.ask.dollars) > 0 else -1
-                        if not size and side * (leg.bar(i) - stop) <= 0:                     # an order is not filled at or below its own stop
+                        if not size and order.ask.past_its_stop(leg.bar(i)):
                             account.counts["opened-past-its-stop"] += 1
                             del due[name]
                             continue

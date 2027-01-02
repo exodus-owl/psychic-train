@@ -57,6 +57,7 @@ class Funding:
 @dataclass(frozen=True)
 class Limits:
     one_side: bool | None               # one side per coin: the strategy that is in keeps it
+    one_strategy: bool | None           # the same, and another strategy does not come in on the same side either
     gross: float | None                 # of the account, long and short added up
     shorts: float | None
     funding: Funding | None
@@ -143,6 +144,9 @@ def allowed(limits: Limits, held: Mapping[Key, float], wanted: Mapping[Key, floa
         def refuse(code: str) -> None:
             notes.append(Note(strategy, coin, code, want, before))
 
+        if limits.one_strategy and any(other != strategy for other, _ in sides.get(coin, ())):
+            refuse("coin-taken")
+            continue
         if limits.one_side and any(other != strategy and theirs == -side for other, theirs in sides.get(coin, ())):
             refuse("blocked-opposite")
             continue

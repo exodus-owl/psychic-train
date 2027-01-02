@@ -15,6 +15,7 @@ from api.analytics.backtest import costs, engine, market, report, slow_mix, stra
 from api.analytics.backtest.ledger import COSTS, FUNDING, MICRO, Account
 from api.analytics.backtest.margin import TierBook
 from api.analytics.backtest.spec import StrategyBook
+from api.analytics.strategies.book_rules import Note
 
 PART_OF_THE_HOUR = 0.01                                              # an order below it moves the price little (trading system, section 4)
 
@@ -47,7 +48,7 @@ class Player:
 
     def __init__(self, spec: StrategyBook, there: World, past: Sequence[books.Seen], moments: Sequence[int], tiers: TierBook, between: Callable[[], None] = lambda: None) -> None:
         self.spec, self.world, self.past, self.moments, self.tiers = spec, there, past, moments, tiers
-        self.known = [None if s.known is None else int(s.known.value // 1_000_000) for s in past]
+        self.known = [s.known_ms for s in past]
         self.between = between                                       # before each run: here a job may be stopped
 
     def perps(self, cell: costs.Cell, *, only: str | None = None, follow: Sequence[books.Blocked] | None = None, wild: bool = True, **how: Any) -> tuple[engine.Run, books.Perpetuals]:
@@ -154,7 +155,7 @@ def play(player: Player, days: int) -> tuple[dict[str, Any], dict[str, pd.DataFr
             name = worst.worst()
             out["shocks"] = {"limit": spec.limits.shock.limit, "worst": name, "found": worst.found}
         tables |= _tables(head.perps, "")
-        tables["notes"] = pd.DataFrame([(player.moments[k], *note) for k, note in head.book.notes], columns=["t_ms", *books.Note._fields])
+        tables["notes"] = pd.DataFrame([(player.moments[k], *note) for k, note in head.book.notes], columns=["t_ms", *Note._fields])
     if head.spot:
         out["spot_limits"] = books.counted(head.pocket.notes)
         tables |= _tables(head.spot, "spot-")
@@ -206,9 +207,9 @@ def _missed(player: Player, blocked: Sequence[books.Blocked]) -> dict[str, dict[
     """What the blocked trades would have made: each is followed by the rules of its strategy until it ends."""
     run, book = player.perps(costs.HEADLINE, follow=blocked)
     out = {}
-    for name in dict.fromkeys(b.strategy for b in blocked):
+    for name in dict.fromkeys(b.trade.strategy for b in blocked):
         micro = sum(e.micro for e in run.account.entries if e.leg.startswith(f"{name}/"))
-        out[name] = {"trades": sum(f.leg.startswith(f"{name}/") for f in _openings(run)), "days": sum(b.strategy == name for b in blocked), "would_have_made": micro / MICRO}
+        out[name] = {"trades": sum(f.leg.startswith(f"{name}/") for f in _openings(run)), "days": sum(b.trade.strategy == name for b in blocked), "would_have_made": micro / MICRO}
     return out
 
 

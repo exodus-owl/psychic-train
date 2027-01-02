@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
+from api.analytics.strategies.book import Book
 from api.analytics.strategies.book_rules import Fall, Funding, Limits, Shock
 from api.analytics.strategies.room import RoomRule
 from api.analytics.strategies.rules import Adding, Exit, Trail
@@ -261,6 +262,13 @@ class StrategyBook(_Backtest):
     @property
     def rules(self) -> dict[str, TrendLegs | StrongWeak]:
         return {name: getattr(self, name).rule for name in self.order}
+
+    @property
+    def book(self) -> Book:
+        """What the decider asks."""
+        return Book(tuple(self.order), self.rules, {name: getattr(self, name).share for name in self.order}, self.initial_equity,
+                    self.sizing.mode == "fixed_notional", self.margin.leverage, self.limits, self.funding_hours, self.room, self.fall,
+                    self.spot_season.rule if self.spot_season else None)
 
 
 AnySpec = DirectionSingle | Basket | StrategyBook

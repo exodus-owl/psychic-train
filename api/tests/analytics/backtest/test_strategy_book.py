@@ -13,9 +13,11 @@ import pytest
 from api.analytics.backtest import book_report, compass, engine, market, run as runs, spec as specs, strategy_book as books
 from api.analytics.backtest.costs import HEADLINE
 from api.analytics.backtest.data import OutcomeFrame
-from api.analytics.backtest.engine import Ask, Wild
+from api.analytics.backtest.engine import Wild
 from api.analytics.backtest.ledger import MICRO, Account
 from api.analytics.backtest.market import Gone, Hours, Market
+from api.analytics.strategies import book as shared
+from api.analytics.strategies.book import Ask
 from api.analytics.strategies.room import Leg, Wish
 from api.analytics.strategies.selection import Lists
 from api.scripts import made_up_store as made
@@ -271,7 +273,7 @@ TREND = dict(history_days=40, entry_days=10, exit=dict(kind="channels", lengths=
              places=4, most_legs=3, size=0.4, most=0.9, risk=None)
 WEEK = dict(history_days=40, weekday=6, each_side=1, long=0.4, short=0.4, stop=dict(days=10, times=3.0))
 SHOCK = dict(limit=5.0, crash=dict(BTC=0.2, ETH=0.25), crash_others=0.5, shorts_that_stay=0.5, rise=dict(BTC=0.15, ETH=0.2), rise_others=0.4, one_coin=1.0, not_alone=["BTC", "ETH"])
-LIMITS = dict(one_side=True, gross=1.0, shorts=0.5, funding=None, shock=SHOCK, change_usd=15.0, change_part=0.1, order_usd=10.0)
+LIMITS = dict(one_side=True, one_strategy=None, gross=1.0, shorts=0.5, funding=None, shock=SHOCK, change_usd=15.0, change_part=0.1, order_usd=10.0)
 SPOT = dict(money=5_000.0, rule=dict(weights=dict(BTC=0.6, ETH=0.4), keep=0.5, up=["1"], down=["-1"], max_age_hours=8.0))
 ROOM = dict(table={"1": [1.0, 1.0], "0": [1.0, 1.0], "-1": [0.5, 1.0]}, max_age_hours=8.0)
 
@@ -302,16 +304,16 @@ class Script:
         self.spec = a_book(1, **dict(spot_season=None, coins=list(prices), limits=LIMITS | dict(shock=None), fall=None, initial_equity=1_000.0) | change)
         self.moments = [k * D + 10 * MIN for k in range(days)]
         bars = {c: books.Bars(np.array([0]), *(np.array([100.0]),) * 3) for c in prices}
-        self.past = [books.Seen(0, bars, dict.fromkeys(prices, [0.0] * 48), Lists((), (), {}), None, {}, pd.Timestamp(0, tz="UTC"))] * days
+        self.past = [books.Seen(0, bars, dict.fromkeys(prices, [0.0] * 48), Lists((), (), {}), None, {}, 0)] * days
         names = {f"{s}/{c}": c for s in self.spec.order for c in prices}
         self.world = book_report.World(Market(0, {n: prices[c] for n, c in names.items()}, names), None)
         self.player = book_report.Player(self.spec, self.world, self.past, self.moments, BOOK)
 
-    def _ask(self, book, strategy, own, now, room):
+    def _wishes(self, book, strategy, now, memory, room):
         want = self.wishes[self.k].get(strategy, {})
-        out = {c: Wish(None, "out") for c in own.legs if c not in want}
+        out = {c: Wish(None, "out") for c in memory.of(strategy) if c not in want}
         for c, position in want.items():
-            old = own.legs.get(c)
+            old = memory.of(strategy).get(c)
             out[c] = Wish(old if old and old.side * position > 0 and abs(old.position) == abs(position) else
                           Leg(1 if position > 0 else -1, abs(position), 1.0, 1.0, 1.0 if position > 0 else 9_999.0, 0, 100.0), "script")
         return out
@@ -325,7 +327,7 @@ class Script:
             return decide(book, k, equity)
 
         monkeypatch.setattr(books.Perpetuals, "decide", counted)
-        monkeypatch.setattr(books.Perpetuals, "_ask", lambda book, *a: script._ask(book, *a))
+        monkeypatch.setattr(shared, "_wishes", self._wishes)
         return self.player.perps(FREE, **how)
 
 
@@ -340,6 +342,17 @@ def test_the_first_one_in_keeps_the_side(monkeypatch):
     run, book = s.play(monkeypatch)
     assert legs_of(run) == [("strong_weak/X", 1, -2.0), ("strong_weak/X", 73, 2.0), ("trend_legs/X", 97, 2.0), ("trend_legs/X", 130, -2.0)]
     assert [(k, n.strategy, n.code) for k, n in book.notes] == [(k, "trend_legs", "blocked-opposite") for k in (1, 2, 3)]
+
+
+def test_a_coin_belongs_to_one_strategy(monkeypatch):
+    """The same side is refused too, is counted and followed like the other side, and the coin is free two days after the first one left."""
+    one = {"trend_legs": {"X": 0.4}}
+    two = {"strong_weak": {"X": 0.4}}
+    s = Script([two, one | two, one, one, one], {"X": flat(130)}, limits=LIMITS | dict(shock=None, one_strategy=True))
+    run, book = s.play(monkeypatch)
+    assert legs_of(run) == [("strong_weak/X", 1, 2.0), ("strong_weak/X", 49, -2.0), ("trend_legs/X", 73, 2.0), ("trend_legs/X", 130, -2.0)]
+    assert [(k, n.strategy, n.code) for k, n in book.notes] == [(k, "trend_legs", "coin-taken") for k in (1, 2)]
+    assert [(b.k, b.trade.dollars) for b in book.blocked] == [(1, 200.0), (2, 200.0)]
 
 
 def test_two_at_once_go_by_the_fixed_order_and_the_same_side_adds_up(monkeypatch):
@@ -379,15 +392,15 @@ def test_a_step_below_ten_dollars_is_skipped_counted_and_asked_again(monkeypatch
 def test_a_leg_that_was_stopped_is_the_last_leg_and_one_that_never_began_is_not(monkeypatch):
     s = Script([{"trend_legs": {"X": 0.4}}, {}, {}], {"X": flat(80, low={5: 0.9})}, wild_hour=None)
     _, book = s.play(monkeypatch)
-    assert book.own["trend_legs"].last == {"X": 1} and not book.own["trend_legs"].legs
+    assert book.memory == ({}, {("trend_legs", "X"): 1})
     fell = Script([{"trend_legs": {"X": 0.4}}, {}, {}], {"X": hours([100.0] + [0.5] * 79)}, wild_hour=None)
     run, book = fell.play(monkeypatch)
-    assert not run.fills and book.own["trend_legs"].last == {}
+    assert not run.fills and book.memory == shared.NOTHING
 
 
     again = Script([{"trend_legs": {"X": 0.4}}, {}, {"trend_legs": {"X": 0.4}}, {}, {}], {"X": flat(130, low={55: 0.9})}, wild_hour=None)
     book = again.play(monkeypatch)[1]
-    assert book.own["trend_legs"].last == {"X": 1}                   # the second leg of the same coin too
+    assert book.memory.last == {("trend_legs", "X"): 1}              # the second leg of the same coin too
 
 
 def test_all_that_was_blocked_is_followed_whatever_it_costs(monkeypatch):
@@ -531,7 +544,7 @@ def test_later_rows_change_no_decision(made_up):
         short, long = (seen(a_book(cutoff, period=dict(start="2026-04-20", end=end))) for end in ("2026-05-10", "2026-05-31"))
 
     def told(s: books.Seen) -> str:
-        return repr([s.day_ms, {c: [part.tolist() for part in b] for c, b in s.bars.items()}, s.rates, s.lists, s.compass, s.spot, s.known])
+        return repr([s.day_ms, {c: [part.tolist() for part in b] for c, b in s.bars.items()}, s.rates, s.lists, s.compass, s.spot, s.known_ms])
     assert [told(s) for s in short] == [told(s) for s in long[:len(short)]]
 
 
