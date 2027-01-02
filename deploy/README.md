@@ -1397,6 +1397,18 @@ Daily use:
 | Stop everything | `sudo systemctl stop 'mysite-*'` |
 | Turn the heavy calculations on or off | edit `/var/lib/my_site/state/system_toggles.json`, then `sudo /usr/bin/python3 /opt/my_site/deploy/linux/install.py --apply` (an editor may make a new file with other rights) and `sudo systemctl restart mysite-research-worker`: it reads the file as it was at its start |
 
+### Solana, every night
+
+`mysite-solana.timer` counts the last finished day of Solana at 01:05 UTC: 170 MB and 10 to 27 minutes, in the slice that gives way to the site.
+It does nothing until the owner turns `onchain_solana` on in `/var/lib/my_site/state/system_toggles.json`.
+
+- **Keys** (`/etc/my_site/onchain.env`: `SOLANA_PINAX_KEY`, `SOLANA_MARKET_KEY`): on the PC `deploy\pc\send-keys.ps1 -Server <you>@<server> -Solana`, then the
+  command it names on the server.
+- **What the last run did**, and the blocks used this month per provider: `/var/lib/my_site/cache/onchain/solana/run.json`, and `journalctl -u mysite-solana`.
+- **It stopped because the two providers disagree:** look at it first. To go on: `sudo -u mysite env SCREENER_DATA_ROOT=/var/lib/my_site SCREENER_CACHE_ROOT=/var/lib/my_site/cache
+  /opt/my_site/api/.venv/bin/python -m api.scripts.snapshot_solana_activity --resume`, from `/opt/my_site`.
+- **Off:** set the switch to `false`. The stored days stay on the page.
+
 ## Stream keys
 
 Keyed narrative collectors (`github_dev`, `youtube_channels`, `farcaster`, `tiktok_rotated`) run inside the nightly
