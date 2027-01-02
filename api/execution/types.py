@@ -91,9 +91,58 @@ class Made(Strict):
     outputs: Digest
 
 
+Micro = Annotated[int, Field(ge=-10**15, le=10**15)]
+Market = Literal["perp", "spot"]
+
+
+class Looked(Strict):
+    """The account of the perpetuals as the exchange says it is, and what every strategy earned until now: from its own fills and its own funding, at the
+    mark price of the same moment. `braking`: whether the brake on the room is on after this look."""
+    equity_micro: Micro
+    results_micro: dict[str, Micro]
+    braking: bool
+
+
+class Moved(Strict):
+    """Money that the owner put in the perpetual account, or took out (below zero)."""
+    usd_micro: Micro
+
+
+class Warned(Strict):
+    """The owner was told that this strategy has used much of its budget."""
+    strategy: Name
+
+
+class Sent(Strict):
+    """Written before the order leaves. `losses`: what the whole book with this order would lose in the three shocks, as parts of the account."""
+    id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+    strategy: Name
+    coin: Short
+    market: Market
+    purpose: Literal["open", "enlarge", "reduce", "close"]
+    buy: bool
+    size: Short
+    limit: Short
+    usd_micro: Micro
+    losses: dict[str, float] | None
+
+
+class Filled(Strict):
+    """What the exchange filled, once per fill (`key`). `order`: ours, or None for a stop or the exchange itself."""
+    order: Short | None
+    strategy: Name
+    coin: Short
+    market: Market
+    size: Short                                                      # with its sign
+    price: Short
+    fee_micro: Micro
+    by: Literal["order", "stop", "exchange"]
+
+
 BODIES: dict[str, type[Strict]] = {
     "started": Started, "commanded": Commanded, "file_refused": FileRefused, "stop": Stop, "throttled": Throttled, "eased": Eased, "locked": Locked,
-    "strategy_paused": StrategyPaused, "strategy_closed": StrategyClosed, "made": Made,
+    "strategy_paused": StrategyPaused, "strategy_closed": StrategyClosed, "made": Made, "looked": Looked, "moved": Moved, "warned": Warned,
+    "sent": Sent, "filled": Filled,
 }
 
 

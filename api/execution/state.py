@@ -16,6 +16,7 @@ from api.execution.types import Command, Event
 EVERYTHING = "*"                                                     # `paused` and `closing` of all strategies together
 BEGINNING = "0" * 64
 REPLAY = "replay-mismatch"
+OVER = "trial-over"                                                  # the floor was reached: everything closes, and it is never armed again
 NOTHING: Mapping[str, str] = MappingProxyType({})
 Status = Literal["DISARMED", "ARMED", "THROTTLED", "LOCKED"]
 
@@ -32,6 +33,7 @@ class State:
     closing: frozenset[str] = frozenset()
     throttles: Mapping[str, str | None] = field(default_factory=lambda: NOTHING)                    # code: the digest it is about
     owner: str | None = None
+    over: bool = False
     head: str = BEGINNING                                            # of the newest event that changed something here
     seq: int = 0
     decided_ms: int | None = None                                    # the newest day that was decided on
@@ -64,6 +66,8 @@ def refusal(state: State, c: Command) -> str | None:
                 return "locked"
             if state.armed:
                 return "already-armed"
+            if state.over:
+                return OVER
             if c.mode != "dry_run":
                 return "mode-not-built"
             return None if state.rules and state.rules[-1][0] == c.target else "rules-not-approved"
@@ -118,7 +122,7 @@ def apply(s: State, e: Event) -> State:
             which = b["strategy"] or EVERYTHING
             s = replace(s, paused={which: "asked"} | dict(s.paused), closing=s.closing | {which} if b["what"] == "close_and_pause" else s.closing)
         case "locked":
-            s = s if s.lock else replace(s, lock=e.digest, lock_code=b["code"])
+            s = replace(s if s.lock else replace(s, lock=e.digest, lock_code=b["code"]), over=s.over or b["code"] == OVER)
         case "strategy_paused":
             s = replace(s, paused={b["strategy"]: b["code"]} | dict(s.paused))
         case "strategy_closed":

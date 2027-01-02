@@ -121,6 +121,14 @@ def test_the_older_rules_cannot_be_armed():
     assert refusal(State(head=HEAD), command("start_strategy")) == "rules-not-approved"
 
 
+def test_a_trial_that_is_over_is_never_armed_again():
+    """Also when something else had locked it first, and after the lock was taken away."""
+    for start in (STATES["ARMED"], STATES["LOCKED"]):
+        over = apply(start, event("locked", dict(code="trial-over"), digest="1" * 64))
+        free = done(over, command("reset", head=over.head, target=over.lock))
+        assert over.over and free.status == "DISARMED" and refusal(free, command("arm", head=free.head)) == "trial-over"
+
+
 def test_a_restart_keeps_what_stops_and_not_what_goes(ledger, owner):
     begin(ledger, owner)
     ledger.append(T0, [stop("pause"), stop("stop_all")])
@@ -132,5 +140,5 @@ def test_a_restart_keeps_what_stops_and_not_what_goes(ledger, owner):
 
 def test_a_new_kind_is_never_silently_nothing():
     from api.execution.types import BODIES
-    assert set(BODIES) == {"started", "commanded", "file_refused", "stop", "throttled", "eased", "locked", "strategy_paused", "strategy_closed", "made"}
+    assert set(BODIES) == {"started", "commanded", "file_refused", "stop", "throttled", "eased", "locked", "strategy_paused", "strategy_closed", "made", "looked", "moved", "warned", "sent", "filled"}
     assert New("x", {}).key is None

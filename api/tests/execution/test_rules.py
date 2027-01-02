@@ -22,7 +22,7 @@ def test_a_rule_set_has_one_digest_however_it_was_written():
     dict(limits__gross=1.01), dict(leverage=1.01), dict(leverage=0.5), dict(more=1), dict(limits__one_strategy=False), dict(limits__one_strategy=None), dict(limits__shock=None), dict(limits__gross=None),
     dict(order=["trend_legs"]), dict(order=["trend_legs", "trend_legs"]), dict(strategies__trend_legs__share=0.6), dict(strategies__trend_legs__warn=0.4), dict(decision_time="00:44"),
     dict(decision_time="01:00"), dict(reductions=dict(up=1.0)), dict(reductions=dict(up=1.1, down=1.0)), dict(band_open=0.06), dict(compass_age_hours=9.0), dict(v=2), dict(fall__on=0.05),
-    dict(strategies__trend_legs__what__rule=RULES["strategies"]["strong_weak"]["what"]["rule"]), dict(strategies__trend_legs__what__rule=TREND | dict(extra=1)), dict(day_nothing_new=0.7),
+    dict(strategies__trend_legs__what__rule=RULES["strategies"]["strong_weak"]["what"]["rule"]), dict(strategies__trend_legs__what__rule=TREND | dict(extra=1)), dict(day_nothing_new=0.7), dict(required_feeds=["x"]),
     dict(perps_usd=-1.0), dict(perps_usd=float("inf")), dict(strategies__momentum=RULES["strategies"]["trend_legs"]), dict(limits__gross="1")])
 def test_what_is_not_whole_is_refused(change):
     with pytest.raises(RulesRefused, match="rules-not-whole"):

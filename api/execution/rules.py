@@ -108,6 +108,8 @@ class RuleSet(Strict):
             raise ValueError("all positions together are at most the account")
         if not (self.limits.one_strategy and self.limits.one_side):
             raise ValueError("one strategy per coin")
+        if self.required_feeds:
+            raise ValueError("no strategy waits for a feed of the site yet")
         if self.day_nothing_new > self.day_closes:
             raise ValueError("nothing new comes before closing")
         return self
