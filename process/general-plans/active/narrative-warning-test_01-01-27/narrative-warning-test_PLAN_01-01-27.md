@@ -99,6 +99,7 @@ The full numbers of T2 to T4 go into the report and are made **before** `fetch`.
 - Binance may have repaired old files later. The digest fixes what we used.
 - Crowds on Binance futures are not all crowds.
 - S3 and S5 have one rising and falling market less than the others.
+- Found on 02-01-27 in the downloaded files, before any sign was put beside an outcome: for most of 2022 the archive has no number of the large traders. S5 then has about 105 weeks in the first part, S3 up to 156. The open interest is now read for itself; the public and the large traders come from one and the same moment. English Wikipedia articles exist for 11 to 17 of the 76 coins, below the 20 that the program asks of Wikipedia and the 30 of the other signs: no number for Wikipedia.
 
 ## Checks by the reviewer
 
