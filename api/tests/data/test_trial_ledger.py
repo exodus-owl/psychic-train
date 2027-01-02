@@ -179,7 +179,8 @@ def test_a_book_that_is_no_book_is_refused(clock):
 
 @pytest.mark.parametrize("specs", [
     [ALL], [TREND, WEAK, ALL], [TREND, WEAK, book(trend_legs=1, strong_weak=9)], [TREND, WEAK, book("explains", trend_legs=1, strong_weak=2)],
-    [TREND, WEAK, SPOT, book(trend_legs=1, strong_weak=2)], [TREND, tl.Registered(WEAK.text, "registered", "x"), book(trend_legs=1, strong_weak=2)]])
+    [TREND, WEAK, SPOT, book(trend_legs=1, strong_weak=2)], [TREND, WEAK, SPOT, ALL, book("explains", trend_legs=1, strong_weak=2)],
+    [TREND, WEAK, book(trend_legs=1, strong_weak=2), book("robustness", trend_legs=1, strong_weak=2, spot_season=3)], [TREND, tl.Registered(WEAK.text, "registered", "x"), book(trend_legs=1, strong_weak=2)]])
 def test_a_combination_without_its_parts_is_refused(clock, specs):
     with pytest.raises(tl.Refused, match="combination-after-the-look"):
         register(specs=specs)

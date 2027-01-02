@@ -206,6 +206,12 @@ def _grade(book: _Book, at: slice, tested: tuple[date, date], p: float, line: fl
     return Grade(book.trial.trial_id, book.trial.name, all(c.met for c in conditions), conditions, beside)
 
 
+def _fixed_size(campaign: Campaign) -> None:
+    """A size that moves along carries what was won before the tested days into them, and the yardstick then has another size than the strategy."""
+    if any(json.loads(s.text).get("sizing", {}).get("mode") != "fixed_notional" for s in campaign.specs if s.role in COUNTED):
+        raise NotApplicable("fixed-size-required")
+
+
 def _power(days: int, line: float) -> float:
     return float(norm.sf(line - sqrt(days / YEAR)))
 
@@ -220,6 +226,7 @@ def grade_1(campaign: Campaign, trials: Sequence[Trial], *, carried: int, draws:
         candidates_fit(campaign.specs)                               # also when the row was written by hand
     except Refused as e:
         raise NotApplicable(str(e)) from e
+    _fixed_size(campaign)
     if why := low_n(campaign):
         raise NotApplicable(why)
     counted = [t for t in trials if t.role in COUNTED]
@@ -262,8 +269,8 @@ def _beside_its_parts(campaign: Campaign, books: Sequence[_Book], grades: Sequen
     best = max(singles, key=lambda k: grades[k].beside["sharpe_beyond_the_yardstick"], default=None)
     missing = len(parts[books[whole].trial.spec_sha256]) - len(singles)
     grades[whole].beside["its_parts"] = {
-        "best": best is not None and grades[best].name, "better_than_the_best": best is not None and
-        grades[whole].beside["sharpe_beyond_the_yardstick"] > grades[best].beside["sharpe_beyond_the_yardstick"], "parts_without_a_result": missing}
+        "best": None if best is None else grades[best].name, "parts_without_a_result": missing,
+        "better_than_the_best": None if missing else grades[whole].beside["sharpe_beyond_the_yardstick"] > grades[best].beside["sharpe_beyond_the_yardstick"]}
 
 
 def _seed(*what: str) -> int:
@@ -290,6 +297,8 @@ def grade_2(entries: Sequence[Entry], *, locked: date, today: date, look: int, l
         raise NotApplicable("look-too-early")
     if not entries or any(e.campaign.stage != 2 for e in entries):
         raise NotApplicable("stage-1-has-its-own-grade")
+    for e in entries:
+        _fixed_size(e.campaign)
     books = []
     for e in entries:
         if e.trial.status != "completed":
