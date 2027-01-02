@@ -132,5 +132,5 @@ def test_a_restart_keeps_what_stops_and_not_what_goes(ledger, owner):
 
 def test_a_new_kind_is_never_silently_nothing():
     from api.execution.types import BODIES
-    assert set(BODIES) == {"started", "commanded", "file_refused", "stop", "throttled", "eased", "locked", "strategy_paused", "strategy_closed"}
+    assert set(BODIES) == {"started", "commanded", "file_refused", "stop", "throttled", "eased", "locked", "strategy_paused", "strategy_closed", "made"}
     assert New("x", {}).key is None

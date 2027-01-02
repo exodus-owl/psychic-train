@@ -34,6 +34,7 @@ class State:
     owner: str | None = None
     head: str = BEGINNING                                            # of the newest event that changed something here
     seq: int = 0
+    decided_ms: int | None = None                                    # the newest day that was decided on
 
     @property
     def status(self) -> Status:
@@ -125,6 +126,8 @@ def apply(s: State, e: Event) -> State:
         # These come and go by themselves, so they do not make a command of the owner old.
         case "throttled":
             return replace(s, throttles=dict(s.throttles) | {b["code"]: b["about"]}, seq=e.seq)
+        case "made":
+            return replace(s, decided_ms=b["day_ms"], seq=e.seq)
         case "eased":
             return replace(s, throttles=_without(s.throttles, b["code"]), seq=e.seq)
     # What changed nothing makes no command old: else a site that asks to pause every second keeps the owner from his own program.

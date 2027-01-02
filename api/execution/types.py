@@ -84,9 +84,16 @@ class StrategyClosed(Strict):
     strategy: Name
 
 
+class Made(Strict):
+    """A decision, once a day (`key` is its day). Its exact inputs and what came out stand beside the events, under these digests."""
+    day_ms: int = Field(ge=0)
+    inputs: Digest
+    outputs: Digest
+
+
 BODIES: dict[str, type[Strict]] = {
     "started": Started, "commanded": Commanded, "file_refused": FileRefused, "stop": Stop, "throttled": Throttled, "eased": Eased, "locked": Locked,
-    "strategy_paused": StrategyPaused, "strategy_closed": StrategyClosed,
+    "strategy_paused": StrategyPaused, "strategy_closed": StrategyClosed, "made": Made,
 }
 
 

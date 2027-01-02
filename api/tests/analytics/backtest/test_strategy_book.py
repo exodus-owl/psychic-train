@@ -614,6 +614,65 @@ def test_the_tables_know_what_one_question_to_the_store_knows(made_up):
             assert now.known_ms >= one.known.value // 1_000_000
 
 
+def test_the_order_program_decides_what_the_replay_decided(made_up, tmp_path):
+    """X5 (a) of Step 9: the program's own prices, its own inputs written down and read back, the memory of the replay of that day: the same orders to the last
+    bit, for perpetuals and spot. Without the coin that leaves (the program's exchange says so, this store does not)."""
+    from api.execution import inputs as live, rules as signed
+    from api.execution.candles import Candles
+    from api.execution.decide import strategies_want
+    from api.tests.execution.made import RULES, _strategy
+    shock = SHOCK | dict(limit=5.0)
+    limits = LIMITS | dict(one_strategy=True, funding=dict(long=5.0, short=5.0), shock=shock)
+    coins = ["BTC", "ETH", "SOL"]
+    with reading(made_up):
+        spec = a_book(runs.data.newest_run(), coins=coins, limits=limits, period=dict(start="2026-03-01", end="2026-06-11"))
+        times = [pd.Timestamp(int(t), unit="ms", tz="UTC") for t in runs.clock.decisions(spec.period, spec.decision_time)]
+        past = seen(spec)
+        kept = Candles(tmp_path / "candles")
+        first, last = times[0] - pd.Timedelta(days=60), times[-1]
+        for c in coins:
+            perp, spot = f"ohlcv:hyperliquid-perp-all:{c}:1d:", f"ohlcv:binance-usdm:{c}USDT:1d:"
+            names = [*(perp + f for f in ("high", "low", "close", "volume")), *(spot + f for f in ("high", "low", "close", "volume") if c != "SOL"), f"funding:hyperliquid-perp-all:{c}:1h:rate"]
+            rows = runs.data.decision_frame(names, last, ingest_cutoff=spec.ingest_cutoff, start=first, availability="exchange_close")
+            ms = lambda index: index.to_numpy("datetime64[ms]").astype("int64").tolist()  # noqa: E731
+            for base, name in ((perp, c), *(((spot, f"{c}-spot"),) if c != "SOL" else ())):
+                day = pd.DataFrame({f: rows.series(base + f) for f in ("high", "low", "close", "volume")}).dropna()
+                kept.add(name, "day", zip(ms(day.index), *(day[f] for f in day)), seen_ms=int(last.value // 10 ** 6))
+            paid = rows.series(names[-1]).dropna()
+            kept.add(c, "hour", zip(ms(paid.index), paid), seen_ms=int(last.value // 10 ** 6))
+
+        raw = json.loads(json.dumps(RULES)) | dict(decision_time="00:50", perps_usd=spec.initial_equity, spot_usd=spec.spot_season.money, order=list(spec.order), limits=limits, funding_hours=spec.funding_hours)
+        raw["strategies"] = {n: _strategy(specs.json.loads(spec.model_dump_json())[n]["rule"], getattr(spec, n).share if n != "spot_season" else 1.0) for n in (*spec.order, "spot_season")}
+        raw |= dict(selection=SELECTION, room=json.loads(spec.model_dump_json())["room"], reductions=dict.fromkeys(spec.room.table, 1.0), fall=json.loads(spec.model_dump_json())["fall"])
+        rules = signed.read(json.dumps(raw).encode())
+
+        compared, tiers, real = [], runs.margin.TierBook.load(), books.Perpetuals._decide
+
+        def both(self, k, held, equity):
+            got = real(self, k, held, equity)
+            if len(compared) == len(times):                          # the first run is the headline; the others are the same book at other costs
+                return got
+            now, t = self.past[k], int(self.moments[k])
+            leverage = {c: tiers.at(c, t)[0][0].leverage for c in coins}
+            facts = {n: live.Fact(size_decimals=5, leverage=((0, leverage[c]),)) for c in coins for n in (c, f"{c}-spot")}
+            marks = {c: now.price(c) for c in coins} | {f"{c}-spot": now.spot.get(c, 1.0) for c in coins}
+            reading_ = None if now.compass is None else live.Reading(state=now.compass.state, t_ms=t, version=rules.compass_version)
+            i = live.gather(rules, kept, facts, marks, t_ms=t, code="x", compass=reading_, memory=self.memory, held=held, equity=equity, spot={}, spot_cash=spec.spot_season.money,
+                            spot_equity=spec.spot_season.money, braking=self.braking, paused=())
+            i = live.Inputs.model_validate_json(i.raw())
+            mine = strategies_want(i)
+            assert mine.orders == got.orders and mine.notes == got.notes, f"{times[k]}"
+            assert repr(mine.memory) == repr(got.memory) and i.seen().spot == now.spot
+            spot = [books.books.decide_spot(b, s, {c: books.spot_season.Spot(0.0, 0.0) for c in b.spot.weights}, 100.0, 100.0) for b, s in ((self.book, now), (rules.book(), i.seen()))]
+            assert spot[0][0] == spot[1][0]
+            compared.append((len(got.orders), len(i.raw())))
+            return got
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(books.Perpetuals, "_decide", both)
+            runs.run(spec, tmp_path / "replay")
+    assert len(compared) == len(times) > 100 and sum(n for n, _ in compared) > 30 and max(size for _, size in compared) < 100_000
+
+
 def test_a_book_on_the_prices_of_binance_with_a_spot_pocket(made_up, tmp_path):
     """Perpetuals pay Binance's fee there, the spot pocket always Hyperliquid's; the two never touch."""
     with reading(made_up):
