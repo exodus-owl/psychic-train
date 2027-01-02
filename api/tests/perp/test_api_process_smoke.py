@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -22,9 +23,16 @@ def _port() -> int:
         return listener.getsockname()[1]
 
 
-def _port_was_taken(log: str) -> bool:
-    """uvicorn stops with the same exit code for a taken port and for a failed start; only its log tells them apart."""
-    return "address already in use" in log or "[winerror 10048]" in log.lower()
+def _port_was_taken(exit_code: int | None, port: int, log: str) -> bool:
+    """uvicorn stops with the same exit code for a taken port and for a failed start; only its log tells them apart.
+    The API itself must have started well, and the only error may be uvicorn's own line about this port."""
+    errors = [line for line in log.splitlines() if line.startswith(("ERROR", "CRITICAL", "Traceback"))]
+    bind = rf"ERROR: +\[Errno (98|10048)\] error while attempting to bind on address \('127\.0\.0\.1', {port}\): "
+    return exit_code == 3 and "Application startup complete." in log and len(errors) == 1 and re.match(bind, errors[0]) is not None
+
+
+def _said(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
 
 
 def _loopback_get(url: str, timeout: float = 1.0):
@@ -95,10 +103,9 @@ def test_api_starts_and_serves_perp_on_loopback_only(tmp_path):
             "PYTHONPATH": os.pathsep.join((str(guard), str(REPO_ROOT))),
             "PYTHONDONTWRITEBYTECODE": "1",
         })
-        log_path = root / "api.log"
         process = None
         for attempt in range(3):
-            port = _port()
+            port, log_path = _port(), root / f"api-{attempt}.log"
             with log_path.open("wb") as log:
                 process = subprocess.Popen(
                     [sys.executable, "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1",
@@ -117,10 +124,10 @@ def test_api_starts_and_serves_perp_on_loopback_only(tmp_path):
                         except (OSError, urllib.error.URLError, TimeoutError):
                             time.sleep(0.1)
                     else:
-                        pytest.fail("API process did not become healthy on 127.0.0.1")
+                        pytest.fail(f"API process did not become healthy on 127.0.0.1 in 20 seconds:\n{_said(log_path)[-4000:]}")
                     if process.poll() is not None:
-                        said = log_path.read_text(encoding="utf-8", errors="replace")
-                        if attempt < 2 and _port_was_taken(said):        # another test took it between `_port` and the start
+                        said = _said(log_path)
+                        if attempt < 2 and _port_was_taken(process.returncode, port, said):        # another test took it between `_port` and the start
                             continue
                         pytest.fail(f"the API stopped at its start with exit code {process.returncode}:\n{said[-4000:]}")
                     status, body = _loopback_get(
@@ -128,6 +135,7 @@ def test_api_starts_and_serves_perp_on_loopback_only(tmp_path):
                         timeout=5.0,
                     )
                     assert status == 200 and b'"history_from":null' in body
+                    assert process.poll() is None and f"Uvicorn running on http://127.0.0.1:{port}" in _said(log_path), "another process answered on this port"
                     break
                 finally:
                     _stop_process_tree(process)
@@ -136,11 +144,19 @@ def test_api_starts_and_serves_perp_on_loopback_only(tmp_path):
     assert not root.exists()
 
 
-@pytest.mark.parametrize(("log", "taken"), [
-    ("ERROR:    [Errno 98] error while attempting to bind on address ('127.0.0.1', 4242): address already in use\n", True),
-    ("ERROR:    [Errno 10048] error while attempting to bind on address ('127.0.0.1', 4242): [winerror 10048] only one usage\n", True),
-    ("RuntimeError: no model modules\nERROR:    Application startup failed. Exiting.\n", False),
-    ("", False),
+STARTED = "INFO:     Waiting for application startup.\nINFO:     Application startup complete.\n"
+TAKEN = "ERROR:    [Errno 98] error while attempting to bind on address ('127.0.0.1', 4242): address already in use\n"
+
+
+@pytest.mark.parametrize(("code", "log", "again"), [
+    (3, STARTED + TAKEN, True),
+    (3, STARTED + TAKEN.replace("98", "10048").replace("address already in use", "[winerror 10048] only one usage"), True),
+    (1, STARTED + TAKEN, False),
+    (3, TAKEN, False),                                                      # the API had not started yet: something else of ours wants that port
+    (3, STARTED + TAKEN.replace("4242", "8000"), False),
+    (3, STARTED + "ERROR:    a worker failed: address already in use\n", False),
+    (3, STARTED + "Traceback (most recent call last):\n" + TAKEN, False),
+    (3, "ERROR:    Application startup failed. Exiting.\n", False),
 ])
-def test_only_a_taken_port_gets_another_try(log, taken):
-    assert _port_was_taken(log) is taken
+def test_only_a_taken_port_gets_another_try(code, log, again):
+    assert _port_was_taken(code, 4242, log) is again
