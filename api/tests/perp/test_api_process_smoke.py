@@ -22,6 +22,11 @@ def _port() -> int:
         return listener.getsockname()[1]
 
 
+def _port_was_taken(log: str) -> bool:
+    """uvicorn stops with the same exit code for a taken port and for a failed start; only its log tells them apart."""
+    return "address already in use" in log or "[winerror 10048]" in log.lower()
+
+
 def _loopback_get(url: str, timeout: float = 1.0):
     with urllib.request.urlopen(url, timeout=timeout) as response:
         return response.status, response.read()
@@ -80,7 +85,6 @@ def test_api_starts_and_serves_perp_on_loopback_only(tmp_path):
             "socket.getaddrinfo = _guarded_getaddrinfo\n",
             encoding="utf-8",
         )
-        port = _port()
         env = os.environ.copy()
         env.update({
             "SCREENER_CACHE_ROOT": str(root / "cache"),
@@ -93,33 +97,50 @@ def test_api_starts_and_serves_perp_on_loopback_only(tmp_path):
         })
         log_path = root / "api.log"
         process = None
-        with log_path.open("wb") as log:
-            process = subprocess.Popen(
-                [sys.executable, "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1",
-                 "--port", str(port), "--workers", "1"],
-                cwd=REPO_ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
-            )
-            try:
-                deadline = time.monotonic() + 20
-                while time.monotonic() < deadline:
-                    if process.poll() is not None:
-                        break
-                    try:
-                        status, _ = _loopback_get(f"http://127.0.0.1:{port}/api/health")
-                        if status == 200:
-                            break
-                    except (OSError, urllib.error.URLError, TimeoutError):
-                        time.sleep(0.1)
-                else:
-                    pytest.fail("API process did not become healthy on 127.0.0.1")
-                assert process.poll() is None
-                status, body = _loopback_get(
-                    f"http://127.0.0.1:{port}/api/perp/series?symbol=BTC&start=2026-01-01&end=2026-01-01",
-                    timeout=5.0,
+        for attempt in range(3):
+            port = _port()
+            with log_path.open("wb") as log:
+                process = subprocess.Popen(
+                    [sys.executable, "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1",
+                     "--port", str(port), "--workers", "1"],
+                    cwd=REPO_ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
                 )
-                assert status == 200 and b'"history_from":null' in body
-            finally:
-                _stop_process_tree(process)
+                try:
+                    deadline = time.monotonic() + 20
+                    while time.monotonic() < deadline:
+                        if process.poll() is not None:
+                            break
+                        try:
+                            status, _ = _loopback_get(f"http://127.0.0.1:{port}/api/health")
+                            if status == 200:
+                                break
+                        except (OSError, urllib.error.URLError, TimeoutError):
+                            time.sleep(0.1)
+                    else:
+                        pytest.fail("API process did not become healthy on 127.0.0.1")
+                    if process.poll() is not None:
+                        said = log_path.read_text(encoding="utf-8", errors="replace")
+                        if attempt < 2 and _port_was_taken(said):        # another test took it between `_port` and the start
+                            continue
+                        pytest.fail(f"the API stopped at its start with exit code {process.returncode}:\n{said[-4000:]}")
+                    status, body = _loopback_get(
+                        f"http://127.0.0.1:{port}/api/perp/series?symbol=BTC&start=2026-01-01&end=2026-01-01",
+                        timeout=5.0,
+                    )
+                    assert status == 200 and b'"history_from":null' in body
+                    break
+                finally:
+                    _stop_process_tree(process)
         assert process is not None and process.poll() is not None
         _wait_for_log_release(log_path)
     assert not root.exists()
+
+
+@pytest.mark.parametrize(("log", "taken"), [
+    ("ERROR:    [Errno 98] error while attempting to bind on address ('127.0.0.1', 4242): address already in use\n", True),
+    ("ERROR:    [Errno 10048] error while attempting to bind on address ('127.0.0.1', 4242): [winerror 10048] only one usage\n", True),
+    ("RuntimeError: no model modules\nERROR:    Application startup failed. Exiting.\n", False),
+    ("", False),
+])
+def test_only_a_taken_port_gets_another_try(log, taken):
+    assert _port_was_taken(log) is taken
