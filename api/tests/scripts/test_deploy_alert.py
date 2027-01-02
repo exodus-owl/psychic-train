@@ -51,6 +51,9 @@ def test_the_voices_wake_nobody_and_are_told_every_morning(isolated_cache):
         assert len(sent) == day - 2
         notifier.flush_quiet_hours(now_utc=datetime(2027, 1, day, 6, 1, tzinfo=timezone.utc))
         assert len(sent) == day - 1 and "URGENT" not in sent[-1]
+    done = deploy_alert.resolve(key="attention_voices_failed", notifier=notifier, now_utc=datetime(2027, 1, 4, 0, 30, tzinfo=timezone.utc))
+    notifier.flush_quiet_hours(now_utc=datetime(2027, 1, 4, 6, 1, tzinfo=timezone.utc))
+    assert len(sent) == 2 and not done["sent"] and notifier._get_alert_row("system:attention_voices_failed")["state"] == "inactive"
 
 
 def test_persistent_fault_is_resent_after_a_day(isolated_cache):
