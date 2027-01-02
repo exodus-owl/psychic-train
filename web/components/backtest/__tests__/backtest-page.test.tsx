@@ -620,20 +620,32 @@ describe("/backtest desk, campaigns, actions, sealed state, polling, and guards"
     });
     expect(fetchCampaign).toHaveBeenCalledTimes(1);
 
-    // 10s: polled once, and transitions to completed
-    running = false;
+    // 10s: one failed refresh keeps the page that was there, and says so
+    fetchCampaign.mockImplementationOnce(async () => {
+      throw new BacktestApiError(503, "lake-maintenance", null);
+    });
     await act(async () => {
       vi.advanceTimersByTime(1_500);
       await Promise.resolve();
     });
-    expect(fetchCampaign).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("backtest-refresh-failed").textContent).toContain("from the last answer");
+    expect(screen.getByTestId("backtest-tries-table").textContent).toContain("Running now");
+
+    // 20s: polled again, and transitions to completed
+    running = false;
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+      await Promise.resolve();
+    });
+    expect(fetchCampaign).toHaveBeenCalledTimes(3);
+    expect(screen.queryByTestId("backtest-refresh-failed")).toBeNull();
 
     // Another 30s while idle: MUST NOT poll again, and desk still called once
     await act(async () => {
       vi.advanceTimersByTime(30_000);
       await Promise.resolve();
     });
-    expect(fetchCampaign).toHaveBeenCalledTimes(2);
+    expect(fetchCampaign).toHaveBeenCalledTimes(3);
     expect(fetchDesk).toHaveBeenCalledTimes(1);
   });
 

@@ -119,17 +119,9 @@ export function BacktestCampaignView({
     [campaignId, fetchCampaign, onCampaignUpdated],
   );
 
-  // Initial load on campaignId change
+  // The desk gives every campaign its own view (`key`), so nothing of another one is left to clear.
   useEffect(() => {
     const controller = new AbortController();
-    setDetail(null);
-    setLoadError(null);
-    setActionError(null);
-    setRetryConfirmSha(null);
-    setProveUnrunConfirm(false);
-    setSelectedTrialId(null);
-    setTrialDetail(null);
-    setTrialError(null);
     void refreshCampaign(controller.signal);
     return () => controller.abort();
   }, [refreshCampaign]);
@@ -296,7 +288,7 @@ export function BacktestCampaignView({
     }
   }
 
-  if (loadError) {
+  if (loadError && !detail) {
     return (
       <section className={styles.section} data-testid="backtest-campaign-error">
         <Link href="/backtest" className={styles.backLink}>
@@ -363,13 +355,21 @@ export function BacktestCampaignView({
             {detail.campaign.name}
           </h2>
           <span
-            className={`${styles.pill} ${detail.campaign.decided ? styles.pillMet : styles.pillWait}`}
+            className={`${styles.pill} ${detail.campaign.decided ? "" : styles.pillWait}`}
             data-testid="backtest-campaign-decided-pill"
           >
             {detail.campaign.decided ? "Decided (closed)" : detail.proving ? "Proof running" : "Not decided yet"}
           </span>
         </div>
         <p className={styles.note}>{detail.campaign.question}</p>
+        {loadError && (
+          <div className={styles.warnBox} role="status" data-testid="backtest-refresh-failed">
+            <span>
+              Could not refresh. What you see is from the last answer. {loadError.text}{" "}
+              {loadError.code && <code className={styles.stateCode}>{loadError.code}</code>}
+            </span>
+          </div>
+        )}
         <div className={styles.metaRow}>
           <span>Stage {detail.campaign.stage}</span>
           <span>Period: {campaignPeriod}</span>

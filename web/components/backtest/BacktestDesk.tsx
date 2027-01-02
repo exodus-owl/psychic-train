@@ -172,6 +172,7 @@ export function BacktestDesk({
       <div className={styles.mainSurface} data-testid="backtest-main-surface">
         {campaignId ? (
           <BacktestCampaignView
+            key={campaignId}
             campaignId={campaignId}
             worker={desk?.worker ?? null}
             ledgerBroken={ledgerBroken}
@@ -245,7 +246,7 @@ export function BacktestDesk({
                       </td>
                       <td>
                         <span
-                          className={`${styles.pill} ${c.decided ? styles.pillMet : styles.pillWait}`}
+                          className={`${styles.pill} ${c.decided ? "" : styles.pillWait}`}
                         >
                           {c.decided ? "Decided" : "Not decided"}
                         </span>
